@@ -45,6 +45,8 @@ class Writer:
         self.line_off.append(len(self.stroke_off) - 1)
         row = {"text": smp["text"], "kind": kind, "writer": smp.get("writer"), "xh": round(smp["xh"], 5),
                "line": round(smp["line"], 5), "base": round(smp["base"], 5), "spans": smp["spans"], "seed": seed}
+        if smp.get("origin"):  # where each character's shape came from (hands.py), when recorded
+            row["origin"] = smp["origin"]
         self.frows.write(json.dumps(row, separators=(",", ":")) + "\n")
         self.kinds[kind] = self.kinds.get(kind, 0) + 1
         self.chars += len(smp["text"])
