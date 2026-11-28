@@ -275,3 +275,16 @@ def test_kind_texts_floor_gives_every_character_its_count():
     # a character the caller does not take is not forced in
     out = H.kind_texts(Few(), 300, 1, {"lone": 0.2, "words": 0.8}, ok=lambda t: "z" not in t, alphabet=al, floor=5)
     assert "z" not in "".join(t for t, _ in out)
+
+
+def test_person_source_leaves_out_instances_unlike_the_models_stroke_count():
+    sh = _shapes()
+    bar = np.array([[0.3, -0.3], [0.3, 2.8]], float)
+    dollar = [sh["7"][0][0], bar]                          # two strokes, as the model's version
+    samples = [_sample("$", [dollar]), _sample("$", [[q * 1.1 for q in dollar]]),
+               _sample("$5", [[dollar[0]], [bar]])]         # the bar given to the next character
+    rows = _model_rows({"$": (dollar, 2), "x": (sh["x"][0], 1), "a": (sh["a"][0], 1), "o": (sh["o"][0], 1)})
+    samples.append(_sample("xao", [sh["x"][0], sh["a"][0], sh["o"][0]]))
+    src, cnt = SY.person_source(samples, rows)
+    assert src.count("$") == 2 and all(len(st) == 2 for st in src.chars["$"])
+    assert cnt["stroke_count_unlike_model"] == 1
