@@ -336,11 +336,21 @@ def test_gpu_memory_share_is_checked(monkeypatch):
     from glassine_train import train as T
     monkeypatch.setattr(T.torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(T.torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(T.torch.cuda, "current_device", lambda: 0)
     got = []
-    monkeypatch.setattr(T.torch.cuda, "set_per_process_memory_fraction", lambda f, d: got.append(f))
+
+    def share(f, d):  # like torch: a device without an index is refused
+        if not isinstance(d, int):
+            raise ValueError(f"Expected a torch.device with a specified index or an integer, but got:{d}")
+        got.append((f, d))
+
+    monkeypatch.setattr(T.torch.cuda, "set_per_process_memory_fraction", share)
     monkeypatch.setenv("GLASSINE_TRAIN_GPU_MEM", "0.6")
     T.pick_device("cuda")
-    assert got == [0.6]
+    monkeypatch.setattr(T.torch.cuda, "device_count", lambda: 2)
+    T.pick_device("cuda:1")
+    assert got == [(0.6, 0), (0.6, 1)]
+    monkeypatch.setattr(T.torch.cuda, "device_count", lambda: 1)
     monkeypatch.setenv("GLASSINE_TRAIN_GPU_MEM", "1.5")
     import pytest
     with pytest.raises(SystemExit):
