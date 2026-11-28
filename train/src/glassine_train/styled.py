@@ -9,7 +9,8 @@ the hand:
 **Sources** (`Source`): shapes of characters in one style, in x-heights from the baseline,
 y up, each character with one or more *instances* (as written, not averaged):
 - a person's letter samples (`person_source`): every character the samples write with
-  strokes of its own (a stroke two characters share is neither's) is an instance, as written,
+  strokes of its own (a stroke two characters share is neither's), in as many strokes as a
+  version of it in the person's letter model, is an instance, as written,
   not averaged; the person's letter model (built from the same samples) gives each
   character's size and place on the baseline, and the heights (its line metrics);
 - a font's skeleton glyphs (`font_source`), one instance per character, put to x-heights by
@@ -222,6 +223,17 @@ def _extent(st: list[np.ndarray]) -> float:
     return float(max(np.ptp(p[:, 0]), np.ptp(p[:, 1])))
 
 
+def model_strokes(rows: list[dict]) -> dict[str, tuple[set[int], int]]:
+    """{char: (the stroke counts of its versions, that of its most used version)} of a
+    letter model's file rows."""
+    out = {}
+    for r in rows:
+        if "char" in r and r.get("covered") and r.get("variants"):
+            n = [(sum(1 for q in v["strokes"] if len(q)), float(v.get("use", 1))) for v in r["variants"]]
+            out[r["char"]] = ({k for k, _ in n}, max(n, key=lambda x: x[1])[0])
+    return out
+
+
 def model_anchors(rows: list[dict]) -> dict[str, tuple[float, float]]:
     """{char: (size, bottom)} of a letter model's file rows (docs/recognizer.md, "Model
     file"; x-heights, baseline 0, y up): the use-weighted median extent (the larger of width
@@ -245,7 +257,9 @@ def person_source(samples: list[dict], letters: list[dict], name: str = "person"
     """A person's samples (the recognizer's sample format: text, strokes, spans) as a source,
     with the person's letter model (its file's rows, built from the same samples) as the
     measure of size and place: every character written with strokes of its own (a stroke two
-    characters share is neither's) is one instance, as written; each character's instances
+    characters share is neither's) and in as many strokes as one of the model's versions of
+    it (a sample's spans can miss a stroke, a $ without its bar, or hold another's; written
+    among other characters, as many as its most used version) is one instance, as written; each character's instances
     are scaled so their median extent is the model's for that character, each keeping its
     size against the others damped (SIZE_KEEP), those written alone (a one-character sample) apart from
     those written among others, as a character alone is written at a size of its own; each
@@ -255,6 +269,7 @@ def person_source(samples: list[dict], letters: list[dict], name: str = "person"
     cap height on lines (its versions mix capitals written alone, often far larger), and the
     source's heights are the model's line metrics (with_metrics). Returns (source, counts)."""
     anchor = model_anchors(letters)
+    nstrokes = model_strokes(letters)
     metrics = next((r["metrics"] for r in letters if "metrics" in r), {})
     # capitals: sized together so their tops' median is the model's cap height on lines
     caps = [(c, a) for c, a in anchor.items() if c in UPPER]
@@ -263,7 +278,7 @@ def person_source(samples: list[dict], letters: list[dict], name: str = "person"
         f = float(metrics["cap_height"]) / float(np.median(tops))
         anchor.update({c: (a[0] * f, a[1] * f) for c, a in caps})
     raw: dict[str, list[list[np.ndarray]]] = {}
-    used = skipped = shared = 0
+    used = skipped = shared = unlike = 0
     for s in samples:
         text, spans = s.get("text") or "", s.get("spans") or []
         strokes = [np.asarray(q, float)[:, :2] for q in s.get("strokes") or []]
@@ -283,6 +298,10 @@ def person_source(samples: list[dict], letters: list[dict], name: str = "person"
                 shared += 1
                 continue
             st = [np.c_[strokes[j][:, 0], -strokes[j][:, 1]] for j in sp if len(strokes[j]) >= MIN_STROKES_POINTS]
+            alone = len(text.strip()) == 1
+            if ch in nstrokes and (len(st) not in nstrokes[ch][0] or (not alone and len(st) != nstrokes[ch][1])):
+                unlike += 1   # a span missing a stroke (a $ without its bar) or holding another's
+                continue
             if st and _extent(st) > 0:
                 raw.setdefault((ch, len(text.strip()) == 1), []).append(st)
     chars, unanchored = {}, 0
@@ -301,7 +320,7 @@ def person_source(samples: list[dict], letters: list[dict], name: str = "person"
     src = Source(name, "person", chars, xh=1.0, metrics=metrics)
     return src, {"samples": used, "left_out": skipped, "shared_stroke_characters": shared,
                  "instances": sum(len(v) for v in chars.values()), "characters": len(chars),
-                 "without_model_versions": unanchored}
+                 "without_model_versions": unanchored, "stroke_count_unlike_model": unlike}
 
 
 def font_source(name: str, table: dict) -> Source:
