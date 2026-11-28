@@ -15,12 +15,14 @@
 #   --data DIR        the unpacked bundle      (default ~/glassine-train/data)
 #   --out DIR         the runs                 (default ~/glassine-train/out)
 #   --cpus N          CPU cap                  (default 8)
-#   --memory SIZE     memory cap, no swap      (default 16g)
+#   --memory SIZE     memory cap, no swap      (default 12g)
 #   --shm SIZE        /dev/shm for the loader  (default 2g)
 #   --nice N          niceness of the training (default 10)
 #   --threads N       torch CPU threads        (default 4)
 #   --workers N       data loader processes    (default 4)
 #   --gpus SPEC       docker --gpus            (default all)
+#   --gpu-mem F       share of the GPU's memory the job may take (default 0.75)
+#   --min-free SIZE   free disk the job keeps for the host, in GiB (default 20)
 #   --cpu-only        no GPU: --device cpu (a test of the kit on any machine)
 #   --writable-root   no --read-only root (if the GPU setup needs to write in the container)
 #   --status-port P   status page port         (default 8686; 0 = none)
@@ -35,7 +37,7 @@ repo=$(cd "$here/../.." && pwd)
 DOCKER=${DOCKER:-docker}
 DATA=$HOME/glassine-train/data
 OUT=$HOME/glassine-train/out
-CPUS=8 MEMORY=16g SHM=2g NICE=10 THREADS=4 WORKERS=4 GPUS=all CPU_ONLY=0 READ_ONLY=1
+CPUS=8 MEMORY=12g SHM=2g GPU_MEM=0.75 MIN_FREE=${RUN_SH_MIN_FREE:-20} NICE=10 THREADS=4 WORKERS=4 GPUS=all CPU_ONLY=0 READ_ONLY=1
 PORT=8686 BIND=127.0.0.1 LINGER=86400 IMAGE=glassine-train-gpu NAME=glassine-train
 
 die() { echo "run.sh: $*" >&2; exit 2; }
@@ -52,6 +54,8 @@ while [ $# -gt 0 ]; do
     --threads) THREADS=$2; shift 2 ;;
     --workers) WORKERS=$2; shift 2 ;;
     --gpus) GPUS=$2; shift 2 ;;
+    --gpu-mem) GPU_MEM=$2; shift 2 ;;
+    --min-free) MIN_FREE=$2; shift 2 ;;
     --cpu-only) CPU_ONLY=1; shift ;;
     --writable-root) READ_ONLY=0; shift ;;
     --status-port) PORT=$2; shift 2 ;;
@@ -70,9 +74,20 @@ cmd=$1; shift
 abs() { mkdir -p -m 700 "$1" && (cd "$1" && pwd); }
 is_loopback() { case $1 in 127.*|::1|localhost) return 0 ;; *) return 1 ;; esac; }
 
-# the options every container gets: this user, read-only root, no network unless a job's port
-BASE=(--init --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,exec,mode=1777 -e HOME=/tmp
-      --security-opt no-new-privileges)
+# the options every container gets: this user, read-only root, no network unless a job's port,
+# first in line for the kernel's OOM killer (the job goes before any of the host's services),
+# never restarted (Docker's default: no restart policy), a cap on the GPU memory it takes
+BASE=(--init --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,exec,mode=1777,size=1g -e HOME=/tmp
+      --security-opt no-new-privileges --oom-score-adj 1000
+      -e "GLASSINE_TRAIN_GPU_MEM=$GPU_MEM")
+
+# refuse to start when the disk under DIR would keep less than MIN_FREE GiB (plus NEED bytes)
+check_free() {
+  local dir=$1 need=${2:-0} avail
+  avail=$(df --output=avail -B1 "$dir" | tail -1)
+  [ "$avail" -ge $(( MIN_FREE * 1024 * 1024 * 1024 + need )) ] ||
+    die "$dir: $(( avail / 1024 / 1024 / 1024 )) GiB free; the job needs $(( need / 1024 / 1024 / 1024 )) GiB and keeps $MIN_FREE GiB for the host (--min-free)"
+}
 [ "$READ_ONLY" = 1 ] && BASE+=(--read-only)
 
 job_opts() {  # JOB: a training container's caps, GPU, mounts and status port
@@ -122,6 +137,7 @@ case $cmd in
     fi
     data=$(abs "$DATA")
     chmod 700 "$data"
+    check_free "$data" $(( $(stat -c %s "$tar") * 2 ))
     tdir=$(cd "$(dirname "$tar")" && pwd)
     "$DOCKER" run --rm "${BASE[@]}" --network none -v "$tdir:/in:ro" -v "$data:/data:rw" --entrypoint python3 \
       "$IMAGE" -m glassine_train.bundle unpack "/in/$(basename "$tar")" /data ;;
@@ -133,6 +149,7 @@ case $cmd in
     warn_bind
     job_opts
     job_args
+    check_free "$(abs "$OUT")"
     extra=()
     [ "$cmd" = bench ] && extra=(--bench 10 --no-export)
     # the last job's container (kept so its output can be read) goes now

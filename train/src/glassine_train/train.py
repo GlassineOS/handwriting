@@ -2,6 +2,7 @@
 
 import functools
 import json
+import os
 import time
 from pathlib import Path
 
@@ -26,6 +27,14 @@ def pick_device(name: str = "cpu") -> torch.device:
                              f"for {built}; check nvidia-smi and, in a container, --gpus all)")
         if dev.index is not None and dev.index >= torch.cuda.device_count():
             raise SystemExit(f"--device {name}: only {torch.cuda.device_count()} GPU(s)")
+        # $GLASSINE_TRAIN_GPU_MEM: the share of the GPU's memory this process may take (0-1),
+        # so a shared GPU keeps room for other work; past it the job fails, not the others
+        frac = os.environ.get("GLASSINE_TRAIN_GPU_MEM")
+        if frac:
+            f = float(frac)
+            if not 0 < f <= 1:
+                raise SystemExit(f"GLASSINE_TRAIN_GPU_MEM={frac}: a share between 0 and 1")
+            torch.cuda.set_per_process_memory_fraction(f, dev)
     elif dev.type != "cpu":
         raise SystemExit(f"--device {name}: cpu, cuda, cuda:N or auto")
     return dev

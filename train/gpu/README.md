@@ -8,7 +8,18 @@ page shows the run while it trains.
 
 The image: `pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime`, pinned by digest (`Dockerfile`),
 plus the pinned packages of `requirements.txt`. The kit runs the job niced, with CPU and memory
-caps, so the server keeps room for its other work.
+caps, so the server keeps room for its other work. What protects the server:
+
+- CPU: at most `--cpus` cores (8), a low CPU weight (512 against Docker's 1024) and niceness 10.
+- Memory: at most `--memory` (12g) with no swap beyond it, `/tmp` in the container at most 1 GiB,
+  and the job first in line for the kernel's OOM killer (`--oom-score-adj 1000`): if the host runs
+  short, the job is killed before any service.
+- GPU: at most `--gpu-mem` (0.75) of its memory; past it the job fails with an out-of-memory error
+  and other GPU users keep theirs. The GPU's power and clocks are not capped by the kit (that is
+  `nvidia-smi -pl` on the host, as root).
+- Disk: `unpack` and `train` refuse to start when less than `--min-free` GiB (20) would stay free.
+- Processes: at most 4096; no new privileges; the root file system read-only; no network but the
+  status page's port on 127.0.0.1; never restarted after a crash or a reboot.
 
 ## What the server needs
 
@@ -93,7 +104,9 @@ option wins), e.g. `./run.sh train -- --steps-per-s 9 --minutes 120`. The kit it
 | `--data DIR` | `~/glassine-train/data` | the unpacked bundle |
 | `--out DIR` | `~/glassine-train/out` | the runs: `OUT/RUN/` |
 | `--cpus N` | 8 | CPU cap (`docker --cpus`), and a lower CPU weight than other containers |
-| `--memory SIZE` | 16g | memory cap, no swap beyond it |
+| `--memory SIZE` | 12g | memory cap, no swap beyond it |
+| `--gpu-mem F` | 0.75 | share of the GPU's memory the job may take; past it the job fails, not the others |
+| `--min-free SIZE` | 20 | GiB of disk kept free for the host: unpack and train refuse to start below it |
 | `--shm SIZE` | 2g | `/dev/shm` for the data loader processes |
 | `--nice N` | 10 | niceness of the training |
 | `--threads N`, `--workers N` | 4, 4 | torch CPU threads, data loader processes |
