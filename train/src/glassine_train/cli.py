@@ -858,12 +858,48 @@ def cmd_brushletters(a):
 def cmd_gen4_hands(a):
     """Lines in the hands of a hands list (hands.py): per hand --lines lines of every kind
     (lines.SHARES) in its own hand and --mixed of them with words in 2-3 hands, as two ink
-    sets (OUT/hands, OUT/hands_mixed). What they write is the hands' (private)."""
+    sets (OUT/hands, OUT/hands_mixed). What they write is the hands' (private).
+
+    Characters a hand lacks: a donor font (at most hands.DONOR_MAX of a line), or with
+    --styled-samples / --styled-fonts the hand's whole alphabet in its own style (styled.py):
+    no donor, every kind in its exact share per hand."""
     from . import hands as H
     build4, gen, L, lg, fit, fj = _gen4_setup(a, held=False)
     hands = H.load_hands(Path(a.hands), a.seed)
-    tabs, covers = build4.font_tables(a.donor_fonts or font_splits()["train"], Path("build/cache"), a.workers)
-    donor = gen.FontWriter(tabs, covers)
+    fonts = a.donor_fonts or font_splits()["train"]
+    styler = None
+    meta = {"generator": "glassine_train.hands", "alphabet": L.CHARS4, "seed": a.seed, "hands": len(hands)}
+    if a.styled_samples or a.styled_fonts:
+        from . import styled as SY
+        from .realink import GUEST_STORES
+        if len(a.styled_samples or []) != len(a.styled_letters or []):
+            raise SystemExit("--styled-samples and --styled-letters go in pairs (a person's samples and their letter model)")
+        persons, rep = [], []
+        for i, (sp_, lt) in enumerate(zip(a.styled_samples or [], a.styled_letters or [])):
+            if GUEST_STORES in Path(sp_).resolve().parts:
+                raise SystemExit(f"{sp_}: a guest's samples are evaluation only")
+            smp = [json.loads(x) for x in Path(sp_).read_text().splitlines() if x.strip()]
+            rows = [json.loads(x) for x in Path(lt).read_text().splitlines() if x.strip()]
+            src, cnt = SY.person_source(smp, rows, f"person-{i}")
+            persons.append(src)
+            rep.append(cnt)
+        fsrc = []
+        if a.styled_fonts:
+            tabs, _ = build4.font_tables(fonts, Path("build/cache"), a.workers)
+            fsrc = [SY.font_source(f, t) for f, t in tabs]
+        share = a.person_share if a.person_share is not None else (1.0 if persons else 0.0)
+        styler = SY.Styler(persons, fsrc, share, a.fonts_per_hand, a.seed)
+        styler.prepare_all(hands)
+        for h in hands:
+            h.join_only = SY.LETTERS
+        donor = None
+        meta["styled"] = {"persons": rep, "fonts": [f.name for f in fsrc], "person_share": styler.person_share,
+                          "fonts_per_hand": a.fonts_per_hand, "join_only": "letters", "size_keep": SY.SIZE_KEEP,
+                          "char_floor": a.char_floor}
+    else:
+        tabs, covers = build4.font_tables(fonts, Path("build/cache"), a.workers)
+        donor = gen.FontWriter(tabs, covers)
+        meta["donor_max"] = H.DONOR_MAX
     g = gen.Generator(None, fit, [(0.4, 1.2)], residual=1.0)
     rng = np.random.default_rng(a.seed)
     cal = [t for t, _ in lg.lines(a.calibrate_lines, int(rng.integers(1 << 30)), {"prose": 1.0})]
@@ -871,23 +907,26 @@ def cmd_gen4_hands(a):
     n_mixed = int(round(a.lines * a.mixed))
     jobs = {"hands": [], "hands_mixed": []}
     for h in hands:
-        texts = []
-        for t, k in lg.lines(a.lines * 4, int(rng.integers(1 << 30))):
-            if len(texts) >= a.lines:
-                break
-            if all(c in L.CHARS4 for c in t) and H.plan_line(t, hands, hands.index(h), False, donor,
-                                                               np.random.default_rng(0)) is not None:
-                texts.append((t, k))
+        hi = hands.index(h)
+        ok = lambda t: H.plan_line(t, hands, hi, False, donor, np.random.default_rng(0), styler) is not None
+        if styler is not None:
+            texts = H.kind_texts(lg, a.lines, int(rng.integers(1 << 30)), L.SHARES, ok, floor=a.char_floor)
+        else:
+            texts = []
+            for t, k in lg.lines(a.lines * 4, int(rng.integers(1 << 30))):
+                if len(texts) >= a.lines:
+                    break
+                if all(c in L.CHARS4 for c in t) and ok(t):
+                    texts.append((t, k))
         for i, (t, k, s) in enumerate(build4.jobs_of(texts, int(rng.integers(1 << 30)))):
-            jobs["hands_mixed" if i < n_mixed else "hands"].append((t, k, s, hands.index(h), i < n_mixed))
-    meta = {"generator": "glassine_train.hands", "alphabet": L.CHARS4, "seed": a.seed, "hands": len(hands),
-            "joins": {"curve": H.CURVE, "calibrated": [round(h.join, 3) for h in hands]},
-            "donor_max": H.DONOR_MAX}
+            jobs["hands_mixed" if i < n_mixed else "hands"].append((t, k, s, hi, i < n_mixed))
+    meta["joins"] = {"curve": H.CURVE, "calibrated": [round(h.join, 3) for h in hands]}
     out = Path(a.out)
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     for name, js in jobs.items():
-        m = H.render(out / name, js, g, hands, donor, a.workers, dict(meta, mixed=name == "hands_mixed"))
-        print(f"{name}: {m['lines']} lines, donor {m['donor_lines']}, mixed {m['mixed_lines']}, failed {m['failed']}")
+        m = H.render(out / name, js, g, hands, donor, a.workers, dict(meta, mixed=name == "hands_mixed"), styler)
+        print(f"{name}: {m['lines']} lines, donor {m['donor_lines']}, mixed {m['mixed_lines']}, failed {m['failed']}"
+              + (f", origin {m['origin_characters']}" if styler is not None else ""))
 
 
 def cmd_dynfit(a):
@@ -1271,7 +1310,18 @@ def main(argv=None):
     gh.add_argument("--out", required=True)
     gh.add_argument("--lines", type=int, default=200, help="lines per hand")
     gh.add_argument("--mixed", type=float, default=0.3, help="share of them with words in 2-3 hands")
-    gh.add_argument("--donor-fonts", nargs="*", help="donor fonts (default: the training fonts)")
+    gh.add_argument("--donor-fonts", nargs="*", help="donor fonts, or the skeletons' fonts of --styled-fonts "
+                    "(default: the training fonts)")
+    gh.add_argument("--styled-samples", action="append", help="a person's own samples (JSON lines in the "
+                    "recognizer's sample format) whose characters a hand lacks are moved into its style (styled.py); "
+                    "with --styled-letters, once per person")
+    gh.add_argument("--styled-letters", action="append", help="that person's letter model (its model file)")
+    gh.add_argument("--styled-fonts", action="store_true", help="the fonts' skeletons as a source too (styled.py)")
+    gh.add_argument("--person-share", type=float, help="share of lines whose lacking characters come from a "
+                    "person's source when there are fonts too (default 1 with a person's samples, else 0)")
+    gh.add_argument("--fonts-per-hand", type=int, default=6, help="fonts a hand's skeleton characters come from")
+    gh.add_argument("--char-floor", type=int, default=8, help="with a styler: every character at least this "
+                    "many times per hand (hands.kind_texts)")
     gh.add_argument("--calibrate-lines", type=int, default=20)
     gh.add_argument("--seed", type=int, default=53)
     gh.add_argument("--workers", type=int, default=8)

@@ -1206,6 +1206,28 @@ uv run python -m glassine_train.cli brushletters BRUSH --out PRIVATE/hands --bin
 uv run python -m glassine_train.cli gen4-hands PRIVATE/hands/hands.json --out PRIVATE/ink-hands --lines 400
 ```
 
+**Whole writers' data sets** (`gen4-hands --styled-samples/--styled-letters`, `--styled-fonts`;
+styled.py). With a styler, a hand writes every character of the alphabet in its own style and
+no donor font: what its writer never wrote (all digits, most symbols, rare capitals) is a
+source's shape moved into the hand's global style by the recognizer's base-glyph rule (base.c:
+capitals and digits by cap height, the rest by x-height, ascender and descender) plus width,
+slant (the downstroke lean of letters.c, solved by bisection) and the loop direction of 0 o O.
+Sources: a person's own samples with their letter model (every character written with strokes
+of its own is an instance, sized and placed by the model; heights from its line metrics), and
+the training fonts' skeletons (`--styled-fonts`; each hand draws from `--fonts-per-hand` of
+them). `--person-share` is the share of lines whose characters come from a person (default 1
+with a person's samples). Every kind keeps its exact share per hand (hands.kind_texts), a styled
+hand joins only letters (its joins were measured on letters), `writer` stays `hand-N` (so
+`featurize --measured` gives a hand one ratio) and each row records where each character's
+shape came from (`origin`: `.` own, `p` person, `f` font). A person's samples given here go
+into everything written with them: only the person's own, with their permission, never a
+guest's (refused), never their held-out sessions.
+
+```sh
+uv run python -m glassine_train.cli gen4-hands PRIVATE/hands/hands.json --out PRIVATE/ink-full --lines 4840 \
+    --styled-samples PRIVATE/real/train.jsonl --styled-letters PRIVATE/train-letters/model
+```
+
 ### Many writers read as new people (`writerseval`)
 
 A base model read on other people's ink, writer by writer, as a new person meets it on the

@@ -67,6 +67,8 @@ class Style:
     bar_lead: float = 0.0  # chance a letter's bar, its last stroke, runs on pen down into the next letter
     reach: float = 0.0  # a bar before a later letter of its word reaches on over it by up to this many x-heights
     late_word: float = 0.0  # chance a word's last letter's dot or bar waits until the next word is begun
+    join_only: str = ""  # when set, only two characters of it are ever joined (hands.py: letters,
+    # as a writer whose joins were measured on letters writes digits and marks apart)
     xh_line: float = 0.14
     timing: WriterTiming = None
     one_font: bool = True
@@ -477,7 +479,8 @@ class Generator:
                 same = word_of[cis[-1]] == word_of[ci]
                 lead = (st.bar_lead > 0 and same and last_kind == "bar" and first and ci > cis[-1]
                         and dist < 3 * XH and rng.random() < st.bar_lead)
-                if lead or (same and dist < 0.7 * XH / 0.45 and rng.random() < st.join):
+                joinable = not st.join_only or (text[cis[-1]] in st.join_only and text[ci] in st.join_only)
+                if lead or (same and dist < 0.7 * XH / 0.45 and joinable and rng.random() < st.join):
                     if st.curve > 0 and rng.random() < st.curve:
                         shape = None
                         if self.joins is not None and rng.random() < 0.6:
