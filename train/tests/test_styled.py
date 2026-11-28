@@ -288,3 +288,13 @@ def test_person_source_leaves_out_instances_unlike_the_models_stroke_count():
     src, cnt = SY.person_source(samples, rows)
     assert src.count("$") == 2 and all(len(st) == 2 for st in src.chars["$"])
     assert cnt["stroke_count_unlike_model"] == 1
+    # written among others, only the most used version's count: a 4 in one stroke there is
+    # more likely a cut missing its stem than the person's other way
+    four = [np.array([[0.6, 0.0], [0.6, 2.0], [0.0, 0.6], [0.9, 0.6]], float)]
+    four2 = [np.array([[0.5, 2.0], [0.0, 0.6], [0.9, 0.6]], float), np.array([[0.6, 1.2], [0.6, 0.0]], float)]
+    rows = _model_rows({"x": (sh["x"][0], 1), "a": (sh["a"][0], 1), "o": (sh["o"][0], 1)})
+    rows.append({"char": "4", "covered": True, "variants": [{"strokes": [q.tolist() for q in four2], "use": 5},
+                                                            {"strokes": [q.tolist() for q in four], "use": 1}]})
+    src, cnt = SY.person_source([_sample("4", [four]), _sample("x4", [sh["x"][0], four]),
+                                 _sample("x4", [sh["x"][0], four2]), _sample("xao", [sh["x"][0], sh["a"][0], sh["o"][0]])], rows)
+    assert sorted(len(st) for st in src.chars["4"]) == [1, 2] and cnt["stroke_count_unlike_model"] == 1

@@ -223,12 +223,14 @@ def _extent(st: list[np.ndarray]) -> float:
     return float(max(np.ptp(p[:, 0]), np.ptp(p[:, 1])))
 
 
-def model_strokes(rows: list[dict]) -> dict[str, set[int]]:
-    """{char: the stroke counts of its versions} of a letter model's file rows."""
+def model_strokes(rows: list[dict]) -> dict[str, tuple[set[int], int]]:
+    """{char: (the stroke counts of its versions, that of its most used version)} of a
+    letter model's file rows."""
     out = {}
     for r in rows:
         if "char" in r and r.get("covered") and r.get("variants"):
-            out[r["char"]] = {sum(1 for q in v["strokes"] if len(q)) for v in r["variants"]}
+            n = [(sum(1 for q in v["strokes"] if len(q)), float(v.get("use", 1))) for v in r["variants"]]
+            out[r["char"]] = ({k for k, _ in n}, max(n, key=lambda x: x[1])[0])
     return out
 
 
@@ -256,8 +258,8 @@ def person_source(samples: list[dict], letters: list[dict], name: str = "person"
     with the person's letter model (its file's rows, built from the same samples) as the
     measure of size and place: every character written with strokes of its own (a stroke two
     characters share is neither's) and in as many strokes as one of the model's versions of
-    it (a sample's spans can miss a stroke, a $ without its bar, or hold another's) is one
-    instance, as written; each character's instances
+    it (a sample's spans can miss a stroke, a $ without its bar, or hold another's; written
+    among other characters, as many as its most used version) is one instance, as written; each character's instances
     are scaled so their median extent is the model's for that character, each keeping its
     size against the others damped (SIZE_KEEP), those written alone (a one-character sample) apart from
     those written among others, as a character alone is written at a size of its own; each
@@ -296,7 +298,8 @@ def person_source(samples: list[dict], letters: list[dict], name: str = "person"
                 shared += 1
                 continue
             st = [np.c_[strokes[j][:, 0], -strokes[j][:, 1]] for j in sp if len(strokes[j]) >= MIN_STROKES_POINTS]
-            if ch in nstrokes and len(st) not in nstrokes[ch]:
+            alone = len(text.strip()) == 1
+            if ch in nstrokes and (len(st) not in nstrokes[ch][0] or (not alone and len(st) != nstrokes[ch][1])):
                 unlike += 1   # a span missing a stroke (a $ without its bar) or holding another's
                 continue
             if st and _extent(st) > 0:
