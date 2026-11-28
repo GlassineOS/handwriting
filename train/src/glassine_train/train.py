@@ -34,7 +34,9 @@ def pick_device(name: str = "cpu") -> torch.device:
             f = float(frac)
             if not 0 < f <= 1:
                 raise SystemExit(f"GLASSINE_TRAIN_GPU_MEM={frac}: a share between 0 and 1")
-            torch.cuda.set_per_process_memory_fraction(f, dev)
+            # torch wants an index here; plain "cuda" means the current GPU
+            idx = dev.index if dev.index is not None else torch.cuda.current_device()
+            torch.cuda.set_per_process_memory_fraction(f, idx)
     elif dev.type != "cpu":
         raise SystemExit(f"--device {name}: cpu, cuda, cuda:N or auto")
     return dev
