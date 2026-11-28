@@ -220,7 +220,8 @@ def _kit(tmp_path, *args, data=True, env=None):
     log = tmp_path / "docker.log"
     log.unlink(missing_ok=True)
     Path(str(log) + ".up").unlink(missing_ok=True)
-    e = dict(os.environ, HOME=str(home), DOCKER=str(fake), DOCKER_LOG=str(log), RUN_SH_SETTLE="0", **(env or {}))
+    e = dict(os.environ, HOME=str(home), DOCKER=str(fake), DOCKER_LOG=str(log), RUN_SH_SETTLE="0",
+             RUN_SH_MIN_FREE="0", **(env or {}))
     r = subprocess.run(["bash", str(KIT / "run.sh"), *args], capture_output=True, text=True, env=e, timeout=60)
     calls = [c.strip("\n").split("\n") for c in log.read_text().split("--END--\n") if c.strip()] if log.exists() else []
     return r, calls, home
@@ -233,7 +234,8 @@ def test_run_sh_train_options(tmp_path):
     j = " ".join(run)
     data = home / "glassine-train" / "data"
     assert f"{data}:/work/bundle:ro" in run and f"{home}/glassine-train/out:/work/build/runs:rw" in run
-    for want in ("--gpus all", "--cpus 8", "--memory 16g", "--memory-swap 16g", "--shm-size 2g", "--read-only",
+    for want in ("--gpus all", "--cpus 8", "--memory 12g", "--memory-swap 12g", "--shm-size 2g", "--read-only",
+                 "--oom-score-adj 1000", "-e GLASSINE_TRAIN_GPU_MEM=0.75", "size=1g", "--cpu-shares 512",
                  "-p 127.0.0.1:8686:8686", "--name glassine-train", "--nice 10", "--init",
                  "--device cuda --threads 4 --workers 4 --run m5 --batch 64"):
         assert want in j, want
@@ -315,3 +317,31 @@ def test_status_shows_the_gpu(tmp_path, monkeypatch):
                           "mem_total_mib": "12288", "temp_c": "61", "power_w": "142.50"}]
     assert "RTX 3060: 87 %, 2310 / 12288 MiB" in S.page(st)
     monkeypatch.setitem(S._gpu, "t", 0.0)
+
+
+def test_run_sh_keeps_disk_free_for_the_host(tmp_path):
+    """train and unpack refuse to start when less than --min-free GiB would stay free"""
+    r, calls, _ = _kit(tmp_path, "--min-free", "1000000", "train")
+    assert r.returncode != 0 and "--min-free" in r.stderr and not [c for c in calls if c[0] == "run"]
+    tar = tmp_path / "b.tar"
+    tar.write_bytes(b"bundle")
+    (tmp_path / "b.tar.sha256").write_text(hashlib.sha256(b"bundle").hexdigest() + "  b.tar\n")
+    r, calls, _ = _kit(tmp_path, "--min-free", "1000000", "--data", str(tmp_path / "new"), "unpack", str(tar), data=False)
+    assert r.returncode != 0 and "--min-free" in r.stderr and not calls
+    r, calls, _ = _kit(tmp_path, "--gpu-mem", "0.5", "train")
+    assert "-e GLASSINE_TRAIN_GPU_MEM=0.5" in " ".join([c for c in calls if c[0] == "run"][-1])
+
+
+def test_gpu_memory_share_is_checked(monkeypatch):
+    from glassine_train import train as T
+    monkeypatch.setattr(T.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(T.torch.cuda, "device_count", lambda: 1)
+    got = []
+    monkeypatch.setattr(T.torch.cuda, "set_per_process_memory_fraction", lambda f, d: got.append(f))
+    monkeypatch.setenv("GLASSINE_TRAIN_GPU_MEM", "0.6")
+    T.pick_device("cuda")
+    assert got == [0.6]
+    monkeypatch.setenv("GLASSINE_TRAIN_GPU_MEM", "1.5")
+    import pytest
+    with pytest.raises(SystemExit):
+        T.pick_device("cuda")
