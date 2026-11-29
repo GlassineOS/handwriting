@@ -857,6 +857,65 @@ to +0.55, part numbers +0.03 to +0.56, phone numbers −0.48 to −0.04. Model 2
 sets far worse than its own (43 % here), so this is a rough check, not a measure of model
 2 on the device.
 
+### Model 5: real ink of many writers in the base (released, non-commercial)
+
+**Recipe.** Model 4's generator, features and architecture (Model 4, above; Real ink in the
+base model) trained from scratch on 925 976 lines: the 600 000 synthetic lines of `gen4`
+(seed 42), BRUSH's 124 training writers' lines (`brushset --copies 11`), lines written in
+those writers' letter shapes by `gen4-hands` (1120 per writer, 30 % mixed with others), and
+the prompted training sessions of one writer who gave them for training (`personset --copies 8`), all featurized with
+`--ref mix --measured` and joined by `mergeset`. Selection on `dev5.xh`, `dev5_kinds.xh`,
+`brush5-dev` and `dev6_kinds.xh`; 32 000 steps on the GPU kit (`train/gpu`), three seeds,
+seed 0 released. The release file records `trained_until` 0 (the form the gates were read
+in): adaptation may learn that writer's samples again in a fresh head.
+
+```sh
+uv run glassine-train mergeset --base synth5 --add BRUSH_SET PERSON_SET HANDS HANDS_MIXED --out train5f
+uv run glassine-train train --run m5f-s0 --data train5f --val val5.xh \
+    --select dev5.xh,dev5_kinds.xh,brush5-dev,dev6_kinds.xh --augment --hidden 176 --device cuda
+uv run glassine-train release --run m5f-s0 --lang en --version 5 --commit TRAINED_AT \
+    --brush-writers 124 --brush-shapes --given-writers 1
+```
+
+`release --brush-writers` writes BRUSH's non-commercial terms into `LICENSES` in place of the
+GPL for the model file and cites the paper; `--given-writers` says how many writers gave
+samples. Everything the real ink sets hold stays private (Real ink in the base model).
+
+**Real ink** (read by the recognizer program, words + character model unless noted; CER;
+model 4 as released):
+
+| | model 4 | model 5 | model 5 − model 4 (95 %) |
+|---|---|---|---|
+| BRUSH test writers (32, never trained on, held-out texts), read as new people | 20.8 % | 9.9 % | −11.8 to −10.0; 32 of 32 writers better |
+| … ink only | 24.7 % | 11.3 % | −14.3 to −12.6 |
+| that writer's held-back session (115 words), fresh head | 3.2 % | 2.9 % | limit 3.7 % |
+| one other writer (evaluation only) | 21.8 % | 7.0 % | −22.2 to −7.4 |
+| … ink only | 32.1 % | 18.1 % | −18.2 to −9.0 |
+| recorded ink (`make check-model`) | 4.96 %, 1 of 3 fixtures | 4.13 %, 2 of 3 fixtures | |
+
+**Synthetic ink, fresh sets.** The candidate was named after its earlier results were seen, so
+the synthetic gate was read again on 36 groups rendered for the check (texts and render seeds
+never used before; the same fonts): prose, words, letters, symbols, kinds and lone characters,
+each in the held-out, new print and new script fonts, letter height known and line alone,
+field by kind. 35 of 36 groups pass (no group more than 0.5 points worse than model 4 with an
+interval above 0; lone characters and symbols up to 2.0). The one that fails is random letters
+in the new script fonts with the line alone, +1.06 points (+0.38 to +1.79; 37.7 % against
+38.8 %), the same group that failed on the earlier sets; model 5 is released with it. A lone
+`O`, `C` or `S` read as its own lowercase with the letter height known: 74 against model 4's 59
+of 840 (−1 to +32); with the line alone (`S` and `s` counted as one) 60 against 167. Letters read
+as digits in words: 47 against 110 of 9900 (letter height known), 67 against 110 (line alone).
+
+Synthetic held-out results of the release (`README`, letter height known): test book 10.5 %
+(model 4: 12.4 %), new print 5.3 % (5.4 %), new script 6.8 % (6.7 %), random words 11.9 %
+(13.8 %), numbers and punctuation 16.9 % (20.4 %), random letters 30.3 % (28.9 %), names,
+codes, numbers and lone characters 15.7 % (17.1 %).
+
+**Released: model 5 = m5f-s0**, as the release `model-en-5` and the package
+`glassine-handwriting-model5-en`, in its own directory
+(`/usr/share/glassine/handwriting-model-5/en/`, docs/recognizer.md, Base models; the setting
+`models` switches). Trained on BRUSH, it carries BRUSH's non-commercial terms (Data, BRUSH;
+Licence), so it ships apart from the GPL models.
+
 ### A point-labelling aligner (`aligner.py`, `alignrun.py`)
 
 A small network (two convolutions, a two-layer bidirectional LSTM of 128, 0.77 M parameters)

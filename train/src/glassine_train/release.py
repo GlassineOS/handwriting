@@ -73,6 +73,45 @@ prompts.txt (texts for prompted writing and donation)
 """
 
 
+# a base model trained on BRUSH (train/README.md, Data, BRUSH) carries the dataset's terms
+BRUSH_PAPER = ('Atsunobu Kotani, Stefanie Tellex and James Tompkin, "Generating Handwriting via',
+               'Decoupled Style Descriptors", European Conference on Computer Vision (ECCV), 2020.')
+BRUSH_URL = "https://github.com/brownvc/decoupled-style-descriptors"
+
+MODEL_LICENCE_NC = """\
+recognizer.ghm (the model)
+  For non-commercial use only. The model was trained on the BRUSH dataset, used with
+  the dataset authors' permission to train and publish a model for non-commercial use,
+  and it carries those terms: it may be used, copied, changed and shared for
+  non-commercial purposes only, together with this file. Any other use needs the
+  permission of the BRUSH dataset's authors:
+  {url}
+  The model is not offered under the GPL; the code that produces it (the trainer, the
+  recipe and the converter, GlassineOS/handwriting) is GPL-2.0-or-later.
+
+  BRUSH: {paper}
+
+  The model contains no text, no font software and no handwriting: neither the BRUSH
+  dataset nor any writer's samples are distributed with it or anywhere else. It was
+  also trained on public-domain texts (no terms) rendered as synthetic ink from fonts
+  under the SIL Open Font License 1.1 or the Apache License 2.0; these cover the fonts
+  themselves, not what is made with them.{real}
+  The sources and their licences are listed below so the training can be checked and
+  repeated.
+
+README, LICENSES
+  GPL-2.0-or-later. The full text is in the GlassineOS/handwriting repository (LICENSE)
+  and at https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt.
+
+prompts.txt (texts for prompted writing and donation)
+  CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/): written for the
+  project and dedicated to the public domain, apart from traditional pangrams, which
+  are in the public domain. Writing them may be donated under CC0-1.0 or CC-BY-4.0.
+"""
+
+WORDS = {1: "one", 2: "two", 3: "three"}
+
+
 def texts_of(ink):
     """the training texts: glassine-synth's provenance, or the ink4 generator's sources"""
     if "text" in ink["provenance"]:
@@ -140,7 +179,9 @@ def readme(a, run_args, meta, ev, exp, ghm, test_meta, suffix=None):
     w("")
     w("  (cd synth && uv run glassine-synth fetch)")
     if suffix:
-        w("  cd train  # then the ink sets and their features as in train/README.md (model 4)")
+        w("  cd train  # then the ink sets and their features as in train/README.md (model 4"
+          + (", and model 5 for the real ink)" if getattr(a, "brush_writers", 0) or getattr(a, "given_writers", 0)
+             else ")"))
         chain, r = [], run_args
         while r:                                   # a run that went on from another (--init)
             chain.insert(0, r)
@@ -163,7 +204,38 @@ def readme(a, run_args, meta, ev, exp, ghm, test_meta, suffix=None):
     w("")
     w("Data")
     w("----")
-    if suffix:
+    brush, given = getattr(a, "brush_writers", 0), getattr(a, "given_writers", 0)
+    if suffix and (brush or given):
+        synth = meta.get("merged", {}).get("kept")
+        if synth is None:
+            fail("a model with real ink needs its training set made by mergeset (the synthetic lines' count)")
+        who = []
+        if brush:
+            who.append(f"the BRUSH dataset's {brush} training writers"
+                       + (" (their lines, and lines written in their letter shapes by the trainer's"
+                          " hands generator)" if a.brush_shapes else ""))
+        if given:
+            who.append(f"{WORDS.get(given, str(given))} writer{'s' if given > 1 else ''} who gave"
+                       f" their samples to the project for training")
+        w(f"Synthetic and real ink: {meta['n']} lines (text, names, codes, numbers, lone characters).")
+        import textwrap
+        L += textwrap.wrap(
+            f"{synth} of them are rendered as online handwriting by the trainer's generator"
+            f" (train/README.md, model 4) from {len(train_fonts)} fonts, seed {ink['seed']}; the others"
+            f" come from the real ink of {brush + given} writers: " + " and ".join(who)
+            + " (train/README.md, model 5).", 88)
+        w("No writer's ink is distributed with the model or anywhere else. The generator's timing")
+        w(f"(speed, pauses, delayed strokes) and one of its {ink['style_pool']} spacing styles are aggregate")
+        w("numbers measured on one writer's samples, given to the project for training. Names:")
+        w("U.S. Social Security Administration given names and 2010 census surnames (public domain).")
+        if brush:
+            w("")
+            w("BRUSH (BRown University Stylus Handwriting) is used with the dataset authors'")
+            w("permission for non-commercial use, and this model carries those terms (LICENSES):")
+            w("  " + BRUSH_PAPER[0])
+            w("  " + BRUSH_PAPER[1])
+            w(f"  {BRUSH_URL}")
+    elif suffix:
         w(f"Synthetic ink only: {meta['n']} lines (text, names, codes, numbers, lone characters)")
         w("rendered as online handwriting by the trainer's generator (train/README.md, model 4)")
         w(f"from {len(train_fonts)} fonts, seed {ink['seed']}. No ink of any person is in this model or")
@@ -204,8 +276,12 @@ def readme(a, run_args, meta, ev, exp, ghm, test_meta, suffix=None):
         if k in ev:
             w(f"  {what:56s} {pct(ev[k]['cer']):>7s}   ({ev[k]['lines']} lines)")
     if suffix:
-        w("The real-ink results (one writer, a held-back session; and one other writer) are in")
-        w("train/README.md (Results, model 4).")
+        if brush or given:
+            w("The real-ink results (the BRUSH test writers, never trained on; one writer's held-back")
+            w("session; one other writer) are in train/README.md (Results, model 5).")
+        else:
+            w("The real-ink results (one writer, a held-back session; and one other writer) are in")
+            w("train/README.md (Results, model 4).")
     w("")
     w(f"Export check: ONNX matches the checkpoint to {exp['max_abs_diff_vs_torch']:.1e}; held-out")
     w(f"character error through ONNX {pct(exp['fp32_test_heldout_cer'])}.")
@@ -315,14 +391,21 @@ def readme_finetune(a, run_args, meta, ev, exp, ghm, split, rev, base_rev):
     return "\n".join(L) + "\n"
 
 
-def licenses(meta, fonts_dir, writers=0):
+def licenses(meta, fonts_dir, writers=0, brush=False):
+    """writers: the people whose samples are in the model; brush: trained on BRUSH (its
+    non-commercial terms instead of the GPL for the model file)"""
     meta = meta.get("ink_meta", meta)
     fonts = meta["provenance"]["fonts"]
     texts = texts_of(meta)
     man = {f["dir"]: f for f in json.loads((fonts_dir / "manifest.json").read_text())}
-    words = {1: "one", 2: "two", 3: "three"}
-    real = REAL_LICENCE.format(writers=words.get(writers, str(writers))) if writers else ""
-    L = [MODEL_LICENCE.format(real=real), "Training data", "-------------", "",
+    real = REAL_LICENCE.format(writers=WORDS.get(writers, str(writers))) if writers else ""
+    if writers > 1:
+        real = real.replace("writer, given by the writer", "writers, given by each writer")
+    if brush:
+        head = MODEL_LICENCE_NC.format(url=BRUSH_URL, paper="\n  ".join(BRUSH_PAPER), real=real)
+    else:
+        head = MODEL_LICENCE.format(real=real)
+    L = [head, "Training data", "-------------", "",
          "Texts, public domain (catalogue record \"Public domain in the USA.\", every author died",
          "before 1956):"]
     for k in sorted(texts, key=lambda k: texts[k]["title"]):
@@ -397,11 +480,20 @@ def main(argv=None):
                     help="the real-ink split a fine-tuned run was trained on (glassine-train real)")
     ap.add_argument("--base-realeval", type=Path, default=Path("build/realeval/m2/result.json"),
                     help="the previous base model's real-ink results, for the README")
+    ap.add_argument("--brush-writers", type=int, default=0,
+                    help="a base model trained on BRUSH: its training writers' count (the model carries"
+                         " BRUSH's non-commercial terms)")
+    ap.add_argument("--brush-shapes", action="store_true",
+                    help="the training set holds lines written in the BRUSH writers' letter shapes (hands)")
+    ap.add_argument("--given-writers", type=int, default=0,
+                    help="a base model trained on samples their writers gave for training: how many writers")
     ap.add_argument("--tolerance", type=float, default=0.002,
                     help="largest difference of the held-out error through ONNX vs the run's evaluation")
     a = ap.parse_args(argv)
     if not a.version.isdigit():
         fail("--version must be a plain number")
+    if a.brush_shapes and not a.brush_writers:
+        fail("--brush-shapes needs --brush-writers")
     build = a.build.resolve()
     rundir = build / "runs" / a.run
     run_args = json.loads((rundir / "args.json").read_text()) if (rundir / "args.json").exists() else {}
@@ -453,7 +545,8 @@ def main(argv=None):
         else:
             (stage / "README").write_text(readme(a, run_args, meta, ev, exp, stage / "recognizer.ghm", test_meta,
                                                  suffix))
-        (stage / "LICENSES").write_text(licenses(meta, a.fonts, 1 if tuned else 0))
+        (stage / "LICENSES").write_text(licenses(meta, a.fonts, 1 if tuned else a.given_writers,
+                                                 brush=a.brush_writers > 0))
         # the unpacked model directory too, for make check-model
         mdir = a.out / name / a.lang
         shutil.rmtree(a.out / name, ignore_errors=True)

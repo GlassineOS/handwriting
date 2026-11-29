@@ -82,6 +82,12 @@ A model under trial is a package of its own beside the default one
 same character model): installing it changes nothing until the setting `models` names that
 directory (`docs/recognizer.md`, Base models).
 
+A model whose data carry terms of their own (trained on BRUSH: non-commercial use, `train/README.md`)
+is a package of its own in the same way, never part of the GPL `glassine-handwriting-model`:
+`glassine-handwriting-model5-en`, in `/usr/share/glassine/handwriting-model-5/en/`. Its release
+is made with `release --brush-writers N` (and `--given-writers N` for samples writers gave), which
+puts those terms in `LICENSES` and the source and its citation in `README`.
+
 ## A model the person installs themselves
 
 A model that can't be released here (for example one trained on handwriting data whose terms
