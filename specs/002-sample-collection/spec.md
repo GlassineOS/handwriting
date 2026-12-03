@@ -117,7 +117,7 @@ name leaves the list.
 **Given** the app ships prompts in more than one language, **When** the person chooses German
 for the prompts, **Then** every prompt is German, the samples they write are kept as German,
 and the coverage they see is German's. **Given** the device has no German recognizer, **When**
-they write, **Then** the app says so once (no reading yet, their writing is kept), keeps each
+they write, **Then** Write says so (no reading yet, their writing is kept), keeps each
 sample with its raw points and its German text, shows no reading, and learns nothing from it
 for any other language; with English chosen again, nothing of English has changed.
 
@@ -154,7 +154,8 @@ export them as one file in the sample format; nothing leaves the device otherwis
 - **FR-007**: A kept sample is `prompted`, its text the prompt, its spans `exact` (taken
   from the order of writing against the prompt, checked by the recognizer's prompted
   alignment, spec 001 FR-007); a sample whose alignment fails the check is shown as such
-  and kept only if the person confirms it, with its spans `inferred`.
+  and kept only if the person confirms it, with its spans `inferred`; so are the spans of a
+  sample of a language without a recognizer (FR-027).
 - **FR-008**: Each sample also keeps the recognizer's reading at the time of writing
   (best candidate and alternatives, before any adaptation from it), so errors can be
   studied and future models tested against what this one got wrong; a sample of a language
@@ -218,11 +219,12 @@ export them as one file in the sample format; nothing leaves the device otherwis
   - **Truthful language.** A sample carries the language of its prompt: German writing is
     kept as German, never as English or as any language that happens to read it, in the
     samples, the export and a contribution; each contributed sample says its language.
-  - **A language without a recognizer** can still be written. Write says once, plainly,
-    that the language has no reading yet and that the writing is kept. The prompted check
-    (FR-007) judges only the letters that a recognizer of the same script knows; characters
-    none knows (German's ä ö ü ß and its quotation marks) are not judged: they stay in the
-    sample's text, with no strokes assigned to them. No reading is shown or kept (FR-008). Redo,
+  - **A language without a recognizer** can still be written. While the language has
+    none, Write says plainly that it has no reading yet and that the writing is kept. The
+    prompted check (FR-007) judges only the letters that a recognizer of the same script
+    knows; characters none knows (German's ä ö ü ß and its quotation marks) are not judged:
+    they stay in the sample's text, with no strokes assigned to them, and the sample's
+    spans are `inferred` as a whole, never `exact`. No reading is shown or kept (FR-008). Redo,
     Skip, Discard, deleting, export and contributing work as for any sample.
   - **Learning waits.** Nothing written in a language adapts, trains or measures the
     recognizer of another language, whatever the languages of the keyboard or the device.
@@ -342,8 +344,8 @@ export them as one file in the sample format; nothing leaves the device otherwis
 ## Key entities
 
 - **Prompt**: text to write, its kind, language, and source and licence.
-- **Prompted sample**: a sample (spec 001) in the language of its prompt, with exact spans,
-  the writing area's geometry and orientation, and the recognizer's reading at the time of
+- **Prompted sample**: a sample (spec 001) in the language of its prompt, with exact spans (inferred in a language
+  without a recognizer), the writing area's geometry and orientation, and the recognizer's reading at the time of
   writing (none in a language without a recognizer).
 - **Coverage**: samples and error rate per character and letter pair, from the person's
   samples.
@@ -361,7 +363,7 @@ export them as one file in the sample format; nothing leaves the device otherwis
 |---|---|---|---|
 | Recognizer session interface: prompted alignment, samples, adaptation run on request with its result, contribution | consumer (spec 001) | 1 | spec 001 FR-001, FR-007, FR-009–FR-011, FR-014 |
 | Sample format: the writing area's geometry and orientation, the reading at the time of writing | consumer, adds optional fields (`docs/samples.md`) | 1 | FR-005, FR-008 |
-| Recognizer session interface: a prompted sample of a language without a recognizer is checked by what a recognizer of the same script knows, kept under its own language with no reading, and never adapts another language's recognizer | consumer (spec 001 owns the contract) | as spec 001 sets it | FR-027 |
+| Recognizer session interface: a prompted sample of a language without a recognizer is checked by what a recognizer of the same script knows, kept under its own language with inferred spans and no reading, and never adapts another language's recognizer | consumer (spec 001 owns the contract) | as spec 001 sets it | FR-027 |
 | Writing paper look (line height, guides, ink) | consumer (`GlassineOS/shell` spec 006) | — | FR-005 |
 | Pen ink areas (fast ink under the pen) | consumer (the e-ink session's ink protocol) | — | Scenario 1 |
 | Writer stores in the recognizer: a store named explicitly with every request; creating and removing a writer's store; for a guest store no adaptation, letter model, font or neatening and no reading with the owner's learned words or adaptation | consumer (spec 001 FR-021, `docs/recognizer.md`) | 1.3 | FR-016–FR-018, FR-023 |
@@ -379,7 +381,8 @@ export them as one file in the sample format; nothing leaves the device otherwis
   of the last one being taken, what became of a written sample shows within 100 ms of
   the recognizer's reading, and every page shows within 300 ms of being opened, with its
   figures up to date; a page is drawn again only when something on it changed.
-- Every kept prompted sample that passed the alignment check has exact spans, every kept
+- Every kept prompted sample of a language with a recognizer that passed the alignment check
+  has exact spans, every kept
   sample its raw points as the pen reported them;
   a round trip through export and import gives the same samples.
 - German written with no German recognizer is kept as German (never as another language),
@@ -443,8 +446,8 @@ Host level, other writers:
   session and the list offer no way to; without the 18-or-older confirmation no licence can
   be chosen, and the confirmation is in no file;
 - the language of the prompts: every prompt of a set is of the chosen language; a sample is
-  stored with that language, also when no recognizer for it is installed (then with no
-  reading, its text exactly as shown, its raw points unaltered), and a language not
+  stored with that language, also when no recognizer for it is installed (then with inferred
+  spans and no reading, its text exactly as shown, its raw points unaltered), and a language not
   installed never reaches another language's adaptation or coverage; switching language and
   back leaves each language's sets, rounds, coverage and own words as they were; the
   shipped sets of each language have no duplicates, every character of the language, and

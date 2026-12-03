@@ -83,7 +83,7 @@ Löffel
 Ärztin
 Öfen
 Überraschung
-Übermorgen
+Übernachtung
 äußerst
 Spaß
 Gruß
@@ -176,10 +176,10 @@ Prost
 E-Mail
 S-Bahn
 U-Bahn
-Bus-Haltestelle
-Ost-West
-Mini-Bus
-Nord-Süd
+Bushaltestelle
+Ost-West-Route
+Minibus
+Nord-Süd-Achse
 Rotwein
 Weißwein
 Kaffeetasse
@@ -568,8 +568,7 @@ gefolgt
 Vorwürfe
 verfärbte
 weitläufig
-nächsten
-längst
+Lächeln
 erwiderte
 persönlich
 gewöhnlich
@@ -578,6 +577,7 @@ unterwegs
 gekleidet
 Eifersucht
 ringsum
+schweigsam
 Kinderstube
 logische
 Episode
@@ -585,7 +585,6 @@ Schwester
 Kind
 überhaupt
 schließlich
-schwer
 gibt
 weißt
 Bruder
@@ -725,6 +724,7 @@ Natur
 rasch
 jeder
 meiner
+schwer
 voll
 einige
 niemand
