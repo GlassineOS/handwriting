@@ -1163,10 +1163,12 @@ def coverage_page(cr, ui, hits, w, h):
     fill(cr, k, w, h)
     y = chrome(cr, ui, hits, w)
     unread = ui.unread()
-    y = sub_head(cr, ui, hits, w, y, "How much of each character" + (" · " + P.native(ui.state.lang) if len(ui.lang_list) > 1 else ""),
-                 "The number is how many of your samples have it. Shaded ones could use more" +
-                 (". There is no reading in %s yet, so none is marked as read wrong." % M.lang_name(ui.state.lang)
-                  if unread else "; a dot marks the ones it often reads wrong."))
+    # (the English lead and title as they were: the German one is no longer than it)
+    y = sub_head(cr, ui, hits, w, y, "How much of each character",
+                 "The number is how many of your %s samples have it. Shaded ones could use more; none is read, so no dots."
+                 % M.lang_name(ui.state.lang) if unread else
+                 "The number is how many of your samples have it. Shaded ones could use more; a dot marks the ones "
+                 "it often reads wrong.")
     y = PG.body(cr, y)
     cov = ui.writer.cov if ui.writer else P.Coverage()
     cols = 26 if w > 900 else 13
