@@ -220,16 +220,20 @@ export them as one file in the sample format; nothing leaves the device otherwis
     kept as German, never as English or as any language that happens to read it, in the
     samples, the export and a contribution; each contributed sample says its language.
   - **A language without a recognizer** can still be written. While the language has
-    none, Write says plainly that it has no reading yet and that the writing is kept. The
-    prompted check (FR-007) judges only the letters that a recognizer of the same script
-    knows; characters none knows (German's ä ö ü ß and its quotation marks) are not judged:
-    they stay in the sample's text, with no strokes assigned to them, and the sample's
-    spans are `inferred` as a whole, never `exact`. No reading is shown or kept (FR-008). Redo,
-    Skip, Discard, deleting, export and contributing work as for any sample.
+    none, Write says plainly that it has no reading yet and that the writing is kept. Nothing
+    checks what was written against the prompt and no extra step asks the person to confirm it: the sample is kept as written, with
+    its raw points, tagged with its language and prompted, its text the prompt exactly as
+    shown, its spans `inferred` as a whole (no strokes assigned to any character), never
+    `exact`. No reading is shown or kept (FR-008). Redo, Skip, Discard, deleting, export and
+    contributing work as for any sample. Once a recognizer for the language is installed, the
+    prompted check (FR-007) applies as for any language.
   - **Learning waits.** Nothing written in a language adapts, trains or measures the
     recognizer of another language, whatever the languages of the keyboard or the device.
     Learn names the language as waiting for its recognizer and offers no adaptation for it;
     once a recognizer for it is installed, the samples already kept count as that language's.
+    The letter shapes of Autograph (spec 003) are the person's hand, not a language's: they
+    may also learn from the person's German samples, wherever the characters' strokes are
+    known (a character written alone; words once a recognizer has assigned their strokes).
   - **Coverage is per language.** Coverage shows the characters and letter pairs of the
     chosen language and counts that language's samples only; a character written without a
     reading shows its number of samples and no error rate. Prompt choice (FR-004) weighs
@@ -363,7 +367,7 @@ export them as one file in the sample format; nothing leaves the device otherwis
 |---|---|---|---|
 | Recognizer session interface: prompted alignment, samples, adaptation run on request with its result, contribution | consumer (spec 001) | 1 | spec 001 FR-001, FR-007, FR-009–FR-011, FR-014 |
 | Sample format: the writing area's geometry and orientation, the reading at the time of writing | consumer, adds optional fields (`docs/samples.md`) | 1 | FR-005, FR-008 |
-| Recognizer session interface: a prompted sample of a language without a recognizer is checked by what a recognizer of the same script knows, kept under its own language with inferred spans and no reading, and never adapts another language's recognizer | consumer (spec 001 owns the contract) | as spec 001 sets it | FR-027 |
+| Recognizer session interface: a prompted sample of a language without a recognizer is kept unchecked under its own language with inferred spans and no reading, and never counts for another language | consumer (spec 001 owns the contract) | as spec 001 sets it | FR-027 |
 | Writing paper look (line height, guides, ink) | consumer (`GlassineOS/shell` spec 006) | — | FR-005 |
 | Pen ink areas (fast ink under the pen) | consumer (the e-ink session's ink protocol) | — | Scenario 1 |
 | Writer stores in the recognizer: a store named explicitly with every request; creating and removing a writer's store; for a guest store no adaptation, letter model, font or neatening and no reading with the owner's learned words or adaptation | consumer (spec 001 FR-021, `docs/recognizer.md`) | 1.3 | FR-016–FR-018, FR-023 |
