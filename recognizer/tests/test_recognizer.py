@@ -1150,6 +1150,214 @@ class Samples(unittest.TestCase):
         self.assertEqual(before, after)
 
 
+class Languages(unittest.TestCase):
+    """Several languages (docs/recognizer.md): one base model, each listed language a character
+    model; the line's language by the best total, a hint forces it, the choice stays while
+    writing; one language is read exactly as before."""
+
+    TUNE = "weight=0.5,floor=-40,margin=0"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.env = Env(REAL)
+        c = cls.env.start("-i", "0")
+        cls.raws = []
+        for s in INK[:8]:
+            c.write_sample(s)
+            cls.raws.append([t for t, _, _ in parse_text(c.ask("read", "s", "8", "raw"))])
+            c.ask("end", "s")
+        c.close()
+        # English likes z after a 2, German d (a character model only: no base model of its own),
+        # so the ink's own lean decides, line by line
+        cls.env.env["GLASSINE_HANDWRITING_CHARS"] = cls.TUNE
+        cls.env.chars(["2z2z2z2z2z2z2z2M2z2z2z", "2z2z2M2z2z2z2z2z2z"] * 50)
+        (cls.env.models / "de").mkdir()
+        cls.env.chars(["2d2d2d2d2d2d2d2d2d2d", "2d2d2z2d2d2d2d0d2d2d"] * 50, lang="de")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.env.close()
+
+    def read(self, langs, field="normal", how=(), margin=None, strokes=None):
+        """top candidates of the first INK samples read with these LANGS"""
+        if margin is not None:
+            self.env.env["GLASSINE_HANDWRITING_LANGMARGIN"] = str(margin)
+        else:
+            self.env.env.pop("GLASSINE_HANDWRITING_LANGMARGIN", None)
+        c = self.env.start("-i", "0")
+        out = []
+        for s in INK[:8]:
+            assert c.ask("begin", "s", langs, field, "em", "")[2] == "ok", langs
+            for q in s["strokes"]:
+                assert c.ask("stroke", "s", pts(q))[2] == "ok"
+            out.append([t for t, _, _ in parse_text(c.ask("read", "s", "8", *how))])
+            c.ask("end", "s")
+        c.close()
+        return out
+
+    def test_hint_and_choice(self):
+        en, de = self.read("en"), self.read("de")
+        self.assertNotEqual(en, de, "the two character models read differently")
+        self.assertNotEqual(de, self.raws, "a character model alone is a language")
+        both, both_rev = self.read("en,de"), self.read("de,en")
+        for i in range(8):
+            self.assertIn(both[i], (en[i], de[i]), "each line is read in one of the languages")
+            self.assertIn(both_rev[i], (en[i], de[i]))
+            if en[i] == de[i]:
+                self.assertEqual(both[i], en[i])
+        self.assertTrue(any(both[i] == en[i] != de[i] for i in range(8)), "English chosen for some line")
+        self.assertTrue(any(both[i] == de[i] != en[i] for i in range(8)), "German chosen for some line")
+        # the list's order only breaks ties: with a margin of nothing the same lines choose the same
+        self.assertEqual(both, both_rev)
+        # the setting is the same list as the request's
+        self.env.conf_set("handwriting.conf", "languages = en,de\n")
+        self.assertEqual(self.read("-"), both)
+        self.assertEqual(self.read("de"), de, "a hint beats the setting")
+        self.assertEqual(self.read("en"), en)
+        self.env.conf_set("handwriting.conf", "")
+        # plain read and read … chars choose alike; the ink alone has no language
+        self.assertEqual(self.read("en,de", how=("chars",)), both)
+        self.assertEqual(self.read("en,de", how=("raw",)), self.raws)
+        # fields without the character model read as without it
+        for field in ("digits", "url"):
+            self.assertEqual(self.read("en,de", field=field), self.raws, field)
+        # chars = off: no layer
+        self.env.conf_set("handwriting.conf", "chars = off\n")
+        self.assertEqual(self.read("en,de"), self.raws)
+        self.env.conf_set("handwriting.conf", "")
+
+    def test_one_language_as_before(self):
+        """a model directory with a second language's character model changes nothing for a
+        request that lists one language with a base model, or none with a character model"""
+        en = self.read("en")
+        hidden = self.env.models / "de" / "chars.gclm"
+        data = hidden.read_bytes()
+        hidden.unlink()
+        try:
+            self.assertEqual(self.read("en"), en)
+            self.assertEqual(self.read("en,de"), en, "no character model for de: English")
+        finally:
+            hidden.write_bytes(data)
+        self.assertEqual(self.read("en"), en)
+
+    def test_no_base_model_no_language(self):
+        """a language without a base model and without a character model reads nothing"""
+        c = self.env.start("-i", "0")
+        self.assertEqual(c.ask("begin", "s", "xx", "normal", "em", "")[2], "ok")
+        for q in INK[0]["strokes"]:
+            c.ask("stroke", "s", pts(q))
+        self.assertEqual(c.ask("read", "s", "3"), ["error", c.n and f"r{c.n}", "no-model"])
+        c.close()
+
+    def test_samples_carry_the_language_of_the_line(self):
+        """a line chosen as German (a character model, no base model of its own) is stored and
+        donated as German, never as English: not adapted, not counted, not checked against
+        English prompts; a line chosen as English is as before"""
+        de = self.env.models / "de" / "prompts"
+        de.mkdir(exist_ok=True)
+        (de / "words.txt").write_text("Straße\n")
+        self.env.run("donation", "start", "CC-BY-4.0")
+        c = self.env.start("-i", "0")
+        c.ask("hello", "1", "org.example.samples")
+        try:
+            plan = lambda l: self.env.run("adapt", "--plan", "-l", l).stdout.split("\t")
+            # a hint: German
+            c.write_sample(dict(INK[0], lang="de"))
+            r = c.ask("confirm", "s", "prompted", "Straße")
+            self.assertEqual(r[2:3] + r[4:], ["ok", "inferred"], r)
+            smp = json.loads(unesc(c.ask("sample", r[3])[2]))
+            self.assertEqual((smp["lang"], smp["spans_source"], smp["text"]), ("de", "inferred", "Straße"))
+            self.assertNotIn("reading", smp)
+            # only a prompted sample is kept in a language with no base model: a pick can't be checked
+            self.assertEqual(c.ask("confirm", "s", "picked", "Straße")[2:], ["skip", "no-model"])
+            self.assertEqual(c.ask("confirm", "s", "corrected", "Straße")[2:], ["skip", "no-model"])
+            self.assertEqual(plan("en")[1:4], ["0", "0", "0"], "nothing for English adaptation")
+            self.assertEqual(plan("de")[1], "1")
+            # donated against German's prompts only; English's prompt is no prompt of German
+            self.assertEqual(c.ask("donate", "s", "hello")[2:], ["skip", "prompt"])
+            self.assertEqual(c.ask("donate", "s", "Straße")[2:4], ["ok", "1"])
+            c.ask("end", "s")
+            # a list: each line's sample carries the language chosen for it, as read
+            seen = set()
+            for i in range(8):
+                c.write_sample(dict(INK[i], lang="en,de"))
+                top = parse_text(c.ask("read", "s", "1"))[0][0]
+                en, de = self.read("en")[i][0], self.read("de")[i][0]
+                if en != de:
+                    r = c.ask("confirm", "s", "prompted", "hello", "keep")
+                    self.assertEqual(r[2], "ok", r)
+                    smp = json.loads(unesc(c.ask("sample", r[3])[2]))
+                    want = "en" if top == en else "de"
+                    self.assertEqual(smp["lang"], want, i)
+                    self.assertEqual(r[4], "exact" if want == "en" and smp["spans_source"] == "exact" else "inferred")
+                    seen.add(want)
+                c.ask("end", "s")
+            self.assertEqual(seen, {"en", "de"}, "the test ink leans both ways")
+            # English's plan counts English samples only, German's the German ones
+            rows = [x.split("\t") for x in self.env.run("samples", "list").stdout.splitlines()]
+            self.assertEqual(plan("de")[1], str(sum(x[4] == "de" for x in rows)))
+            self.assertLessEqual(int(plan("en")[1]), sum(x[4] == "en" for x in rows))
+        finally:
+            c.close()
+
+    def test_words_do_not_choose(self):
+        """a language with a word list is not favoured: the same lines choose the same language
+        with English words as without, and a line chosen as English is read with them"""
+        en, de, both = self.read("en"), self.read("de"), self.read("en,de")
+        was = [("en" if both[i] == en[i] else "de") for i in range(8) if en[i] != de[i]]
+        self.env.words(["2z2z", "2d2d", "2m2z2"])
+        try:
+            en_w, both_w = self.read("en"), self.read("en,de")
+            self.assertNotEqual(en_w, en, "the words change an English reading")
+            now = [("en" if both_w[i] == en_w[i] else "de") for i in range(8) if en[i] != de[i]]
+            self.assertEqual(now, was)
+            for i in range(8):
+                self.assertEqual(both_w[i], en_w[i] if both[i] == en[i] else de[i])
+        finally:
+            (self.env.predict / "en.gpm").unlink()
+
+    def test_choice_stays_while_writing(self):
+        """a language that leads by more than the margin is held: reading after every stroke,
+        the language switches less often with the margin than without it (0), a margin no
+        lead reaches is no margin, and removing every stroke ends the hold"""
+        def labels(margin):
+            self.env.env["GLASSINE_HANDWRITING_LANGMARGIN"] = str(margin)
+            out = {}
+            for lang in ("en", "de", "en,de"):
+                c = self.env.start("-i", "0")
+                seqs = []
+                for s in INK[:8]:
+                    seq = []
+                    assert c.ask("begin", "s", lang, "normal", "em", "")[2] == "ok"
+                    for q in s["strokes"]:
+                        c.ask("stroke", "s", pts(q))
+                        seq.append(parse_text(c.ask("read", "s", "3"))[0][0])
+                    seqs.append(seq)
+                    c.ask("end", "s")
+                c.close()
+                out[lang] = seqs
+            return out
+
+        def flips(r):
+            n = 0
+            for i in range(8):
+                lab = []
+                for x, y, z in zip(r["en,de"][i], r["de"][i], r["en"][i]):
+                    if y != z:
+                        lab.append("de" if x == y else "en" if x == z else "?")
+                self.assertNotIn("?", lab)
+                n += sum(a != b for a, b in zip(lab, lab[1:]))
+            return n
+
+        free, held, huge = labels(0), labels(1.0), labels(1e9)
+        self.assertEqual(huge["en,de"], free["en,de"], "a margin no lead reaches holds nothing")
+        self.assertGreater(flips(free), 0, "without a margin the language follows the ink")
+        self.assertLessEqual(flips(held), flips(free))
+        # every language read alone is untouched by the margin
+        self.assertEqual(held["en"], free["en"])
+        self.assertEqual(held["de"], free["de"])
+
+
 class Prompted(unittest.TestCase):
     """prompted writing (spec 002): raw points kept as sent, the check of the alignment,
     the writing area and the reading at the time of writing"""

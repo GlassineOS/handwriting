@@ -94,12 +94,35 @@ included unless they pick them one by one.
   change to the interface or to clients. The
   language comes from the client's context, else from the session's keyboard layout and
   locale.
+  - Several languages: a person who writes in more than one language lists them in order of
+    preference. A language may be only a character model (FR-019) beside the shared base
+    model's: the ink is read by one base model whatever the languages, and each listed
+    language adds its own character model (and its words, where it has them). Each line of
+    writing is read with the character model of each listed language, and the language
+    whose reading scores better, by the ink's score together with that character model's
+    (the words don't take part in the choice, so a language with a word list isn't
+    favoured over one without), is the language of the line: its words and its character
+    model make the reading the client gets. A language the client names alone (a hint) is
+    always the language of the line, with no choice. While a line is still being written
+    the choice doesn't flap: a language that leads every other by a stated margin is held
+    for the piece of writing until another scores better than it by that margin; before
+    that every reading takes the best one, the earlier listed on a tie, and a piece of
+    writing with nothing left to read holds none. The rule is stated in the contract. With
+    one language listed, readings are exactly those without the choice; each further
+    language listed adds one reading with its character model to each reading, and its
+    character model to memory, no further base model. A sample the person confirms for a
+    line carries the language chosen for it, never the base model's when that is another.
 - **FR-007**: Prompted writing: when the client passes the expected text, the recognizer
   aligns the strokes to it (each character's strokes) and reports how well they fit, so
   the client can ask for a retry of a character that doesn't match.
-  A prompted sample of a language with no model is kept as written under that language, its
-  spans `inferred` as a whole and no reading stored, with no check; it never counts for another
-  language.
+  A language has an ink model when it has a base model of its own; a language with only a
+  character model (FR-006) reads through another's base model but has no ink model. A
+  prompted sample of a language with no ink model (read through a character model only, or
+  read by nothing) is kept as written under the language chosen for its line, its spans
+  `inferred` as a whole and no reading stored, with no check; it never counts for another
+  language (not for the base model's adaptation, coverage or statistics, and it is donated
+  only against that language's prompts). Samples of a language with an ink model carry that
+  language, checked as always.
 - **FR-008**: Gestures: strike-through (deletes what it crosses), caret (insert here),
   scratch-out (discard), reported with their extent, before any text is read from the
   same strokes.

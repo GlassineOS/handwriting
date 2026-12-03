@@ -875,6 +875,7 @@ void hw_size_rerank(const struct hw_lang *l, const struct hw_run *r, int n, stru
 	if (!r->size || !r->size->lone_mark || n <= 0) return;
 	if (n > HW_READ_MAX) n = HW_READ_MAX;
 	struct hw_reading out = { 0 };
+	out.best = rd->best;
 	/* the marks its shape allows, best first */
 	struct { unsigned cp; double s; } m[64];
 	int nm = 0;
