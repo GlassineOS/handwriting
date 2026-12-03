@@ -190,7 +190,8 @@ again exactly as written, "sharp" included.
   the app knows what to draw. Ink that is struck out or replaced by an edit leaves the
   region for good, so a region's ink and its value always match. With each value the
   region also gives the app a saved state: which words the person confirmed or edited, and
-  where they are. It is opaque to the app.
+  where they are, with the text, the person's own ink and the style attributes of spec 008
+  FR-019. It is opaque to the app.
 - **FR-011**: At a pause a region also delivers ranked alternatives for its writing
   (candidates, as in spec 004 FR-007), so any app can offer them; an app that only wants
   the value can ignore them. A picked candidate becomes the value.
@@ -238,7 +239,9 @@ again exactly as written, "sharp" included.
   word by word: a word left unchanged keeps the person's original ink (raw or neatened as
   the region's neatening has it); an edited or added word is set in the person's font
   (spec 003) on the region's line, at the person's size, where the word stands in the
-  text, or written there in the person's hand where that is chosen (spec 007 FR-018). Text
+  text, or written there in the person's hand where that is chosen (spec 007 FR-018); in a
+  styled range a word without ink is drawn by the style maker, the font being the fallback
+  (spec 008 FR-025). Text
   an app hands a region as from elsewhere can be shown in another hand (spec 007 FR-026).
 - **FR-019**: Words set this way are a different thing from spec 003 FR-043's set words:
   they have no ink, they are drawn from the font alone, and they are never data about the
@@ -265,7 +268,7 @@ again exactly as written, "sharp" included.
   without it.
 - **FR-023**: New pen strokes in such a region are added to it and read as usual; their
   reading joins the value at the place they are written, and the words set from the text
-  stay as they are.
+  stay as they are. Strokes written onto a styled word are read as spec 008 FR-024 says.
 
 ### Who does what
 
@@ -275,7 +278,8 @@ again exactly as written, "sharp" included.
   region the value, which strokes make which word of it, and, for each word to be set, its
   shape and place from the person's font, so an app can draw set words without having the
   font itself; with the display set (FR-030) the same for each word shown set, along with
-  the strokes that make it. The app never computes a reading, a word match or a font layout.
+  the strokes that make it, and for a range with a style (spec 008 FR-019) the pieces the style
+  maker drew. The app never computes a reading, a word match or a font layout.
 
 ### Display
 
@@ -290,7 +294,8 @@ again exactly as written, "sharp" included.
   same with either display (a word shown set keeps its ink for samples under FR-014). Changing
   the display reads nothing again. New writing in a region with the display set is read as
   usual and its words are shown set too; stored ink handed back to such a region (FR-025) is
-  shown set as well.
+  shown set as well. A style on a range of the text (spec 008 FR-019) generalises this
+  display: it too changes only how the range is shown, and everything above holds for it.
 - **FR-032**: A word shown set stands on its line (the line its ink sits on) at the size of
   FR-021, from where its ink starts, moved right only as far as needed to stand a word space
   after the word before it on its line. The app gets its shape and place with the strokes that
@@ -311,7 +316,8 @@ again exactly as written, "sharp" included.
 ### Stored ink
 
 - **FR-025**: An app keeps a region's saved state (FR-010) with its strokes and value, and
-  hands it back unchanged with them; it never reads, changes or builds a saved state
+  hands it back unchanged with them (it carries the text, the person's own ink and the
+  style attributes, spec 008 FR-019); it never reads, changes or builds a saved state
   itself. An app can hand a region strokes it kept (from an earlier run or another
   document) with their value and saved state, or the strokes alone. The region reads the
   strokes and shows the result as FR-018 to FR-020 say. Strokes alone are read, and the
@@ -348,7 +354,8 @@ again exactly as written, "sharp" included.
 - **Report**: what the person did with a region's writing: picked, confirmed or corrected
   (FR-013).
 - **Saved state**: what a region needs to know again about its value: the words the person
-  confirmed or edited and their places; opaque to the app (FR-010, FR-025).
+  confirmed or edited and their places, the text, the person's own ink and the style
+  attributes (spec 008 FR-019); opaque to the app (FR-010, FR-025).
 - **Stored ink**: strokes, with their value and saved state or alone, that an app kept and
   hands back to a region (FR-025).
 

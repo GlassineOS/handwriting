@@ -47,7 +47,10 @@ a character, a word or a field another source of ink, it says so in the requirem
 earlier spec (spec 003 FR-009, FR-035, FR-043; spec 005 FR-018) by pointing here. These apply
 to generated ink as they apply to neatened ink: neatened or generated ink is never data about
 the person's hand (spec 003 FR-024, spec 005 FR-014), and a private field is never read,
-neatened or written for (spec 003 FR-023, spec 004 FR-010).
+neatened or written for (spec 003 FR-023, spec 004 FR-010). Spec 008 holds for the generator
+too: it is a style maker, its generated ink is made ink drawn into a range of text that
+carries a style (spec 008 FR-017 to FR-019, FR-024, FR-025), and it is derived from the
+text and disposable.
 
 Terms used below:
 
@@ -270,7 +273,8 @@ reaches a contribution.
   that spec 005 FR-021 gives a set word, with the generator's joins and variation inside the word,
   carrying the generator's timing and pressure. The app draws it as ink, as it draws neatened
   strokes. The value, the saved state, readings, reports and samples are the same as with the
-  word set in the font (spec 005 FR-031).
+  word set in the font (spec 005 FR-031). Where the range carries a style the generator
+  draws, spec 008 FR-025 gives the same.
 - **FR-019**: "Typed words in my hand" is off by default. The person turns it on for every app in
   the handwriting settings (on the Autograph tab); an app may offer it per field, and a field's
   own choice wins over the person's. Off, or without the generator, the words are set in the
@@ -321,7 +325,8 @@ reaches a contribution.
   its value and saved state, or the text alone), and ask for text from elsewhere to be shown in
   another hand. Each word keeps that mark until the person changes it in text mode: a changed or
   added word is the person's (their font, or FR-018), and ink written into the region is the
-  person's ink as always. The mark is part of the saved state, so it survives the app being closed
+  person's ink as always. The mark is a style attribute of the words (spec 008 FR-019) and
+  part of the saved state, so it survives the app being closed
   and opened (spec 005 Scenario 6).
 - **FR-027**: The device uses one other hand for all text from elsewhere, in every app: the
   shipped other hand least like the person's style by likeness, and none whose likeness to the
@@ -338,11 +343,14 @@ reaches a contribution.
   import, a contribution) is refused, or kept marked and left out of all of these, as neatened ink
   is (spec 003 FR-024). A word shown in generated ink has no ink of its own for spec 005 FR-014.
 - **FR-029**: Generated ink is never read to make a value: the text it was written from is the
-  value, and a confirmation of it stores nothing.
+  value, and a confirmation of it stores nothing. Strokes the person writes onto a word drawn
+  in generated ink are read alone, with the word's text as context (spec 008 FR-024).
 
 ### Made once, kept
 
-- **FR-030**: Generated ink is made once and kept on the device with the person's data, so
+- **FR-030**: Generated ink is made once and kept on the device with the person's data as a
+  cache (the region's own state is the text, the person's ink and the style attributes, spec 008
+  FR-019, from which it can always be made again), so
   drawing, scrolling, a new page or reopening a document never makes it again: letters in your
   style with the letter model's build, a word without ink when its text, its size or the style
   changes, text from elsewhere when it arrives or changes. What is kept is keyed by the text, the
