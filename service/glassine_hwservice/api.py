@@ -116,8 +116,8 @@ class Api:
         if method == "read":
             st = strokes_of(p)
             count = int(p.get("count", 3))
-            if not 1 <= count <= 8:
-                raise Fail("bad-request", "count: 1 to 8")
+            if not 1 <= count <= 16:
+                raise Fail("bad-request", "count: 1 to 16")
             s = await self.session(app, p, st)
             if s is None:
                 return {"private": True, "candidates": []}

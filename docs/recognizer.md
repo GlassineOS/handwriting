@@ -1,4 +1,4 @@
-# The handwriting recognizer (contract version 1.14)
+# The handwriting recognizer (contract version 1.15)
 
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 
@@ -88,7 +88,7 @@ microsecond.
 | `forget ID SAMPLE` | `forget ID ok WHERE` |
 | anything wrong | `error ID REASON` (`ID` is `-` when the line has no usable id) |
 
-**hello** names the contract version (1: versions 1.1 to 1.14 only add to 1.0, so a client of any
+**hello** names the contract version (1: versions 1.1 to 1.15 only add to 1.0, so a client of any
 says and gets 1) and, optionally, the client: an application id
 (`org.glassine.keyboard`, same characters as an id, up to 63). The name is stored with each sample
 the client confirms; `samples` needs it. It is what the client says it is (the recognizer runs as
@@ -102,18 +102,19 @@ the client it was begun for: other clients get `unknown-session` for it (and `bu
 is `not-relay` and nothing else changes.
 
 **begin** opens session `S` (an existing one of that name is ended first). At most 64 sessions at
-once (`busy`). `BEFORE` is the text before the cursor; in a prose field the words before it rank
-the readings (below, Words).
+once (`busy`). `BEFORE` is the text before the cursor; in a field that reads with the character
+model, the characters before it are the context of the readings (below, Characters).
 In a private field (below) no session is kept: strokes sent to it get `unknown-session`.
 
 **stroke** adds a stroke. Stroke numbers count up from 0 and are never reused in a session, also
 after `remove`. At most 4096 strokes of 100000 points each.
 
-**read** reads the strokes so far, up to `COUNT` candidates (1 to 8, default 3), best first, with
+**read** reads the strokes so far, up to `COUNT` candidates (1 to 16, default 3; fewer when the
+ink has no more readings worth listing, see Candidates), best first, with
 what the field reads with (Words, Characters, below); with `raw`, the ink's reading alone, with
 neither (how readable the ink itself is: prompted writing's checks); with `chars`, with the
-character model but without words (free writing that should not be bent towards the word list;
-in a field without the character model the same as `raw`). A
+character model but without learned words (free writing that should not be bent towards
+the person's own vocabulary; in a field without the character model the same as `raw`). A
 client may read after every stroke (writing in progress, FR-004); a reading of the same strokes is
 the same whether they came one by one or at once. When several `read` requests of one session are
 read together (the client was faster than the recognizer), only the newest is answered; the older
@@ -121,9 +122,8 @@ ones get `drop ID`. Requests between them are carried out in order.
 
 - `text K`: `K` candidates (0 when nothing could be read), each
   `TEXT SCORE ALIGN`, with `detail` also `FROM CHECK`: where it came from (`ink` the ink's best
-  reading, `beam` another reading of the ink, `words` a word of the list one edit from a reading,
-  `guided` the search the words guided, `chars` the search the character model weighed; Words
-  and Characters, below) and `ok` when a pick of it is stored as it
+  reading, `beam` another reading of the ink, `chars` the search the character model weighed;
+  Characters, below; `words` and `guided` are reserved origins no reading has) and `ok` when a pick of it is stored as it
   is or `check` when a pick is checked first and would not pass (confirm, below). `SCORE` is the log-probability of the text given the ink, calibrated (≤ 0, higher is better; Calibration, below). `ALIGN` has one
   entry per character (code point) of `TEXT`, separated by `;`: the strokes that make it,
   comma-separated, each `N` (the whole stroke) or `N:A-B` (points `A` to `B` of stroke `N`); empty
@@ -205,38 +205,28 @@ has them `inferred`; the reply says which. A prompted sample also stores the wri
 adaptation from it), sample format `area` and `reading`.
 
 A `picked` or `confirmed` text that was one of the candidates of the session's last reading is
-stored with its place among them and where it came from (sample format `pick`). When the words
-or the character model put it there (a near word, the guided search or the character model's
-search, below) rather than the ink, it is checked like a prompted sample,
+stored with its place among them and where it came from (sample format `pick`). When the
+character model put it there (its search, below) rather than the ink, it is checked like a prompted sample,
 and also every written character must fit at least 0.3; failing, the reply is
 `confirm ID skip fit SCORE` and `keep` doesn't override it (the client shows nothing).
 
 ## Words (FR-015)
 
-In a prose field (purpose `normal` or `-`, hints only those that change nothing, see Fields) the
-readings use the keyboard's word predictor's words for the language
-(`$GLASSINE_PREDICT_MODELS/LANG.gpm` or `/usr/share/glassine/predict/LANG.gpm`, the base language
-when there is none for a regional one; shell `docs/predictor.md`) and the person's learned words
-(`$XDG_DATA_HOME/glassine/predict/words`, removed words left out), read only, picked up again when
-they change. Without either, readings are without words. The setting `words = off` turns them
-off. Every other field, and `read … raw` and `read … chars`, reads without them. The character
-model (below) weighs these readings too.
+The recognizer has no list of a language's words. In a prose field (purpose `normal` or `-`,
+hints only those that change nothing, see Fields) the readings use the person's learned words
+for the language (the keyboard's word predictor's store, `$XDG_DATA_HOME/glassine/predict/words`,
+removed words left out), read only, picked up again when they change. Without any, readings
+are without words: a plain `read` is then the same as `read … chars`, reading for reading.
+The setting `words = off` turns them off. Every other field, and `read … raw` and `read …
+chars`, reads without them. The character model (below) weighs these readings too.
 
-- A second search of the ink is guided by the words: a prefix inside a word of the list pays
-  nothing until the word ends, then as below; a letter that leaves the list makes an unknown
-  word that pays per character, so names, numbers and codes still come through. Its ten best
-  readings join the ink's own ten best, when the ink scores them within 9 of its best.
-- All these readings are scored again: the ink's log-probability, plus 0.3 × (for each
-  word of the list, the natural log of its probability after the two words before, from `BEFORE`
-  and the reading itself; for every other character but a space, −4.5), plus the character
-  model's score (below).
-- The ink's best reading stays first, unless another reading of the ink (its own or the guided
-  search's) scores 2.5 more and the best
-  isn't all words of the list; the ink's best then comes second. The rest follow by score.
-- For an unknown word of four letters or more in the three best readings, up to two of the most
-  frequent words of the list one edit away (a letter changed, left out, added, or two swapped)
-  are added, in the written word's case, when the ink scores them within 9 of its best; never
-  first.
+- The ink's own ten best readings are scored again: the ink's log-probability, plus 0.3 ×
+  (for each learned word, its weight, the natural log of 2^-16, but not less than −4.5 per
+  letter; for every other character but a space, −4.5), plus the character model's score
+  (below).
+- The ink's best reading stays first, unless another reading of the ink scores 2.5 more
+  and the best isn't all learned words; the ink's best then comes second. The rest follow by
+  score.
 - `SCORE` stays the ink's (calibrated) log-probability of the text.
 
 ## Characters (FR-019)
@@ -245,7 +235,7 @@ The model reads each frame of the ink on its own, so it has no notion of which c
 likely after the ones before ("lig4t" for "light"). The character model of the language,
 `chars.gclm` in its base model's directory (below; none: readings are without it), gives the
 probability of each character after the ones before it. It is used in prose fields (with the
-words) and in fields of purpose `alpha` or `name` (without them), with hints only those that
+learned words) and in fields of purpose `alpha` or `name` (without them), with hints only those that
 change nothing (Fields); every other field, `read … raw`, and the setting `chars = off` read
 without it.
 
@@ -257,22 +247,40 @@ without it.
   or `R2D2` that the ink reads clearly still comes through.
 - A search of the ink weighed by the character model runs beside the ink's own (width
   8); its ten best readings join the others when the ink scores them within 9 of its
-  best. In a prose field the words' guided search is weighed by it too.
+  best.
 - All readings are ranked by the ink's log-probability plus the character model's score (and
-  the words' in a prose field). Without words the reading that scores best comes first; with
-  words, as under Words, but the margin another reading needs over the ink's best is 1
-  instead of 2.5. Either way the ink's best reading is then second.
+  the learned words' in a prose field). Without learned words the reading that scores best
+  comes first; with them, as under Words, but the margin another reading needs over the ink's
+  best is 1 instead of 2.5. Either way the ink's best reading is then second.
 - `SCORE` stays the ink's (calibrated) log-probability of the text.
 
-**Candidates** (contract 1.4). The best reading of the search the character model weighs (by
-the ink, the character model and, in a prose field, the words), and in a prose field the best
-of the search the words guide, is always among the candidates when it isn't the ink's best,
-also when the ink scores it more than 9 below its best (then it never comes first). Up to
-`COUNT`, the candidates are the first, the ink's best when it isn't first, then the character
-model's search's best, then the words' search's best, then the others by score (each once;
+**Candidates** (contract 1.4, 1.15). The best reading of the search the character model weighs (by
+the ink, the character model and, in a prose field, the learned words) is always among the
+candidates when it isn't the ink's best, also when the ink scores it more than 9 below its best
+(then it never comes first). Up to `COUNT`, the candidates are the first, the ink's best when it
+isn't first, then the character model's search's best, then the others by score (each once;
 one that would come later takes the place of the last of the others). With `COUNT` 1 only the
 first; with 2 the first and the ink's best (or the next one). A lone dot, dash or tick still
-lists its marks first (Size). `detail` names where each came from (`chars`, `guided`).
+lists its marks first (Size). `detail` names where each came from (`chars`).
+
+**Up to 16 readings** (contract 1.15). `COUNT` goes to 16. The first reading doesn't depend on
+it, and a text has the same `SCORE` at every count. Past what the search of the ink and the
+character model's search found (the ink's ten best, with the character model's), the list is
+filled up with the ink's own further readings in the order the ink gives them, so the
+list is 16 long where the ink has that many readings and shorter where it hasn't. A shorter list is
+the longer one's start, except that the character model's search's best reading, kept in every list
+(above), takes the last place of a short one and stands in its own order in a long one.
+
+**Scores.** In a field that reads with the character model or the learned words, and under
+`read … chars`, every `SCORE` is the log-probability of its text given the ink, summed over
+all the ways the ink can spell it (CTC forward) and calibrated (Calibration), so the scores of
+the readings of one request compare with each other. The list is ordered by the ink's score
+plus the character model's and the words', so scores need not descend. Under `read … raw` the
+readings are the ink's alone, in the order of the ink's own search (prefix beam, width 16), and `SCORE` is
+that search's sum over the paths it kept: never above the forward value, and the further down the
+list the further below it can lie (on written lines: a median of 0.004 at the first reading and
+0.04 at the tenth, in the worst lines over 1), so raw scores compare with each other as an order
+and roughly, not with the other modes' scores.
 
 **Look-alikes.** Letters and digits of one shape (`O` and `o` against `0`, `I` and `l` against
 `1`, `G` against `6`) are decided by the field where the ink leaves them open. In a field of
@@ -375,7 +383,7 @@ unweighed). The reference below serves both; the weighing only a version 1 model
   dot hanging below it reads as `,`, one high above as `·`; a tick down to the line as `,`, one
   high above it as `'`; a dash on the line as `_`; a lone `p`/`P` or `y`/`Y` hanging below the
   line as the small form, one sitting on it as the capital.
-- **Readings.** All readings (`read`, `recognize`, with or without words, `raw` and `chars`), the
+- **Readings.** All readings (`read`, `recognize`, with or without learned words, `raw` and `chars`), the
   prompted fit (`align`, `confirm … prompted`, `donate`) and the check of a pick are made on the
   weighed frames; for a lone dot, dash or tick, the marks its shape allows come first (also when
   the search found none of them), then the other readings. A fit is the better of the weighed
@@ -750,7 +758,7 @@ or written; nothing changed), `memory`.
 
 `LANGS` (or the setting `languages`) with more than one language reads each line in the
 better of them. One base model reads the ink whatever the languages; each language adds its
-character model (`LANG/chars.gclm`) and its words (`LANG.gpm`) where it has them. A language
+character model (`LANG/chars.gclm`) where it has one, and the person's learned words for it. A language
 that has a character model but no `recognizer.ghm` of its own is a *layer* of the base
 model in use: the first listed language with a base model of its own; where none is listed
 (`LANGS` is `de` and only English has a base model), the first language of the default
@@ -765,10 +773,10 @@ of its own gives the unchecked sample of `confirm`, never the base model's langu
   character model the ink and takes the best *total* each makes: the ink's log-probability
   of a reading plus that character model's score of it (Characters), best over the readings
   the search scored. The layer with the highest total is the language of the line. The words
-  don't take part (a language with a word list would otherwise win over one without; the
+  don't take part (a language with learned words would otherwise win over one without; the
   words pay or cost per word, the character model alone is the same measure in every
   language); ties go to the earlier listed. The reading the client gets is then read with
-  that language's words (prose field) and character model, as a single language is.
+  that language's learned words (prose field) and character model, as a single language is.
   A `read … chars` and a plain `read` of the same strokes choose the same.
 - **Hint.** A request that lists one language (`LANGS` `de`) has no choice: that language's
   layer reads every line. A client that knows the language says it that way; the setting's
@@ -792,7 +800,7 @@ The recognizer applies the rule itself, whatever the client sends:
 | Field | Reads | Reads with | Learns |
 |---|---|---|---|
 | purpose `password` or `pin`, or the hint `sensitive_data` or `hidden_text` | no (`private`, nothing kept) | – | no |
-| purpose `normal` or `-` | yes | words and the character model | yes |
+| purpose `normal` or `-` | yes | learned words and the character model | yes |
 | purpose `alpha` or `name` | yes | the character model | yes |
 | purpose `email` or `url` | yes | the ink alone | only when the keyboard's `addresses` setting is `learn` |
 | `terminal`, `digits`, `number`, `phone`, `date`, `time`, `datetime` | yes | the ink alone | no |
@@ -812,7 +820,7 @@ letters, `_` and `,` is `bad-field`.
 | `learning` | `off` (also `false`, `0`) stores no samples and adapts nothing | on |
 | `languages` | languages in order (`en,de`), used when a request's `LANGS` is `-` or empty; several read each line in the better one (Several languages) | unset: the locale, then `en` |
 | `readers` | client names, comma-separated, that may read every client's samples | none |
-| `words` | `off`: readings without words (Words) | on |
+| `words` | `off`: readings without learned words (Words) | on |
 | `chars` | `off`: readings without the character model (Characters) | on |
 | `models` | a full path: the base models' directory instead of `/usr/share/glassine/handwriting` (another set installed beside the default one, Base models); taken at the next request | unset |
 | `recognizer` | `local`: the person's installed recognizer where one is usable (Installed models) | `shipped` |
@@ -930,9 +938,9 @@ marks, the size measurements and the donation, with the same requests and comman
 delete|export`, `donation …` (its own `donation/donor-id`, made at its first `donation start`,
 kept when its donation is erased, replaced by `donor new`), `read`. The person's `learning`
 setting doesn't apply: a writer's prompted samples are kept whatever it says. Readings are the
-base model's alone, with the writer's own size measurements (Size), the language's word list
-and the character model; never the person's adaptation, learned words (the predictor's
-`words` file is not read) or letter model. `words`, `chars` and `languages` from
+base model's alone, with the writer's own size measurements (Size) and the character model;
+never the person's adaptation, learned words (the predictor's `words` file is not read) or
+letter model. `words`, `chars` and `languages` from
 `handwriting.conf` apply as for the person.
 
 **What it refuses.** For a writer's store: `neaten` gets `error ID writer-store`; `adapt`,
@@ -1736,13 +1744,12 @@ afterwards is used only after `model use KIND local`. In a writer's store `model
 | `GLASSINE_HANDWRITING_SIZE` | for tests and measurements: `X,C[,XS,CS]` the person's letters in the session's units instead of the measured ones; `off` no size; `noweigh` or `weigh` (alone or after the letters) the weighing off or on whatever the model (by default a version 1 model is weighed, a version 2 model not) |
 | `GLASSINE_HANDWRITING_CALIB` | for measurements: `off` reads with no calibration, a number in [0.5, 4] with that temperature (Calibration) |
 | `GLASSINE_HANDWRITING_LOOKALIKE` | for measurements: the share of a look-alike's chance it keeps in a field that leans the other way (Characters, Look-alikes) instead of 0.5; `off` no lean |
-| `GLASSINE_PREDICT_MODELS` | the word predictor's models' directory (Words) |
 | `GLASSINE_HANDWRITING_NEATEN` | for measurements and tests: `base=0`, `slant=0`, `size=0`, `space=0`, `pull=0` leave a correction out, `guard=CHARS` has those characters fail the shape guard once pulled (up to the next comma), `trace=0` leaves out the check of the glyph traced on the ink's points, `set=0` leaves out the words set at Neatest (above Strong each covered letter is pulled further, onto its glyph at 1), `margin=M` sets the shape guard's margin (own versions within M times another character's; 1 by default), `nearest=0` leaves a delayed stroke on the first of equal letters (Ownership, above), `tail=0`, `bar=0` and `frag=0` leave out Neatest's giving back of an exit tail, of a bar written on into a neighbour, and the keeping as written of a letter whose ink is a fragment beside one kept with more pieces than its versions have, by default the set words are on the straight line at the line's x-height and the font's lean, with no version chosen by the ink and the word gaps kept at least as written; `cond=1` sets the same words conditioned on the ink as written (Setting the word, above: each along its own baseline, at its own lean and x-height, the font's advances scaled and moved to where its letters were written, each letter onto its version nearest to its ink, a word not set mapped the same way, no word gap widened); `cond=2` the same as `cond=1` along the line's baseline as written, at the line's lean and x-height for every word (`tools/eval-setting.py` measures them against the other ways; Neatening) |
 | `GLASSINE_HANDWRITING_ALIGNER` | for measurements: `off` uses no point aligner (Neatening, Ownership) |
 | `GLASSINE_HANDWRITING_LOCAL` | for measurements: `off` uses the shipped models whatever the settings `recognizer` and `aligner` say (Installed models) |
 | `GLASSINE_HANDWRITING_LETTERS_CONTEXT` | for measurements: `0` leaves out the letter model's context rules (FR-046), made by default: a letter written between the same two neighbours at least 4 times, the same version in three quarters of them, a version the neighbour rules and the cycle don't show there at least a quarter above its share there, and, checked on samples the rule was not made from, picking the version written more often than they do (at most 8 per letter, before its neighbour rules); the font, its preview and Neatest follow them as they follow neighbour rules (The letter model and the font); it is part of the model's inputs, so a model built without them is made again with them |
 | `GLASSINE_HANDWRITING_LETTERS_AVG` | for measurements: `mean` builds the letter model's versions point by point without registering the samples first (The letter model and the font); it is part of the model's inputs, so a model built so is made again without it |
 | `GLASSINE_HANDWRITING_LETTERS_STATS` | for measurements: a file a letter model build appends one line to per version and joined pair it makes, numbers only (no ink): `variant CP N STROKES ARC REG EFF HM HV AM AV RM RV`, CP the character's code point (0 a joined pair), N the samples written like it, ARC and REG how far they are from it on average (x-heights RMS, by arc length and registered), EFF how many samples it is made of in effect (the weights' squared sum over the sum of their squares), HM and AM those samples' mean height and enclosed area (each stroke closed from its end to its start; with the weights), RM those samples' mean roughness (per stroke, evenly spaced along it, the squared turning at each point less its neighbours' turning, summed: how much it wobbles rather than bends), HV, AV and RV the version's own, averaged and smoothed, before its height is stretched back; `tools/eval-letters.py` sums them up |
-| `GLASSINE_HANDWRITING_WORDS` | for tuning: `lm=…,chr=…,margin=…,near=…,beam=…,nbest=…,minlen=…,guided=0\|1` replace the Words weights |
+| `GLASSINE_HANDWRITING_WORDS` | for tuning: `lm=…,chr=…,margin=…,near=…,beam=…,nbest=…` replace the Words weights |
 | `GLASSINE_HANDWRITING_LANGMARGIN` | for tuning and tests: the margin by which another language must beat the one last chosen (Several languages; 1 by default) |
 | `GLASSINE_HANDWRITING_CHARS` | for tuning: `weight=…,floor=…,bonus=…,margin=…,beam=…` replace the Characters weights |

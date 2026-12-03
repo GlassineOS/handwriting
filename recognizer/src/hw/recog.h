@@ -91,9 +91,10 @@ int *hw_span_strokes(const struct hw_run *r, const struct hw_charspan *c, size_t
 
 /* Candidates: up to n readings, best first. */
 #define HW_READ_MAX 16
-/* the ink's best reading, another reading of the ink, a word of the list one edit from a
- * reading, a reading found with the words guiding the search, one found with the character
- * model weighing the search */
+/* the ink's best reading, another reading of the ink, (two origins the contract keeps
+ * reserved and no reading has: a word of a list one edit from a reading, a reading found
+ * with a word list guiding the search), one found with the character model weighing the
+ * search */
 enum { HW_FROM_INK, HW_FROM_BEAM, HW_FROM_WORDS, HW_FROM_GUIDED, HW_FROM_CHARS };
 struct hw_reading {
 	int n;
@@ -107,31 +108,28 @@ struct hw_reading {
 	 * scored, shown or not; hw_read: the ink's best */
 	double best;
 };
-/* the ink's own readings (prefix beam search), up to n (at most 8) */
+/* the ink's own readings (prefix beam search), up to n (at most HW_READ_MAX) */
 int hw_read(const struct hw_lang *l, const struct hw_run *r, int n, struct hw_reading *out);
 
-/* The words around a reading: the language's words and the two before it (from the text
- * before the cursor). */
+/* What a reading reads with: the person's learned words (w, NULL: none) and the character
+ * model (ch, NULL: none). */
 struct hw_words;
 struct hw_chars;
 struct hw_context {
-	const struct hw_words *w;       /* NULL: no words */
-	long prev2, prev1;
+	const struct hw_words *w;
 	const struct hw_chars *ch;      /* the character model, NULL: none */
 	uint64_t cctx;                  /* its context: the text before */
 };
-/* the words' context (and no character model) */
-void hw_context_of(const struct hw_words *w, const char *before, struct hw_context *x);
-/* the reading's context: words (w, may be NULL) and the character model (ch, may be NULL);
- * returns x, or NULL when neither (the ink's reading alone) */
+/* the reading's context: learned words (w, may be NULL) and the character model (ch, may be
+ * NULL); returns x, or NULL when neither (the ink's reading alone) */
 struct hw_context *hw_context_make(const struct hw_words *w, const struct hw_chars *ch, const char *before,
 				   struct hw_context *x);
-/* readings ranked with the words and the character model: the ink's readings, those of a
- * search the character model weighs (x->ch) and of one the words guide (x->w), re-scored by
- * the words they make after the words before and by the character model, plus up to two
- * words of the list one edit from a reading that isn't one (never first); the ink's best
- * reading stays first unless another one wins by a clear margin and it isn't all words,
- * and it is among the first two. x NULL: hw_read. */
+/* readings ranked with the learned words and the character model: the ink's readings and
+ * those of a search the character model weighs, re-scored by the learned words they make and
+ * by the character model; the ink's best reading stays first unless another one wins by a
+ * clear margin and it isn't all words, and it is among the first two. Up to n readings (at
+ * most HW_READ_MAX), the ink's further readings filling up a list the others leave short.
+ * x NULL: hw_read. */
 int hw_read_words(const struct hw_lang *l, const struct hw_run *r, const struct hw_context *x, int n,
 		  struct hw_reading *out);
 

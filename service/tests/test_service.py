@@ -531,6 +531,11 @@ class Service(unittest.TestCase):
         s = self.call("status")["result"]["engine"]
         self.assertEqual((s["running"], s["starts"]), (True, 1))
         self.assertEqual(a("read", strokes=[], count=3)["error"]["code"], "bad-request")
+        # up to 16 readings; the first doesn't depend on the count
+        r16 = a("read", strokes=st, count=16)["result"]["candidates"]
+        self.assertTrue(3 <= len(r16) <= 16)
+        self.assertEqual(r16[0], a("read", strokes=st, count=1)["result"]["candidates"][0])
+        self.assertEqual(a("read", strokes=st, count=17)["error"]["code"], "bad-request")
         self.assertEqual(a("nope")["error"]["code"], "unknown-method")
 
 

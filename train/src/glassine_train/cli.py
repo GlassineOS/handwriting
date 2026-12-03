@@ -471,11 +471,10 @@ def cmd_finetune(a):
 
 
 def cmd_realeval(a):
-    """Real held-back ink through the recognizer program (realeval.py): raw and with words,
+    """Real held-back ink through the recognizer program (realeval.py): raw and as a field reads,
     the base model alone, with a given head, and with a fresh adaptation."""
     from . import realeval as R
     real = Path(a.real)
-    predict = Path(a.predict).resolve()
     name = a.name or a.run
     out = Path(a.out) / name
     out.mkdir(parents=True, exist_ok=True)
@@ -494,7 +493,7 @@ def cmd_realeval(a):
     if a.adapt:
         from .real import check_store, test_ids
         check_store(real / a.adapt_store, test_ids(real, Path(a.test_ids) if a.test_ids else None))
-        info = R.adapt(models, real / a.adapt_store, predict, (out / "fresh.gha").resolve(), tuple(a.adapt_arg))
+        info = R.adapt(models, real / a.adapt_store, (out / "fresh.gha").resolve(), tuple(a.adapt_arg))
         res["adapt"] = info
         if "head" in info:
             heads["fresh"] = Path(info["head"])
@@ -503,7 +502,7 @@ def cmd_realeval(a):
         for hname, head in heads.items():
             for mode in a.modes:
                 more = list(extra) + (["--chars"] if mode == "chars" else [])
-                rs = R.read_samples(models, (real / f"{split}.jsonl").resolve(), predict, mode == "raw", head, more)
+                rs = R.read_samples(models, (real / f"{split}.jsonl").resolve(), mode == "raw", head, more)
                 p = R.per_sample(rs)
                 key = f"{split}/{hname}/{mode}"
                 res[key] = R.summary(p)
@@ -523,7 +522,7 @@ def cmd_realeval(a):
     (out / "per-sample.json").write_text(json.dumps(keep))
 
 
-WRITER_MODES = [("ink", "raw"), ("chars", "chars"), ("words", "words"), ("words+chars", "words")]
+WRITER_MODES = [("ink", "raw"), ("chars", "chars"), ("field", "field")]
 
 
 def cmd_writereval(a):
@@ -533,7 +532,6 @@ def cmd_writereval(a):
     from . import realeval as R
     smp = Path(a.samples)
     smp = (smp / "samples.jsonl" if smp.is_dir() else smp).resolve()
-    predict = Path(a.predict).resolve()
     models = []
     for spec in a.models:  # NAME=NOCHARS_DIR,CHARS_DIR
         name, dirs = spec.split("=", 1)
@@ -543,8 +541,8 @@ def cmd_writereval(a):
     per, res = {}, {"samples": sum(1 for ln in smp.read_text().splitlines() if ln.strip()), "modes": {}}
     for name, nc, ch in models:
         for mode, how in WRITER_MODES:
-            d = ch if mode in ("chars", "words+chars") else nc
-            rs = R.read_samples(d, smp, predict, how == "raw", None, extra + (("--chars",) if how == "chars" else ()))
+            d = ch if mode in ("chars", "field") else nc
+            rs = R.read_samples(d, smp, how == "raw", None, extra + (("--chars",) if how == "chars" else ()))
             per[name, mode] = R.per_sample(rs)
             s = R.summary(per[name, mode])
             res["modes"].setdefault(mode, {})[name] = s
@@ -581,7 +579,7 @@ def cmd_writerseval(a):
         name, dirs = spec.split("=", 1)
         nc, ch = (Path(d).resolve() for d in dirs.split(","))
         models.append((name, nc, ch))
-    s = W.run(data, models, a.modes, Path(a.out), Path(a.predict).resolve(), a.workers)
+    s = W.run(data, models, a.modes, Path(a.out), a.workers)
     print(W.report(s), flush=True)
 
 
@@ -629,7 +627,7 @@ def cmd_inkread(a):
         kinds = [json.loads(ln)["kind"] for ln in smp.read_text().splitlines()]
         extra = ["--base", R.GUIDE] + (["--chars"] if a.mode == "chars" else []) + \
             (["--field-by-kind"] if a.field_by_kind else [])
-        rs = R.read_samples(Path(a.models).resolve(), smp.resolve(), Path(a.predict).resolve(), a.mode == "raw",
+        rs = R.read_samples(Path(a.models).resolve(), smp.resolve(), a.mode == "raw",
                             None, extra, env)
         for r, k in zip(rs, kinds):
             r["kind"] = k
@@ -1162,16 +1160,14 @@ def main(argv=None):
     we = sub.add_parser("writereval", help="another writer's samples, read as a new person (evaluation only)")
     we.add_argument("samples", help="a store directory or a samples file")
     we.add_argument("--models", nargs="+", required=True, help="NAME=NOCHARS_DIR,CHARS_DIR; the first is the baseline")
-    we.add_argument("--predict", default="build/predict")
     we.add_argument("--base", default="0.6666667", help="the guides' place in each line of the area")
     we.add_argument("--out", help="aggregates as JSON")
     wv = sub.add_parser("writerseval", help="many writers' ink read as new people, per writer (evaluation only)")
     wv.add_argument("dataset", help="the dataset as you obtained it (BRUSH: its directory or ZIP; see brush.py)")
     wv.add_argument("--format", choices=["brush", "samples"], default="brush")
     wv.add_argument("--models", nargs="+", required=True, help="NAME=NOCHARS_DIR,CHARS_DIR; the first is the baseline")
-    wv.add_argument("--modes", nargs="+", default=["words+chars"], choices=["ink", "chars", "words", "words+chars"])
+    wv.add_argument("--modes", nargs="+", default=["field"], choices=["ink", "chars", "field"])
     wv.add_argument("--out", required=True, help="a PRIVATE directory: per-sample ink and readings go here")
-    wv.add_argument("--predict", default="build/predict")
     wv.add_argument("--per-writer", type=int, default=40, help="lines per writer, drawn at random (0 = all)")
     wv.add_argument("--writers", type=int, help="only the first N writers")
     wv.add_argument("--charset", choices=["common", "model4"], default="common",
@@ -1209,22 +1205,20 @@ def main(argv=None):
     re_.add_argument("--adapt-arg", action="append", default=[], help="an option for adapt (e.g. --min-held=5)")
     re_.add_argument("--cutoff", action="store_true", help="the exported model records its training data's end")
     re_.add_argument("--real", default="build/real")
-    re_.add_argument("--predict", default="build/predict", help="the word predictor's models (words)")
     re_.add_argument("--sets", nargs="+", default=["test"])
     re_.add_argument("--synth-dev", nargs="*", default=["dev"])
     re_.add_argument("--threads", type=int, default=4)
     re_.add_argument("--out", default="build/realeval", help="where the results go (a writer's own: a private directory)")
-    re_.add_argument("--modes", nargs="+", default=["raw", "words"], choices=["raw", "chars", "words"],
+    re_.add_argument("--modes", nargs="+", default=["raw", "field"], choices=["raw", "chars", "field"],
                      help="ink alone, the character model alone (read … chars), the field's reading")
     re_.add_argument("--letters", help="a store (in --real) whose samples are the person's letters for the size")
     re_.add_argument("--base", type=float, help="the area's first guide at this many line heights below its top")
     ir = sub.add_parser("inkread", help="synthetic ink sets read by the recognizer program")
     ir.add_argument("sets", nargs="+", help="ink set directories (gen4)")
     ir.add_argument("--models", required=True, help="a model directory (LANG/recognizer.ghm, chars.gclm or not)")
-    ir.add_argument("--mode", default="raw", choices=["raw", "chars", "words"])
+    ir.add_argument("--mode", default="raw", choices=["raw", "chars", "field"])
     ir.add_argument("--ref", default="xh", choices=["xh", "line"], help="the letter height known, or the line alone")
     ir.add_argument("--size-env", help="$GLASSINE_HANDWRITING_SIZE instead (e.g. noweigh, off)")
-    ir.add_argument("--predict", default="build/predict")
     ir.add_argument("--out", required=True)
     ir.add_argument("--tag", required=True, help="name of this reading in the output files")
     ir.add_argument("--limit", type=int)

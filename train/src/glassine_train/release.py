@@ -361,11 +361,11 @@ def readme_finetune(a, run_args, meta, ev, exp, ghm, split, rev, base_rev):
     w("Results")
     w("-------")
     w("Real ink: the writer's held-back session, read by the recognizer program; character")
-    w("error, word error, the top reading exact, the text among the top three. 'words' reads")
-    w("with the word list (FR-015), 'ink' without. One writer: not a measure for other hands.")
+    w("error, word error, the top reading exact, the text among the top three. 'field' reads")
+    w("as a prose field does (with the character model), 'ink' without. One writer: not a measure for other hands.")
     w("")
     for name, r in (("this model", rev), ("model 2 (synthetic only)", base_rev)):
-        for mode, lab in (("raw", "ink"), ("words", "words")):
+        for mode, lab in (("raw", "ink"), ("field", "field")):
             x = r.get(f"test/base/{mode}")
             if x:
                 w(f"  {name:28s} {lab:6s} CER {pct(x['cer']):>7s}  WER {pct(x['wer']):>7s}  "

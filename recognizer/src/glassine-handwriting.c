@@ -58,7 +58,7 @@
 #define MAX_SESSIONS 64
 #define MAX_STROKES 4096
 #define MAX_POINTS 100000
-#define MAX_CANDS 8
+#define MAX_CANDS HW_READ_MAX
 #define IDLE_DEFAULT 300
 #define FIT_OK 0.6              /* a prompted alignment's score from which it passes the check */
 
@@ -642,7 +642,8 @@ static int choose_layer(struct hw_lang *l, struct session *s, const struct hw_ru
 
 /* candidates (and their alignment) for ink; appends "\tTEXT\tSCORE\tALIGN" per candidate */
 static double fit_ok(void);
-#define PICK_MIN 0.3            /* a pick the words made: every character fits at least this */
+#define PICK_MIN 0.3            /* a pick the character model made: every character fits at least this */
+/* words and guided are reserved: no reading has them any more (stored picks may) */
 static const char *froms[] = { "ink", "beam", "words", "guided", "chars" };
 #define NFROMS 5
 
@@ -688,7 +689,7 @@ static int candidates(struct hw_lang *l, struct session *s, int mode, int detail
 			if (detail) {
 				/* where it came from, and whether a pick of it passes the check (confirm) */
 				int f = rd.c[c].from, ok = 1;
-				if (f == HW_FROM_WORDS || f == HW_FROM_GUIDED || f == HW_FROM_CHARS) {
+				if (f == HW_FROM_CHARS) {
 					double sum = 0, lo = 1;
 					int m = 0;
 					for (long k = 0; k < nc; k++)
@@ -1050,7 +1051,7 @@ static void do_confirm(const char *id, struct session *s, const char *source, co
 	int rank = 0, from = -1;
 	if (!strcmp(src, "confirmed"))
 		for (int i = 0; i < s->ncand && !rank; i++) if (!strcmp(s->cand[i], text)) { rank = i + 1; from = s->cand_from[i]; }
-	int gate = from == HW_FROM_WORDS || from == HW_FROM_GUIDED || from == HW_FROM_CHARS;
+	int gate = from == HW_FROM_CHARS;
 	double fit = 0;
 	char *line = make_sample(l, s, text, src, prompted, keep && !gate, gate, rank,
 				 from >= 0 && from < NFROMS ? froms[from] : "", &exact, &fit, &why);

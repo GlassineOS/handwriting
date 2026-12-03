@@ -99,10 +99,6 @@ class Env:
                         XDG_CONFIG_HOME=str(self.conf), HOME=str(self.dir / "home"),
                         GLASSINE_HANDWRITING_SYSFS=str(self.sysfs), GLASSINE_HANDWRITING_LOADAVG=str(self.dir / "load"))
         (self.dir / "load").write_text("0.10 0.20 0.30 1/100 1\n")
-        # the word predictor's models: none unless a test writes one (an installed one never counts)
-        self.predict = self.dir / "predict"
-        self.predict.mkdir()
-        self.env["GLASSINE_PREDICT_MODELS"] = str(self.predict)
         self.env.pop("LC_ALL", None)
         self.env["LANG"] = "en_US.UTF-8"
         # a random model's readings, compared exactly: no look-alike lean (test-engine tests it)
@@ -110,24 +106,14 @@ class Env:
         self.env["GLASSINE_HANDWRITING_BASE"] = "off"          # no Autograph base unless a test gives one
 
     def words(self, words, lang="en"):
-        """a word predictor model (format 1, shell docs/predictor.md) with these words, all
-        likely, no context"""
-        import struct
+        """the person's learned words: the word predictor's store (shell docs/predictor.md)"""
+        d = self.data / "glassine" / "predict"
+        d.mkdir(parents=True, exist_ok=True)
         ws = sorted({w.lower() for w in words})
-        strs, keys = b"", []
-        for w in ws:
-            keys.append(len(strs))
-            strs += w.encode() + b"\0"
-        strs += b"\0" * (-len(strs) % 4)
-        n, off = len(ws), 84
-        vocab, off_str = off, off + 12 * n
-        off_bi = off_str + len(strs)
-        end = off_bi + 4 * (n + 2)
-        hdr = struct.pack("<4sI8s13I4I", b"GLPM", 1, lang.encode(), n, vocab, off_str, len(strs), off_bi,
-                          end, 0, end, 0, end, 0, end, 0, 0, 0, 0, 0)
-        assert len(hdr) == off
-        body = b"".join(struct.pack("<IIB3x", k, k, 24) for k in keys) + strs + b"\0" * (4 * (n + 2))
-        (self.predict / f"{lang}.gpm").write_bytes(hdr + body)
+        (d / "words").write_text(f"glassine-words 1 {len(ws)}\n" + "".join(f"w {lang} {w} 1 0\n" for w in ws))
+
+    def forget_words(self):
+        (self.data / "glassine" / "predict" / "words").unlink()
 
     def chars(self, lines, order=4, lang="en"):
         """a character model (gclm, the trainer's charlm.py) counted from these lines"""
@@ -460,9 +446,10 @@ class Samples(unittest.TestCase):
         c.close()
 
     def test_words(self):
-        """words rank the readings in prose fields only (FR-015): with the ink's other readings
-        made words, a prose field reads differently from `read … raw`; every other field, and
-        the setting off, reads as raw"""
+        """learned words rank the readings in prose fields only (FR-015): with the ink's other
+        readings made learned words, a prose field reads differently from `read … raw`; every
+        other field, and the setting off, reads as raw; with none learned, a plain read is
+        `read … chars`"""
         c = self.env.start("-i", "0")
         raws = []
         for s in INK[:6]:
@@ -470,7 +457,14 @@ class Samples(unittest.TestCase):
             raws.append([t for t, _, _ in parse_text(c.ask("read", "s", "8", "raw"))])
             c.ask("end", "s")
         c.close()
-        # every all-letter reading but the ink's best is a likely word
+        # no word is learned: a plain read is the read without words (and without a character model: raw)
+        c = self.env.start("-i", "0")
+        for s, r in zip(INK[:6], raws):
+            c.write_sample(s, before="I saw the")
+            self.assertEqual([t for t, _, _ in parse_text(c.ask("read", "s", "8"))], r)
+            c.ask("end", "s")
+        c.close()
+        # every all-letter reading but the ink's best is a learned word
         self.env.words([t for r in raws for t in r[1:] if t.isalpha()] + ["the"])
         nonprose = ["digits", "number", "phone", "url", "email", "terminal", "date", "alpha", "name",
                     "normal,someunknownhint"]
@@ -627,33 +621,66 @@ class Samples(unittest.TestCase):
         self.assertNotIn("pick", smp)
         c.close()
 
-    def test_pick_from_words_must_fit(self):
-        """a picked word that the word list proposed (not the ink) makes a sample only when
-        the strokes fit it; `keep` doesn't override that; a pick of the ink's own reading
-        isn't checked"""
-        import re
+    def test_sixteen_readings(self):
+        """COUNT goes to 16 (read, recognize); the first readings and their scores don't depend
+        on it; a list never holds a reading twice; 17 is bad-count"""
         c = self.env.start("-i", "0")
-        c.write_sample(INK[1])
-        raw = [t for t, _, _ in parse_text(c.ask("read", "s", "8", "raw"))]
+        longer = 0
+        for s in INK[:8]:
+            c.write_sample(s)
+            got = {}
+            for n in (1, 3, 8, 10, 16):
+                got[n] = [(t, sc) for t, sc, _ in parse_text(c.ask("read", "s", str(n)))]
+                self.assertLessEqual(len(got[n]), n)
+            self.assertEqual(got[1], got[16][:1], "the first reading doesn't depend on COUNT")
+            for n in (3, 8, 10):
+                long = dict(got[16])
+                # a shorter list is the longer one's start, but for the character model's search's best
+                # reading taking the last place; a text has the same SCORE in every list
+                self.assertGreaterEqual(len({t for t, _ in got[n]} & set(long)), len(got[n]) - 1)
+                for t, sc in got[n]:
+                    if t in long:
+                        self.assertEqual(sc, long[t], f"the score of {t!r} at {n} and 16")
+            texts = [t for t, _ in got[16]]
+            self.assertEqual(len(texts), len(set(texts)), "no reading twice")
+            longer += len(got[16]) > 8
+            self.assertEqual(c.ask("read", "s", "17")[2], "bad-count")
+            self.assertEqual(c.ask("read", "s", "0")[2], "bad-count")
+            c.ask("end", "s")
+        self.assertGreater(longer, 0, "some ink has more than eight readings")
         c.close()
-        m = re.search(r"[A-Za-z]+", raw[0])
-        self.assertTrue(m, raw[0])
-        near = m.group(0).lower() + "q"            # one letter added: one edit away
-        proposed = raw[0][:m.start()] + (m.group(0) + "q") + raw[0][m.end():]
-        self.env.words([near])
-        self.env.env["GLASSINE_HANDWRITING_WORDS"] = "minlen=1,near=1e9,guided=0"
-        self.env.env["GLASSINE_HANDWRITING_FIT_OK"] = "2"   # no fit passes
+
+    def test_old_pick_origins_load(self):
+        """a stored pick whose origin was a word list's (`words`, `guided`) still loads, imports
+        and is read back as it was written; no reading has those origins"""
         c = self.env.start("-i", "0")
-        c.ask("hello", "1", "org.example.app")
-        c.write_sample(INK[1])
-        cands = [t for t, _, _ in parse_text(c.ask("read", "s", "8"))]
-        self.assertIn(proposed, cands[1:], "the near word offered, not first")
-        self.assertEqual(c.ask("confirm", "s", "picked", esc(proposed))[2:4], ["skip", "fit"])
-        self.assertEqual(c.ask("confirm", "s", "picked", esc(proposed), "keep")[2:4], ["skip", "fit"])
-        self.assertFalse(self.env.store.exists())
-        r = c.ask("confirm", "s", "picked", esc(cands[0]))
-        self.assertEqual(r[2], "ok", "a pick of the ink's reading isn't checked")
+        c.ask("hello", "1", "org.example.keyboard")
+        self.assertEqual(self.confirm(c, INK[0])[2], "ok")
+        c.write_sample(INK[0])
+        r = c.ask("read", "s", "8", "detail")
+        self.assertTrue(all(r[7 + 5 * i] in ("ink", "beam", "chars") for i in range(int(r[3]))), r)
+        c.ask("end", "s")
         c.close()
+        exp = self.env.dir / "export.jsonl"
+        self.env.run("samples", "export", str(exp))
+        head, line = exp.read_text().splitlines()[:2]
+        for origin in ("words", "guided"):
+            o = json.loads(line)
+            o["sample"]["source"] = "confirmed"
+            o["sample"]["pick"] = {"rank": 2, "from": origin}
+            f = self.env.dir / f"{origin}-pick.jsonl"
+            f.write_text(head + "\n" + json.dumps(o, separators=(",", ":")) + "\n")
+            other = Env()
+            try:
+                self.assertEqual(other.run("samples", "import", str(f)).stdout, "1\n")
+                sid = other.run("samples", "list").stdout.split("\t")[0]
+                c = other.start("-i", "0")
+                c.ask("hello", "1", "org.example.keyboard")
+                smp = json.loads(unesc(c.ask("sample", sid)[2]))
+                c.close()
+                self.assertEqual(smp["pick"], {"rank": 2, "from": origin})
+            finally:
+                other.close()
 
     def test_no_sample_without_confirmation(self):
         c = self.env.start("-i", "0")
@@ -1301,7 +1328,7 @@ class Languages(unittest.TestCase):
             c.close()
 
     def test_words_do_not_choose(self):
-        """a language with a word list is not favoured: the same lines choose the same language
+        """a language with learned words is not favoured: the same lines choose the same language
         with English words as without, and a line chosen as English is read with them"""
         en, de, both = self.read("en"), self.read("de"), self.read("en,de")
         was = [("en" if both[i] == en[i] else "de") for i in range(8) if en[i] != de[i]]
@@ -1314,7 +1341,7 @@ class Languages(unittest.TestCase):
             for i in range(8):
                 self.assertEqual(both_w[i], en_w[i] if both[i] == en[i] else de[i])
         finally:
-            (self.env.predict / "en.gpm").unlink()
+            self.env.forget_words()
 
     def test_choice_stays_while_writing(self):
         """a language that leads by more than the margin is held: reading after every stroke,
