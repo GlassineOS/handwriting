@@ -1,0 +1,48 @@
+@
+/
+&
++
+#
+%
+_
+=
+$
+§
+anna@example.com
+info@example.org
+post@example.net
+max_mustermann@example.com
+www.example.com
+https://example.org/aktuelles
+example.com/laden?nr=42
+Brot & Butter
+Salz & Pfeffer
+F&E
+5 €
+12,50 €
+Es kostet heute 3,99 €.
+Die Rechnung beträgt 120 €.
+50 %
+12,5 %
+Die Preise sanken um 20 % im Jahr.
+Nur 3 % sagten nein.
+#garten
+#sonntag
+Komm zum #Kaffeeklatsch
+Nr. 4 auf der Liste.
+2+2=4
+a+b=c
+3 + 4 = 7
+x = y + 1
+10 - 4 = 6
+vor_name
+max_wert = 100
+benutzer_id
+1/2
+und/oder
+24/7
+09.11.2024
+Treffen um 10.30 Uhr @ Bäckerei.
+Tee & Kuchen: 4 € (10 % Rabatt)
+§ 5
+laut § 12 Absatz 3

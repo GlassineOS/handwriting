@@ -112,6 +112,15 @@ not saved as a file, their contributor number, their place in the prompts) and t
 contribution files already saved are not affected; after Remove, all of it is gone and the
 name leaves the list.
 
+### Scenario 11 – Writing in another language (Priority: P2)
+
+**Given** the app ships prompts in more than one language, **When** the person chooses German
+for the prompts, **Then** every prompt is German, the samples they write are kept as German,
+and the coverage they see is German's. **Given** the device has no German recognizer, **When**
+they write, **Then** the app says so once (no reading yet, their writing is kept), keeps each
+sample with its raw points and its German text, shows no reading, and learns nothing from it
+for any other language; with English chosen again, nothing of English has changed.
+
 ### Scenario 6 – The person stays in charge (Priority: P1)
 
 **Given** stored samples, **When** the person opens the app's sample view (Samples, beneath
@@ -130,8 +139,8 @@ export them as one file in the sample format; nothing leaves the device otherwis
   which is never shipped and never contributed as a prompt set.
 - **FR-003**: Prompt kinds: single words, short sentences, single characters (each letter
   in both cases, digits, punctuation), and pangram-like sentences that cover the language's
-  alphabet. The first release ships English; other languages follow with no change to the
-  app beyond their prompt texts.
+  alphabet. The app ships prompts in English and German (FR-027); a language is added by
+  adding its prompt texts.
 - **FR-004**: Prompt choice (Scenario 4) weighs coverage (samples per character and per
   letter pair) and the recognizer's error on the person's samples; the same prompt is not
   shown again until the set has been worked through.
@@ -148,7 +157,8 @@ export them as one file in the sample format; nothing leaves the device otherwis
   and kept only if the person confirms it, with its spans `inferred`.
 - **FR-008**: Each sample also keeps the recognizer's reading at the time of writing
   (best candidate and alternatives, before any adaptation from it), so errors can be
-  studied and future models tested against what this one got wrong.
+  studied and future models tested against what this one got wrong; a sample of a language
+  without a recognizer has none (FR-027).
 - **FR-009**: Redo, Skip and Discard (Scenario 2) act before a sample is kept or on the
   last kept sample; deleting any sample later is in the sample view (Scenario 6), and in a
   character of the font page, which also writes a kept sample again (spec 003 FR-033). A
@@ -198,6 +208,30 @@ export them as one file in the sample format; nothing leaves the device otherwis
   page at a time, with which page it is ("Page 2 of 3") and the way to the one before and
   after. The parts around the writing area are split the same way, so the writing area
   keeps room to write in. Every control of the page is on one of its pages.
+
+- **FR-027**: Language of the prompts. The person chooses it on Write, from the languages the
+  app ships prompts for (English and German); each writer chooses for themselves, and a
+  guest's choice never changes the owner's, nor the owner's a guest's. The chosen language
+  shows beside the prompt set, and every prompt is in it. Sets, the rounds of FR-004 and the
+  person's own word list are kept per language, so choosing another language and coming
+  back finds each as it was.
+  - **Truthful language.** A sample carries the language of its prompt: German writing is
+    kept as German, never as English or as any language that happens to read it, in the
+    samples, the export and a contribution; each contributed sample says its language.
+  - **A language without a recognizer** can still be written. Write says once, plainly,
+    that the language has no reading yet and that the writing is kept. The prompted check
+    (FR-007) judges only the letters that a recognizer of the same script knows; characters
+    none knows (German's ä ö ü ß and its quotation marks) are not judged: they stay in the
+    sample's text, with no strokes assigned to them. No reading is shown or kept (FR-008). Redo,
+    Skip, Discard, deleting, export and contributing work as for any sample.
+  - **Learning waits.** Nothing written in a language adapts, trains or measures the
+    recognizer of another language, whatever the languages of the keyboard or the device.
+    Learn names the language as waiting for its recognizer and offers no adaptation for it;
+    once a recognizer for it is installed, the samples already kept count as that language's.
+  - **Coverage is per language.** Coverage shows the characters and letter pairs of the
+    chosen language and counts that language's samples only; a character written without a
+    reading shows its number of samples and no error rate. Prompt choice (FR-004) weighs
+    that language's coverage alone.
 
 ### Other writers
 
@@ -308,8 +342,9 @@ export them as one file in the sample format; nothing leaves the device otherwis
 ## Key entities
 
 - **Prompt**: text to write, its kind, language, and source and licence.
-- **Prompted sample**: a sample (spec 001) with exact spans, the writing area's geometry and
-  orientation, and the recognizer's reading at the time of writing.
+- **Prompted sample**: a sample (spec 001) in the language of its prompt, with exact spans,
+  the writing area's geometry and orientation, and the recognizer's reading at the time of
+  writing (none in a language without a recognizer).
 - **Coverage**: samples and error rate per character and letter pair, from the person's
   samples.
 - **Contribution**: as spec 001.
@@ -326,6 +361,7 @@ export them as one file in the sample format; nothing leaves the device otherwis
 |---|---|---|---|
 | Recognizer session interface: prompted alignment, samples, adaptation run on request with its result, contribution | consumer (spec 001) | 1 | spec 001 FR-001, FR-007, FR-009–FR-011, FR-014 |
 | Sample format: the writing area's geometry and orientation, the reading at the time of writing | consumer, adds optional fields (`docs/samples.md`) | 1 | FR-005, FR-008 |
+| Recognizer session interface: a prompted sample of a language without a recognizer is checked by what a recognizer of the same script knows, kept under its own language with no reading, and never adapts another language's recognizer | consumer (spec 001 owns the contract) | as spec 001 sets it | FR-027 |
 | Writing paper look (line height, guides, ink) | consumer (`GlassineOS/shell` spec 006) | — | FR-005 |
 | Pen ink areas (fast ink under the pen) | consumer (the e-ink session's ink protocol) | — | Scenario 1 |
 | Writer stores in the recognizer: a store named explicitly with every request; creating and removing a writer's store; for a guest store no adaptation, letter model, font or neatening and no reading with the owner's learned words or adaptation | consumer (spec 001 FR-021, `docs/recognizer.md`) | 1.3 | FR-016–FR-018, FR-023 |
@@ -346,6 +382,9 @@ export them as one file in the sample format; nothing leaves the device otherwis
 - Every kept prompted sample that passed the alignment check has exact spans, every kept
   sample its raw points as the pen reported them;
   a round trip through export and import gives the same samples.
+- German written with no German recognizer is kept as German (never as another language),
+  counts in no other language's coverage or adaptation, and each of its characters, ä ö ü ß
+  included, is in German's coverage.
 - After an adaptation from a few hundred prompted samples, the error rate on the person's
   held-back samples is lower than before, and is shown in the app.
 - A contribution file holds only samples written to shipped prompts while contributing was on,
@@ -403,10 +442,17 @@ Host level, other writers:
 - a guest's contributing is off until the writer turns it on in their session; the owner's
   session and the list offer no way to; without the 18-or-older confirmation no licence can
   be chosen, and the confirmation is in no file;
+- the language of the prompts: every prompt of a set is of the chosen language; a sample is
+  stored with that language, also when no recognizer for it is installed (then with no
+  reading, its text exactly as shown, its raw points unaltered), and a language not
+  installed never reaches another language's adaptation or coverage; switching language and
+  back leaves each language's sets, rounds, coverage and own words as they were; the
+  shipped sets of each language have no duplicates, every character of the language, and
+  each of its frequent letter pairs several times;
 - the owner's export holds no guest store; a guest's export holds that writer's samples only,
   without their name.
 
-Hardware: supervised: a writing session of words and sentences in English, an adaptation
+Hardware: supervised: a writing session of words and sentences in English and one in German, an adaptation
 on request with the before and after rates, a contribution file inspected on the host; a
 guest writer added, introduced and contributing, Finish, picked again for a second session,
 both contribution files inspected on the host for one contributor number and no name, then
@@ -414,7 +460,9 @@ removed.
 
 ## Out of scope
 
-- Training base models (the project's training pipeline reads contribution files).
+- Training base models (the project's training pipeline reads contribution files), a German
+  recognizer included.
+- The app's own wording in another language: the language chosen is the prompts' only.
 - Sending a contribution anywhere (the person does that outside the app).
 - Fonts from the person's handwriting (spec 001 Scenario 4's app).
 - A second account, or a guest's writing anywhere but in this app (on the keyboard or in other

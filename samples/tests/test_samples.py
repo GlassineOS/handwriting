@@ -18,7 +18,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import re
 import time
+import unicodedata
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -193,6 +195,100 @@ class Prompts(Case):
         self.assertEqual([p.text for p in own], ["Grünewald", "my words"])
         self.assertFalse(own[0].shipped)
         self.assertEqual(os.stat(P.own_words_path()).st_mode & 0o777, 0o600)
+
+
+# the letter pairs that make at least 0.05% of the pairs inside words of seven public-domain
+# German books (Project Gutenberg 5323 2407 22367 35312 34811 65661 78125); only the
+# counts were kept
+DE_PAIRS = (
+    "ab ac ad af ag ah al am an ar as at au aß ba be bi bl br bs bt bu ch ck da de di do dr du eb ec "
+    "ed ee ef eg eh ei ek el em en er es et eu ew eß fa fe ff fi fl fo fr ft fü ga ge gi gl go gr gs "
+    "gt gu ha he hi hl hm hn ho hr hs ht hu hw hä hö ib ic id ie if ig ih il im in ir is it iß ja je "
+    "ju ka ke ki kl ko kr kt ku kö la lb ld le li ll lo ls lt lu lä ma me mi mm mo mp mu mü na nb nd "
+    "ne nf ng nh ni nk nl nn no ns nt nu nz ob oc od of og oh ol om on op or os ot oß pa pe pf pi pr "
+    "ra rb rc rd re rf rg rh ri rk rl rm rn ro rp rr rs rt ru rw rz rä rü sa sc se si so sp ss st su "
+    "ta te th ti tl to tr ts tt tu tw tz tä tü ub uc ud ue uf ug uh ul um un ur us ut uß ve vi vo wa "
+    "we wi wo wu wä wü ze zi zt zu zw ße ßt äc äh än är ät äu ön ör üb üc üh ün ür"
+).split()
+DE_CHARS = (set("abcdefghijklmnopqrstuvwxyzäöüßABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ0123456789.,;:!?'-()") |
+            set("„“‚‘»«–€@/&+#%_=$§ "))
+
+
+class PromptsGerman(unittest.TestCase):
+    """the German prompt sets (spec 002 FR-027): every set there, the characters and letter
+    pairs of German covered, no duplicates, no stray characters, sources for every file"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(tempfile.mkdtemp(prefix="hw-prompts-de-"))
+        shutil.copytree(ROOT / "prompts" / "de", cls.dir / "de" / "prompts")
+        cls.sets = P.load("de", root=str(cls.dir), own_path=str(cls.dir / "none.txt"))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def lines(self, name):
+        return [p.text for p in self.sets[name]]
+
+    def test_sets_sources_and_form(self):
+        self.assertEqual(set(self.sets), set(P.SETS) | {P.OWN})
+        files = {f.name for f in (ROOT / "prompts" / "de").glob("*.txt")}
+        self.assertEqual(files, {s + ".txt" for s in P.SETS})
+        self.assertEqual(set(P.sources("de", root=str(self.dir))), files)
+        for name in P.SETS:
+            raw = (ROOT / "prompts" / "de" / (name + ".txt")).read_text(encoding="utf-8").split("\n")
+            self.assertEqual(raw[-1], "", name)                      # ends with a newline
+            raw = raw[:-1]
+            self.assertEqual(len(raw), len(set(raw)), name + ": a line twice")
+            for t in raw:
+                self.assertTrue(t and t == t.strip() and "  " not in t, repr(t))
+                self.assertEqual(t, unicodedata.normalize("NFC", t), t)
+                self.assertTrue(len(t) <= 120, t)
+                self.assertFalse(set(t) - DE_CHARS, t)
+            for p in self.sets[name]:
+                self.assertTrue(p.licence and p.source and p.lang == "de" and p.shipped, p)
+        self.assertEqual(self.sets[P.OWN], [])
+
+    def test_characters(self):
+        letters = self.lines("letters")
+        self.assertEqual(sorted(letters), sorted("abcdefghijklmnopqrstuvwxyzäöüßABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ"))
+        digits = "".join(self.lines("digits"))
+        for c in "0123456789.,;:!?'-()„“‚‘»«–€":
+            self.assertIn(c, digits)
+        for c in "@/&+#%_=$§":
+            self.assertIn(c, self.lines("symbols"))
+        prose = "".join(self.lines("words") + self.lines("sentences"))
+        for c in "äöüßÄÖÜ„“€":
+            self.assertGreaterEqual(prose.count(c), 3, c)
+        for c in DE_CHARS - {" "}:
+            self.assertIn(c, "".join("".join(self.lines(n)) for n in P.SETS), c)
+
+    def test_pangrams(self):
+        pans = self.lines("pangrams")
+        for t in pans:
+            self.assertFalse(set("abcdefghijklmnopqrstuvwxyz") - set(t.lower()), t)
+        for c in "äöüß":
+            self.assertTrue(any(c in t for t in pans), c)
+        self.assertTrue(any(t == t.upper() for t in pans))
+
+    def test_sizes_and_pairs(self):
+        self.assertGreaterEqual(len(self.lines("sentences")), 120)
+        self.assertTrue(780 <= len(self.lines("words")) <= 820)
+        uses = {}
+        for w in self.lines("words"):
+            for run in re.findall(r"[^\W\d_]+", w.lower()):
+                for i in range(len(run) - 1):
+                    uses[run[i:i + 2]] = uses.get(run[i:i + 2], 0) + 1
+        self.assertEqual([p for p in DE_PAIRS if uses.get(p, 0) < 3], [])
+
+    def test_choice_by_coverage_uses_german_prompts(self):
+        cov = P.Coverage()
+        cov.add("Straße", "Strasse")
+        got = P.choose(self.sets, P.AUTO, cov, {})
+        self.assertEqual(got.lang, "de")
+        self.assertTrue(got.shipped and got.set in P.SETS)
+        self.assertEqual(P.choose(self.sets, "letters", cov, {}).kind, "character")
 
 
 class Writing(Case):
