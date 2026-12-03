@@ -208,10 +208,10 @@ their own ink exactly as written, and the text is unchanged.
   that puts first a reading whose ink score is more than a margin below the best reading's
   (documented with the recognizer) is not applied. Whether the person left the value as chosen
   is reported as an outcome (FR-016).
-  **Proposed, awaiting the user (open question 2):** a rerank is silent. Only for a close call
+  A rerank is silent. Only for a close call
   (decided by the assistant: the best two readings close after reranking, or the ink and the
   dictionary strongly disagree; the protocol carries only the mark and the choices) a small
-  mark appears on the word at a pause, and tapping it opens the round's readings as choices;
+  mark (not a popup) appears on the word at a pause, and tapping it opens the round's readings as choices;
   tapping any word opens its choices. Reranking is off per app (FR-009) and by the person. The
   on-screen keyboard's pen surface keeps showing every option; reranking only sets which one
   is active. A word reranked silently and left alone is not a confirmation of the reading
@@ -296,7 +296,9 @@ their own ink exactly as written, and the text is unchanged.
 
 - **FR-020**: The dictionary, the learned words and the text before the field are the assistance
   role's. The recognizer reads the ink with its character model and without a word list; a
-  reading that is a word and one that isn't compete by their ink alone. The recognizer exposes
+  reading that is a word and one that isn't compete by their ink alone. The learned words are
+  read only by the input layer: the recognizer reads none (and the person's adaptation and
+  letters, which come from their samples alone, are unaffected by words moving). The recognizer exposes
   the ink readings assistance needs (FR-001) and takes no part in which words are likely.
   What a holder learns (from outcomes, the person's typing, the keyboard's learned words)
   stays with it, in the person's data, never leaves the device (shell spec 006 FR-008),
@@ -444,29 +446,15 @@ correction popup that is accepted, a style that is put on and removed again, and
 
 ## Open questions
 
-1. **Where the learned words live.** *Pending the user's confirmation.* Today the recognizer reads
-   the keyboard's learned words (shell spec 006 FR-008) read only. With the word list gone from
-   the recognizer, the learned words are only the input layer's. **Recommendation:** they stay
-   in the shell's learned-words store as they are (one list for typing and for writing,
-   removable in one place), the assistant reads and writes it through the predictor's own
-   contract, and the recognizer stops reading it. A learned word moving from the recognizer to
-   the assistant changes nothing for the person's adaptation (spec 001) or letters (spec 003):
-   both come from the person's samples alone and never read the learned words.
-2. **Rerank without a tap.** *Pending the user's confirmation.* FR-011 applies a rerank by itself
-   because it only chooses among the recognizer's own readings. **Recommendation:** the rerank
-   is silent; a mark appears only on a close call, at a pause, and tapping it (or any word)
-   opens the choices; the mark is the assistant's call and the protocol carries only the
-   mark and the choices. Measure how often people undo a rerank (rejected outcomes) and
-   how often the mark is used, and tune the assistant's threshold from that.
-3. **The deadline.** **Recommendation:** measure the holder's time on the device, set the deadline
+1. **The deadline.** **Recommendation:** measure the holder's time on the device, set the deadline
    (FR-007) from it, and lower it if the pause feels held; the value of the pause is the only
    thing it delays.
-4. **Who holds the roles in the images.** **Recommendation:** the assistant role is held by
+2. **Who holds the roles in the images.** **Recommendation:** the assistant role is held by
    the shell's predictor program grown into one program with a role (one dictionary for
    typing and writing); the style maker role by the handwriting service, which already has the
    person's font and, later, the generator, joined through the same interface so the
    compositor sees one contract.
-5. **Restyle when the person's own ink is the better.** **Recommendation:** offer restyle only
+3. **Restyle when the person's own ink is the better.** **Recommendation:** offer restyle only
    for a style the person chose and parameters they set, never by itself; revisit once the generator (spec 007) exists and its likeness can be measured.
 
 ## Assumptions
