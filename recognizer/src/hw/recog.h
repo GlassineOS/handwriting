@@ -124,6 +124,9 @@ struct hw_context {
  * NULL); returns x, or NULL when neither (the ink's reading alone) */
 struct hw_context *hw_context_make(const struct hw_words *w, const struct hw_chars *ch, const char *before,
 				   struct hw_context *x);
+/* the character model's score of a text as a reading adds it (per character 0.35 * max(ln P, -8)
+ * + 1, after the text before); -HUGE_VAL when x is NULL or has no character model */
+double hw_context_chars_score(const struct hw_context *x, const unsigned *cp, int n);
 /* readings ranked with the learned words and the character model: the ink's readings and
  * those of a search the character model weighs, re-scored by the learned words they make and
  * by the character model; the ink's best reading stays first unless another one wins by a

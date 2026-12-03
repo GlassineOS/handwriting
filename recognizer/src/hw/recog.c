@@ -559,6 +559,13 @@ static double chars_text(const struct hw_context *x, const unsigned *cp, int n)
 	return lp;
 }
 
+/* the character model's score of a whole text as a reading adds it (-HUGE_VAL: x has no character model) */
+double hw_context_chars_score(const struct hw_context *x, const unsigned *cp, int n)
+{
+	if (!x || !x->ch) return -HUGE_VAL;
+	return chars_text(x, cp, n);
+}
+
 struct scored {
 	unsigned cp[HW_MAX_LABELS];
 	int len, from, allwords;

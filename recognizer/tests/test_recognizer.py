@@ -1222,6 +1222,71 @@ class Languages(unittest.TestCase):
         c.close()
         return out
 
+    def test_scores(self):
+        """read … scores (contract 1.16): CHAR per candidate (the character model's score of the
+        text, as the reading adds it) and LANG; nothing else changes"""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "charlm", HERE.parent.parent / "train" / "src" / "glassine_train" / "charlm.py")
+        cl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cl)
+        models = {lg: cl.Model((self.env.models / lg / "chars.gclm").read_bytes()) for lg in ("en", "de")}
+
+        def chars_score(lg, text):
+            m, ctx, tot = models[lg], " ", 0.0
+            for ch in text:
+                tot += 0.5 * max(m.logp(ctx, ch), -40) + 1
+                ctx += ch
+            return tot
+
+        c = self.env.start("-i", "0")
+        seen = set()
+        for s in INK[:8]:
+            for langs in ("en,de", "en", "de"):
+                assert c.ask("begin", "s", langs, "normal", "em", "")[2] == "ok"
+                for q in s["strokes"]:
+                    assert c.ask("stroke", "s", pts(q))[2] == "ok"
+                plain = c.ask("read", "s", "8")
+                r = c.ask("read", "s", "8", "scores")
+                n = int(r[3])
+                self.assertEqual(len(r), 4 + 4 * n + 1, r)
+                self.assertEqual(r[2:4], plain[2:4])
+                lang = r[-1]
+                self.assertIn(lang, ("en", "de") if langs == "en,de" else (langs,))
+                seen.add(lang)
+                for i in range(n):
+                    self.assertEqual(r[4 + 4 * i: 7 + 4 * i], plain[4 + 3 * i: 7 + 3 * i], "same candidates")
+                    self.assertAlmostEqual(float(r[7 + 4 * i]), chars_score(lang, unesc(r[4 + 4 * i])), places=2)
+                # with detail: FROM CHECK before CHAR
+                d = c.ask("read", "s", "8", "detail", "scores")
+                self.assertEqual(len(d), 4 + 6 * n + 1, d)
+                for i in range(n):
+                    self.assertAlmostEqual(float(d[9 + 6 * i]), float(r[7 + 4 * i]), places=3)
+                self.assertEqual(c.ask("read", "s", "8", "chars", "scores")[3], r[3])
+                # without the character model: -
+                raw = c.ask("read", "s", "8", "raw", "scores")
+                m = int(raw[3])
+                self.assertEqual(len(raw), 4 + 4 * m + 1)
+                self.assertEqual([raw[7 + 4 * i] for i in range(m)], ["-"] * m)
+                self.assertIn(raw[-1], ("en", "de") if langs == "en,de" else (langs,))
+                self.assertEqual([raw[4 + 4 * i] for i in range(m)],
+                                 [x for x, _, _ in parse_text(c.ask("read", "s", "8", "raw"))])
+                for bad in (("scores", "scores"), ("scores", "detail"), ("scores", "raw"), ("scores", "writing"),
+                            ("scores", "chars")):
+                    self.assertEqual(c.ask("read", "s", "8", *bad)[2], "bad-line", bad)
+                self.assertEqual(c.ask("read", "s", "8", "detail", "writing", "scores")[2], "text")
+                self.assertEqual(c.ask("read", "s", "x", "scores")[2], "bad-count")
+                c.ask("end", "s")
+        self.assertEqual(seen, {"en", "de"})
+        # a field without the character model, and none at all
+        assert c.ask("begin", "s", "en", "digits", "em", "")[2] == "ok"
+        for q in INK[0]["strokes"]:
+            c.ask("stroke", "s", pts(q))
+        r = c.ask("read", "s", "3", "scores")
+        n = int(r[3])
+        self.assertEqual([r[7 + 4 * i] for i in range(n)], ["-"] * n)
+        c.close()
+
     def test_hint_and_choice(self):
         en, de = self.read("en"), self.read("de")
         self.assertNotEqual(en, de, "the two character models read differently")
