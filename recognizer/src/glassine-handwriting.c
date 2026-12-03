@@ -647,7 +647,7 @@ static double fit_ok(void);
 static const char *froms[] = { "ink", "beam", "words", "guided", "chars" };
 #define NFROMS 5
 
-static int candidates(struct hw_lang *l, struct session *s, int mode, int detail, int want, struct buf *b, int *ncand)
+static int candidates(struct hw_lang *l, struct session *s, int mode, int detail, int scores, int want, struct buf *b, int *ncand)
 {
 	const struct hw_ink *ink = s->ink;
 	const int *ids = s->ids;
@@ -698,11 +698,23 @@ static int candidates(struct hw_lang *l, struct session *s, int mode, int detail
 				}
 				bfmt(b, "\t%s\t%s", f >= 0 && f < NFROMS ? froms[f] : "ink", ok ? "ok" : "check");
 			}
+			if (scores) {
+				/* the character model's score of the text, in the language layer the line was read in */
+				struct hw_context cx;
+				double cs_ = hw_context_chars_score(read_context(l, s, mode, &cx), rd.c[c].cp, rd.c[c].len);
+				if (cs_ == -HUGE_VAL) bstr(b, "\t-");
+				else bfmt(b, "\t%.3f", cs_);
+			}
 			free(cs);
 		}
 	}
 	hw_run_free(&r);
 	free(st); free(np);
+	if (ret >= 0 && scores) {
+		/* LANG: the language of the line */
+		const char *lg = s->layer[0] ? s->layer : l->lang;
+		bfmt(b, "\t%s", lg && lg[0] ? lg : "-");
+	}
 	return ret < 0 ? -1 : 0;
 }
 
@@ -755,7 +767,7 @@ static void gesture_chars(struct hw_lang *l, const struct session *s, size_t g, 
 }
 
 /* writing (contract 1.11): the newest stroke is read as writing, never as a gesture */
-static void do_read(const char *id, struct session *s, int want, int mode, int detail, int writing)
+static void do_read(const char *id, struct session *s, int want, int mode, int detail, int writing, int scores)
 {
 	int bad;
 	if (!s->n) { reply("read\t%s\tempty", id); return; }
@@ -784,7 +796,7 @@ static void do_read(const char *id, struct session *s, int want, int mode, int d
 	free(ge); free(st); free(np);
 	struct buf c = { 0 };
 	int nc;
-	if (candidates(l, s, mode, detail, want, &c, &nc)) { reply("error\t%s\tmemory", id); free(c.s); return; }
+	if (candidates(l, s, mode, detail, scores, want, &c, &nc)) { reply("error\t%s\tmemory", id); free(c.s); return; }
 	bfmt(&b, "read\t%s\ttext\t%d", id, nc);
 	if (c.s) bstr(&b, c.s);
 	bstr(&out, b.s);
@@ -1889,7 +1901,7 @@ static void request(char *line, int skip_read)
 		}
 		struct buf b0 = out;      /* the reply line, renamed from read to recognize */
 		size_t at = b0.len;
-		do_read(id, &tmp, (int)want, READ_FIELD, 0, 0);
+		do_read(id, &tmp, (int)want, READ_FIELD, 0, 0, 0);
 		if (out.len > at && !strncmp(out.s + at, "read\t", 5)) {
 			struct buf t = { 0 };
 			bstr(&t, "recognize");
@@ -1919,14 +1931,15 @@ static void request(char *line, int skip_read)
 		if ((sid = session_add(s, &k, w, src)) < 0) { free(src); hw_ink_free(&k); reply("error\t%s\ttoo-many", id); return; }
 		reply("stroke\t%s\tok\t%d", id, sid);
 	} else if (!strcmp(v, "read")) {
-		/* read ID S [COUNT [raw|chars] [detail] [writing]] */
-		int mode = READ_FIELD, detail = 0, writing = 0;
-		if (n < 3 || n > 7) { reply("error\t%s\tbad-line", id); return; }
+		/* read ID S [COUNT [raw|chars] [detail] [writing] [scores]] */
+		int mode = READ_FIELD, detail = 0, writing = 0, scores = 0;
+		if (n < 3 || n > 8) { reply("error\t%s\tbad-line", id); return; }
 		for (int k = 4; k < n; k++) {
-			if (!strcmp(f[k], "raw") && mode == READ_FIELD && !detail && !writing) mode = READ_INK;
-			else if (!strcmp(f[k], "chars") && mode == READ_FIELD && !detail && !writing) mode = READ_CHARS;
-			else if (!strcmp(f[k], "detail") && !detail && !writing) detail = 1;
-			else if (!strcmp(f[k], "writing") && !writing) writing = 1;
+			if (!strcmp(f[k], "raw") && mode == READ_FIELD && !detail && !writing && !scores) mode = READ_INK;
+			else if (!strcmp(f[k], "chars") && mode == READ_FIELD && !detail && !writing && !scores) mode = READ_CHARS;
+			else if (!strcmp(f[k], "detail") && !detail && !writing && !scores) detail = 1;
+			else if (!strcmp(f[k], "writing") && !writing && !scores) writing = 1;
+			else if (!strcmp(f[k], "scores") && !scores) scores = 1;
 			else { reply("error\t%s\tbad-line", id); return; }
 		}
 		long want = 3;
@@ -1936,7 +1949,7 @@ static void request(char *line, int skip_read)
 			if (e == f[3] || *e || want < 1 || want > MAX_CANDS) { reply("error\t%s\tbad-count", id); return; }
 		}
 		if (skip_read) { reply("drop\t%s", id); return; }
-		do_read(id, s, (int)want, mode, detail, writing);
+		do_read(id, s, (int)want, mode, detail, writing, scores);
 	} else if (!strcmp(v, "align")) {
 		NEED(4);
 		UNESC(3);

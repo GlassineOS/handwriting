@@ -373,7 +373,7 @@ their own ink exactly as written, and the text is unchanged.
 | Contract | Owned / consumed | Version | Spec location |
 |---|---|---|---|
 | Assistance interface (rounds, suggestions, outcomes, popups, the style maker, a region's refusals) | owned (this repository specifies it; its protocol definition is owned by GlassineOS/protocols) | new, draft, then version 1; every feature optional, unknown kinds ignored | this spec |
-| Recognizer contract: readings with comparable scores and per-word strokes; reading without a word list | owned by spec 001, a minor bump | 1.15 | docs/recognizer.md |
+| Recognizer contract: readings with comparable scores and per-word strokes; reading without a word list; the character model's score of each reading and the line's language | owned by spec 001, a minor bump | 1.16 | docs/recognizer.md |
 | Handwriting service's channel between compositor and service (readings out, made ink reports) | owned | additive | docs/service.md |
 | Pen interface with writing regions (a region's value, words set in the font, made ink shown, style attributes in the saved state) | owned by specs 004, 005 and 007, consumed | additive | spec 005; spec 007 |
 | Dictionary, learned words and the text before the field | owned by the input layer (the shell's keyboard and predictor); consumed by the assistant | — | shell spec 006 |

@@ -1,4 +1,4 @@
-# The handwriting recognizer (contract version 1.15)
+# The handwriting recognizer (contract version 1.16)
 
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 
@@ -66,7 +66,7 @@ microsecond.
 | `client ID NAME` | `client ID ok` (after `hello … relay` only, else `not-relay`) |
 | `begin ID S LANGS FIELD UNITS BEFORE` | `begin ID ok`, or `begin ID private` (nothing is kept) |
 | `stroke ID S POINTS` | `stroke ID ok N`: the stroke's number in this session |
-| `read ID S [COUNT [raw\|chars] [detail] [writing]]` | `read ID text K {TEXT SCORE ALIGN}×K` (with `detail` `{TEXT SCORE ALIGN FROM CHECK}×K`), `read ID gesture …` (below), `read ID empty`, or `drop ID` |
+| `read ID S [COUNT [raw\|chars] [detail] [writing] [scores]]` | `read ID text K {TEXT SCORE ALIGN}×K` (with `detail` `{TEXT SCORE ALIGN FROM CHECK}×K`; with `scores` each also ends with `CHAR` and `LANG` follows the K: `{TEXT SCORE ALIGN [FROM CHECK] CHAR}×K LANG`), `read ID gesture …` (below), `read ID empty`, or `drop ID` |
 | `align ID S PROMPT` | `align ID SCORE K {FIT SEGMENTS}×K`, or `align ID short` |
 | `remove ID S N[,N…]` | `remove ID ok REMOVED` |
 | `clear ID S` | `clear ID ok`: all strokes gone, the session stays |
@@ -88,7 +88,7 @@ microsecond.
 | `forget ID SAMPLE` | `forget ID ok WHERE` |
 | anything wrong | `error ID REASON` (`ID` is `-` when the line has no usable id) |
 
-**hello** names the contract version (1: versions 1.1 to 1.15 only add to 1.0, so a client of any
+**hello** names the contract version (1: versions 1.1 to 1.16 only add to 1.0, so a client of any
 says and gets 1) and, optionally, the client: an application id
 (`org.glassine.keyboard`, same characters as an id, up to 63). The name is stored with each sample
 the client confirms; `samples` needs it. It is what the client says it is (the recognizer runs as
@@ -262,6 +262,17 @@ isn't first, then the character model's search's best, then the others by score 
 one that would come later takes the place of the last of the others). With `COUNT` 1 only the
 first; with 2 the first and the ink's best (or the next one). A lone dot, dash or tick still
 lists its marks first (Size). `detail` names where each came from (`chars`).
+
+**Scores** (contract 1.16). `read … scores` (last token, after `writing`; `recognize` has no
+options and doesn't take it) adds what a reranker needs. Each candidate gets a field `CHAR` after
+its other fields: the character model's score of its text, exactly the sum a reading adds above
+(per character 0.35 × max(ln P(character | the characters before it), −8) + 1, the context the end of
+`BEFORE`), with the language layer the line was read in, printed `%.3f`; `-` when the read uses no
+character model (`raw`, no model for the language, a field without it, `chars = off`). After the K
+candidates one field `LANG` names the language of the line: the session's chosen layer (Several
+languages), else the base language read with; `-` when unknown. `empty`, `gesture` and `drop`
+replies are unchanged. The candidates, their order and `SCORE` are the same with and without the option;
+without it the reply is as before. `scores` is the last token: any token after it is `bad-line`.
 
 **Up to 16 readings** (contract 1.15). `COUNT` goes to 16. The first reading doesn't depend on
 it, and a text has the same `SCORE` at every count. Past what the search of the ink and the
