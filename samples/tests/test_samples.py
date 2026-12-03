@@ -1753,6 +1753,9 @@ class PagesLanguage(Case):
         u.choose_lang("de")
         self.settle(u, lambda: u.state.lang == "de")
         self.assertEqual((u.lang_open, u.writer.prompt.lang, u.unread()), (False, "de", True))
+        got = []
+        u.probe(ink(self.rng), "device:6.2", (0, 0, 702, 300, 96, 0), got.append)     # no pause completes it: Next does
+        self.assertEqual(got, [None])
         # written: kept as German, counted for German alone, no reading
         p = u.writer.take()
         u.submit(ink(self.rng, n=max(3, len(p.text))), "device:6.2", (0, 0, 702, 300, 96, 0), p)

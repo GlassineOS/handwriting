@@ -787,6 +787,8 @@ class UI:
 
     def probe(self, strokes, units, area, done):
         """at a pause: does the ink already fit the whole prompt? (then it is submitted)"""
+        if self.unread():                # nothing reads it: no pause says it is complete, Next does
+            return done(None)
         p, rec = self.writer.prompt, self.rec
 
         def go():

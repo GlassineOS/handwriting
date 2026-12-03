@@ -1,4 +1,4 @@
-# The handwriting recognizer (contract version 1.12)
+# The handwriting recognizer (contract version 1.13)
 
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 
@@ -87,7 +87,7 @@ microsecond.
 | `forget ID SAMPLE` | `forget ID ok WHERE` |
 | anything wrong | `error ID REASON` (`ID` is `-` when the line has no usable id) |
 
-**hello** names the contract version (1: versions 1.1 to 1.12 only add to 1.0, so a client of any
+**hello** names the contract version (1: versions 1.1 to 1.13 only add to 1.0, so a client of any
 says and gets 1) and, optionally, the client: an application id
 (`org.glassine.keyboard`, same characters as an id, up to 63). The name is stored with each sample
 the client confirms; `samples` needs it. It is what the client says it is (the recognizer runs as
@@ -181,7 +181,7 @@ client confirms only what the person confirmed; the recognizer never stores its 
 learn), `learning` (learning is off), `empty` (no strokes or no text), `no-model`, `short` (the
 strokes can't hold the text), `fit SCORE` (below). The strokes stay in the session.
 
-A `prompted` confirm in a language no model reads (the session's language list, else the setting,
+A `prompted` confirm (contract 1.13) in a language no model reads (the session's language list, else the setting,
 names none with a model) is stored as written, with no check: `confirm ID ok SAMPLE inferred`. The
 sample has the session's first language as `lang` (its base name, `de-AT` is `de`), the text
 as sent, its spans `inferred` with no strokes assigned to any character, and no `reading`; it

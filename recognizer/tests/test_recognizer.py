@@ -1358,6 +1358,29 @@ class UnreadLanguage(unittest.TestCase):
         self.assertIn("samples\t3", st)
         self.assertIn("char\tö\t3\t0", st)
 
+    def test_a_reader_arriving_later(self):
+        """the samples kept before count as the language's, the normal check applies from then on, and
+        samples with no assigned strokes don't upset the adaptation or the letter model"""
+        for i in range(3):
+            self.write(ink=i)
+            self.assertEqual(self.c.ask("confirm", "s", "prompted", "Straße")[4], "inferred")
+        subprocess.run([sys.executable, str(HERE / "mkmodel.py"), str(self.env.models / "de" / "recognizer.ghm")], check=True)
+        self.write(ink=3)
+        self.assertEqual(self.c.ask("read", "s")[2], "text")              # read now
+        self.env.env["GLASSINE_HANDWRITING_FIT_OK"] = "0.99"
+        c = self.env.start("-i", "0")
+        c.ask("hello", "1", "org.example.samples")
+        c.write_sample(dict(INK[3], lang="de"))
+        self.assertEqual(c.ask("confirm", "s", "prompted", "Straße")[2:4], ["skip", "fit"])   # the check applies
+        self.assertEqual(c.ask("confirm", "s", "prompted", "Straße", "keep")[4], "inferred")
+        c.close()
+        plan = self.env.run("adapt", "--plan", "-l", "de").stdout.split("\t")
+        self.assertEqual(plan[3], "4")                                    # all four are German's
+        self.assertEqual(self.env.run("adapt", "--plan", "-l", "en").stdout.split("\t")[3], "0")
+        self.env.run("adapt", "-l", "de", "-f", "--min-train", "2", "--min-held", "1", "--epochs", "1", check=True)
+        self.env.run("letters", "build", "-r")                            # words without strokes: left out
+        self.assertIn("samples\t0", self.env.run("letters", "status").stdout.splitlines())
+
     def test_donation_of_shipped_german_prompts(self):
         self.env.run("donation", "start", "CC0-1.0")
         self.write()
