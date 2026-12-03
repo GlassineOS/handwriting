@@ -30,32 +30,48 @@ class State:
     """the app's place: the chosen set, the prompts shown in each set's round, the current
     prompt, donating on or off. No samples: those are the recognizer's."""
 
+    # what is kept per language (spec 002 FR-027): the rounds of each set, the prompt on screen,
+    # Your handwriting's round; switching language and back finds each as it was
+    PER_LANG = ("used", "current", "best_used")
+
     def __init__(self, path=None):
         self.path = path or state_path()
         self.set = P.AUTO
-        self.used = {}
-        self.current = None          # (set, text) of the prompt on screen
+        self.langs = {}              # {language: {"used": {set: [texts]}, "current": (set, text), "best_used": {...}}}
         self.donating = False
-        self.lang = "en"
+        self.lang = "en"             # the language of the prompts this writer chose
         self.introduced = False      # the first-start introduction was shown (or not needed)
-        self.best_used = {}          # Your handwriting's prompts shown in this round
         self.picks = {}              # {day: picks made}, for "N picks today"
         self.files = 0               # contribution files saved (the Remove question counts them)
         try:
             with open(self.path, encoding="utf-8") as f:
                 d = json.load(f)
             self.set = d.get("set", P.AUTO)
-            self.used = {k: list(v) for k, v in d.get("used", {}).items()}
-            cur = d.get("current")
-            self.current = tuple(cur) if cur else None
             self.donating = bool(d.get("donating", False))
-            self.lang = d.get("lang", "en")
+            self.lang = P.base_lang(d.get("lang", "en")) or "en"
             self.introduced = bool(d.get("introduced", False))
-            self.best_used = {k: list(v) for k, v in d.get("best_used", {}).items()}
+            if isinstance(d.get("langs"), dict):
+                for lang, v in d["langs"].items():
+                    cur = v.get("current")
+                    self.langs[lang] = {"used": {k: list(x) for k, x in v.get("used", {}).items()},
+                                        "current": tuple(cur) if cur else None,
+                                        "best_used": {k: list(x) for k, x in v.get("best_used", {}).items()}}
+            else:                    # a state written before the languages: it was English's
+                cur = d.get("current")
+                self.langs["en"] = {"used": {k: list(v) for k, v in d.get("used", {}).items()},
+                                    "current": tuple(cur) if cur else None,
+                                    "best_used": {k: list(v) for k, v in d.get("best_used", {}).items()}}
             self.picks = {k: int(v) for k, v in d.get("picks", {}).items()}
             self.files = int(d.get("files", 0))
         except (OSError, ValueError, AttributeError, TypeError):
             pass
+
+    def _of(self, lang=None):
+        return self.langs.setdefault(lang or self.lang, {"used": {}, "current": None, "best_used": {}})
+
+    used = property(lambda self: self._of()["used"], lambda self, v: self._of().__setitem__("used", v))
+    current = property(lambda self: self._of()["current"], lambda self, v: self._of().__setitem__("current", v))
+    best_used = property(lambda self: self._of()["best_used"], lambda self, v: self._of().__setitem__("best_used", v))
 
     def save(self):
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
@@ -63,9 +79,11 @@ class State:
         tmp = self.path + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"set": self.set, "used": self.used, "current": list(self.current) if self.current else None,
+            langs = {k: {"used": v["used"], "current": list(v["current"]) if v["current"] else None,
+                         "best_used": v["best_used"]} for k, v in self.langs.items()}
+            json.dump({"set": self.set, "langs": langs,
                        "donating": self.donating, "lang": self.lang, "introduced": self.introduced,
-                       "best_used": self.best_used, "picks": dict(list(self.picks.items())[-7:]),
+                       "picks": dict(list(self.picks.items())[-7:]),
                        "files": self.files}, f)
         os.replace(tmp, self.path)
 
@@ -85,6 +103,7 @@ class Shown:
     fit: float = None
     why: str = ""                    # not-kept: why (learning off, ...)
     advanced: bool = False           # the next prompt was shown before the reading
+    unread: bool = False             # the language has no recognizer: kept as written, nothing read (FR-027)
     notes: list = field(default_factory=list)
 
 
@@ -96,6 +115,10 @@ class Writer:
         self.lock = threading.RLock()
         self.rec, self.cli, self.state = rec, cli, state
         self.own_words = own_words      # a guest writer has no word list of their own (spec 002 FR-018)
+        if sets is None:                # a language the app has no prompts for (any more): the first it has
+            langs = P.languages()
+            if langs and P.base_lang(state.lang) not in langs:
+                state.lang = langs[0]
         self.sets = sets if sets is not None else self._load()
         self.cov = coverage or P.Coverage()
         self.shown = None
@@ -217,6 +240,21 @@ class Writer:
             self.prompt = dataclasses.replace(base, written="quick", pair=b["pair"])
             return self.prompt
 
+    def set_lang(self, lang):
+        """the language of the prompts (FR-027): this writer's own; its sets, rounds and coverage
+        are its alone, the other languages' stay as they were"""
+        with self.lock:
+            lang = P.base_lang(lang) or "en"
+            if lang == self.state.lang:
+                return self.prompt
+            self.state.lang = lang
+            self.state.save()
+            self.shown = self.checks[0] if self.checks else None
+            self.sets = self._load()
+            self.cov, self.counted = P.Coverage(), {}
+            self.prompt = self._restore() or self.next_prompt()
+            return self.prompt
+
     def _load(self):
         sets = P.load(self.state.lang)
         if not self.own_words:
@@ -247,7 +285,7 @@ class Writer:
         self.rec.write(SESSION, p.lang, units, area, strokes)
         try:
             reading = self.rec.read(SESSION)
-            sh = Shown(p, strokes, units, area, reading, "kept", advanced=advanced)
+            sh = Shown(p, strokes, units, area, reading or [], "kept", advanced=advanced, unread=reading is None)
             self._store(sh, keep=False)
         finally:
             self.rec.end(SESSION)
@@ -310,7 +348,7 @@ class Writer:
         if sh.sample_id:
             with self.lock:
                 pair = (p.text, sh.reading[0][0] if sh.reading else None)
-                if sh.sample_id not in self.counted:
+                if sh.sample_id not in self.counted and P.same_lang(p.lang, self.state.lang):
                     self.cov.add(*pair)
                     self.counted[sh.sample_id] = pair
                 self.kept_now += 1
@@ -405,7 +443,8 @@ class Writer:
             return None
         self.rec.write(SESSION, p.lang, units, area, strokes)
         try:
-            sh = Shown(p, strokes, units, area, self.rec.read(SESSION), "kept")
+            reading = self.rec.read(SESSION)
+            sh = Shown(p, strokes, units, area, reading or [], "kept", unread=reading is None)
             self._store(sh, keep=False)
         finally:
             self.rec.end(SESSION)
@@ -443,7 +482,7 @@ class Writer:
         """rows: rec.list(); only the samples that came or went since the last listing are
         counted in or out, so a listing of thousands costs what changed"""
         with self.lock:
-            now = {r[0]: (r[4], r[5]) for r in rows}
+            now = {r[0]: (r[4], r[5]) for r in rows if P.same_lang(r[3], self.state.lang)}
             for sid in [s for s in self.counted if s not in now]:
                 self._uncount(sid)
             for sid, pair in now.items():

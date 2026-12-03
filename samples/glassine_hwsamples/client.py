@@ -159,8 +159,13 @@ class Recognizer:
 
     def read(self, session, count=3):
         """[(text, score)] best first: the ink's reading alone (no words), what the hand
-        itself reads"""
-        r = self.ask("read", session, str(count), "raw")
+        itself reads; None when no recognizer reads the session's language (no reading yet)"""
+        try:
+            r = self.ask("read", session, str(count), "raw")
+        except Error as e:
+            if str(e) == "no-model":
+                return None
+            raise
         if r[0] != "text":
             return []
         n = int(r[1])
@@ -442,6 +447,11 @@ class Cli:
                 else:
                     d["local"][f[1]] = None
         return d
+
+    def has_reader(self, lang):
+        """a recognizer reads the language: a shipped or installed model (a language with prompts
+        alone has none)"""
+        return self.models(lang)["inuse"].get("recognizer", "none") != "none"
 
     def model_install(self, path, lang="en"):
         """("installed", kind) or ("refused", reason, detail)"""

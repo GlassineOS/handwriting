@@ -55,10 +55,12 @@ def ink(rng, n=3, t=1731658123456):
 
 
 class Env:
-    def __init__(self):
+    def __init__(self, german=False):
         self.dir = Path(tempfile.mkdtemp(prefix="hw-samples-test-"))
         models = self.dir / "models"
         (models / "en").mkdir(parents=True)
+        if german:      # the app's German prompts, installed as the Makefile does: no German recognizer
+            shutil.copytree(ROOT / "prompts" / "de", models / "de" / "prompts")
         subprocess.run([sys.executable, str(MKMODEL), str(models / "en" / "recognizer.ghm")], check=True)
         (models / "en" / "prompts.txt").write_text("The quick brown fox jumps over the lazy dog.\n")
         shutil.copytree(ROOT / "prompts" / "en", models / "en" / "prompts")
@@ -289,6 +291,180 @@ class PromptsGerman(unittest.TestCase):
         self.assertEqual(got.lang, "de")
         self.assertTrue(got.shipped and got.set in P.SETS)
         self.assertEqual(P.choose(self.sets, "letters", cov, {}).kind, "character")
+
+
+class German(Case):
+    """a language with prompts and no recognizer (spec 002 FR-027): written, kept as written under its
+    own language, nothing read, nothing learned from it, nothing of English changed"""
+
+    def setUp(self):
+        self.e = Env(german=True)
+        self.rng = random.Random(11)
+
+    def german(self, **kw):
+        st = flow.State()
+        st.lang = "de"
+        st.set = kw.pop("set", "words")
+        return self.e.writer(st, **kw)
+
+    def test_prompts_make_no_reader(self):
+        self.assertEqual(P.languages(), ["en", "de"])
+        self.assertTrue(self.e.cli.has_reader("en"))
+        self.assertFalse(self.e.cli.has_reader("de"))              # prompts alone change no model rule
+        self.assertEqual(self.e.cli.models("de")["inuse"]["recognizer"], "none")
+        self.assertIsNone(self.e.rec.write("g", "de", "device:6.2", None, ink(self.rng)) or self.e.rec.read("g"))
+        self.e.rec.end("g")
+        self.e.rec.write("g", "en", "device:6.2", None, ink(self.rng))
+        self.assertIsInstance(self.e.rec.read("g"), list)          # English reads as before
+        self.e.rec.end("g")
+
+    def test_written_and_kept_as_german(self):
+        w = self.german()
+        self.assertEqual({p.lang for ps in w.sets.values() for p in ps}, {"de"})
+        first = w.prompt
+        sh, strokes = self.write(w)
+        self.assertEqual((sh.status, sh.exact, sh.unread, sh.reading), ("kept", False, True, []))
+        self.assertNotEqual(w.prompt, first)
+        smp = self.e.rec.sample(sh.sample_id)
+        self.assertEqual((smp["lang"], smp["source"], smp["spans_source"], smp["text"]),
+                         ("de", "prompted", "inferred", first.text))
+        self.assertNotIn("reading", smp)
+        self.assertEqual(smp["spans"], [[]] * len(first.text))
+        self.assertEqual(len(smp["strokes"]), len(strokes))          # the raw points, as written
+        row = self.e.rec.list()[0]
+        self.assertEqual((row[3], row[5]), ("de", None))             # never stored as English
+        self.assertEqual(w.counts(), (1, 1))
+
+    def test_check_never_asked(self):
+        """no check of what was written against the prompt, however it fits: no confirmation step"""
+        w = self.german()
+        sh, _ = self.write(w, fit_ok=0.99)
+        self.assertEqual((sh.status, sh.unread), ("kept", True))
+        self.assertEqual(w.checks, [])
+
+    def test_never_counts_for_english(self):
+        en = self.e.writer(flow.State())
+        en.state.set = "words"
+        self.write(en)
+        de = self.german()
+        for _ in range(2):
+            self.write(de)
+        rows = self.e.rec.list()
+        self.assertEqual(sorted(r[3] for r in rows), ["de", "de", "en"])
+        en.load_coverage()
+        self.assertEqual(sum(v[0] for v in en.cov.chars.values()), len(rows[0][4].replace(" ", "")) if rows[0][3] == "en" else
+                         sum(len(r[4].replace(" ", "")) for r in rows if r[3] == "en"))
+        de.load_coverage()
+        self.assertEqual(sum(v[0] for v in de.cov.chars.values()), sum(len(r[4].replace(" ", "")) for r in rows if r[3] == "de"))
+        # adaptation: English has one new sample, German none to learn into
+        self.assertEqual(self.e.cli.plan("en")["new"], 1)
+
+    def test_coverage_has_the_german_characters(self):
+        w = self.german(set="letters")
+        seen = []
+        for _ in range(8):
+            seen.append(w.prompt.text)
+            self.write(w)
+        w.load_coverage()
+        for c in set("".join(seen)):
+            self.assertEqual(w.cov.count(c), "".join(seen).count(c), c)
+        self.assertTrue(set("äöüß") <= set(c for g in pages_groups("de") for c in g[1]))
+        self.assertFalse(set("äöüß") & set(c for g in pages_groups("en") for c in g[1]))
+        self.assertTrue(all(v[1] == 0 for v in w.cov.chars.values()))     # no reading: nothing read wrong
+
+    def test_switching_language_keeps_each(self):
+        st = flow.State(os.path.join(str(self.e.dir), "state.json"))
+        st.set = "words"
+        w = self.e.writer(st)
+        self.write(w)
+        en_used, en_prompt = dict(st.used), w.prompt
+        self.assertTrue(en_used["words"])
+        self.assertEqual(w.set_lang("de").lang, "de")
+        self.assertEqual((st.used, st.lang), ({}, "de"))             # German's round starts empty
+        self.write(w)
+        de_used, de_prompt = dict(st.used), w.prompt
+        self.assertEqual(w.cov.chars and True, True)
+        w.set_lang("en")
+        self.assertEqual((st.used, w.prompt), (en_used, en_prompt))   # English as it was
+        w.set_lang("de")
+        self.assertEqual((st.used, w.prompt), (de_used, de_prompt))
+        # remembered: a new start finds the language and each round
+        again = flow.State(st.path)
+        self.assertEqual((again.lang, again.used, again.langs["en"]["used"]), ("de", de_used, en_used))
+
+    def test_a_state_from_before_the_languages_is_english(self):
+        path = os.path.join(str(self.e.dir), "old.json")
+        with open(path, "w") as f:
+            json.dump({"set": "words", "used": {"words": ["quiet"]}, "current": ["words", "garden"], "best_used": {"words": ["jump"]}}, f)
+        st = flow.State(path)
+        self.assertEqual((st.lang, st.used, st.current, st.best_used), ("en", {"words": ["quiet"]}, ("words", "garden"), {"words": ["jump"]}))
+        st.lang = "de"
+        self.assertEqual((st.used, st.current), ({}, None))
+
+    def test_each_writer_chooses_for_themselves(self):
+        owner = flow.State(os.path.join(str(self.e.dir), "o.json"))
+        guest = flow.State(os.path.join(str(self.e.dir), "g.json"))
+        owner.lang = "de"
+        owner.save()
+        guest.save()
+        self.assertEqual((flow.State(owner.path).lang, flow.State(guest.path).lang), ("de", "en"))
+
+    def test_own_words_per_language(self):
+        P.save_own(["Grünewald"], lang="de")
+        P.save_own(["Greenwood"])
+        self.assertEqual(P.load("de")[P.OWN][0].text, "Grünewald")
+        self.assertEqual(P.load("en")[P.OWN][0].text, "Greenwood")
+        self.assertEqual(os.path.basename(P.own_words_path("en")), "words.txt")
+        self.assertNotEqual(P.own_words_path("de"), P.own_words_path("en"))
+
+    def test_contribution_of_shipped_german_prompts(self):
+        self.e.cli.donation_start("CC0-1.0")
+        w = self.german()
+        w.state.donating = True
+        sh, _ = self.write(w)
+        self.assertTrue(sh.donated_id)
+        out = self.e.dir / "donation.jsonl"
+        self.e.cli.donation_write(str(out))
+        rows = [json.loads(x) for x in out.read_text().splitlines()]
+        self.assertEqual([(r["lang"], r["text"], r["spans_source"]) for r in rows], [("de", sh.prompt.text, "inferred")])
+        self.assertNotIn("reading", rows[0])
+        P.save_own(["Grünewald"], lang="de")
+        w.reload_sets()
+        w.choose_set(P.OWN)
+        own, _ = self.write(w)                                       # an own word: kept, never contributed
+        self.assertEqual((own.status, own.donated_id), ("kept", None))
+        self.assertEqual(self.e.cli.donation()[1], 1)
+
+    def test_letters_learn_from_german_characters(self):
+        """Autograph takes the person's German samples too: a character written alone counts"""
+        w = self.german(set="letters")
+        n = 0
+        while n < 3:
+            if w.prompt.text == "ä":
+                self.write(w)
+                n += 1
+            else:
+                w.shown = None              # (Skip would take the sample shown back)
+                w.skip()
+        self.assertEqual(self.e.cli.letters()["chars"].get("ä", (0, 0))[0], 3)
+
+    def test_deleting_and_redo(self):
+        w = self.german()
+        sh, _ = self.write(w)
+        w.delete(sh.sample_id)
+        self.assertEqual(self.e.rec.list(), [])
+        sh, _ = self.write(w)
+        w.redo()
+        self.assertEqual(self.e.rec.list(), [])
+        self.assertEqual(w.prompt, sh.prompt)
+
+
+def pages_groups(lang):
+    try:
+        from glassine_hwsamples import pages
+    except ImportError:
+        return (("Small letters", "abcdefghijklmnopqrstuvwxyz" + ("äöüß" if lang == "de" else "")),)
+    return pages.groups(lang)
 
 
 class Writing(Case):
@@ -1518,6 +1694,126 @@ class Pages(Case):
         s = lambda y: [(0, y - 10, 0), (5, y, 5), (9, y + 10, 9)]
         self.assertEqual(neat.lines([s(80), s(93), s(100), s(200), s(240), s(400)], 150, 93),
                          {0: [0, 1, 2], 1: [3, 4], 2: [5]})
+
+
+class PagesLanguage(Case):
+    """the language of the prompts in the UI object (no window): the chip and page, per writer,
+    remembered; Write, Coverage and Learn say there is no reading (needs GTK and glassine_ui)"""
+
+    def setUp(self):
+        self.e = Env(german=True)
+        self.rng = random.Random(11)
+        try:
+            import gi
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import GLib
+            from glassine_hwsamples import pages, ui
+        except (ImportError, ValueError) as e:
+            self.e.close()
+            self.skipTest("no GTK or glassine_ui: %s" % e)
+        self.GLib, self.U, self.pages = GLib, ui, pages
+        os.environ["GLASSINE_HANDWRITING_BIN"] = BIN
+        client.BIN = BIN
+
+    def settle(self, u, cond=lambda: True, limit=60):
+        loop = self.GLib.MainLoop()
+        t0 = [0]
+
+        def check():
+            t0[0] += 1
+            if (not u.busy and not u.refreshing and cond()) or t0[0] > limit * 100:
+                loop.quit()
+                return False
+            return True
+        self.GLib.timeout_add(10, check)
+        loop.run()
+        self.assertTrue(cond())
+
+    def make(self):
+        u = self.U.UI(lambda: None, kw={"binary": BIN, "env": self.e.env})
+        u.rec.close()
+        u.rec, u.cli = self.e.rec, self.e.cli
+        u.state.introduced = True
+        u.writer = flow.Writer(u.rec, u.cli, u.state)
+        u.refresh()
+        self.settle(u, lambda: u.loaded)
+        return u
+
+    def draw(self, u, size=(702, 936)):
+        import cairo
+        return self.U.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)), u, *size)
+
+    def test_chip_page_and_remembered_choice(self):
+        u = self.make()
+        self.assertEqual((u.state.lang, u.lang_list, u.readers), ("en", ["en", "de"], {"en": True, "de": False}))
+        self.assertFalse(u.unread())
+        u.open_lang()
+        self.assertTrue(u.lang_open)
+        self.assertGreater(len(self.draw(u).boxes), 3)
+        u.choose_lang("de")
+        self.settle(u, lambda: u.state.lang == "de")
+        self.assertEqual((u.lang_open, u.writer.prompt.lang, u.unread()), (False, "de", True))
+        got = []
+        u.probe(ink(self.rng), "device:6.2", (0, 0, 702, 300, 96, 0), got.append)     # no pause completes it: Next does
+        self.assertEqual(got, [None])
+        # written: kept as German, counted for German alone, no reading
+        p = u.writer.take()
+        u.submit(ink(self.rng, n=max(3, len(p.text))), "device:6.2", (0, 0, 702, 300, 96, 0), p)
+        self.settle(u, lambda: u.writer.shown is not None)
+        self.settle(u)
+        sh = u.writer.shown
+        self.assertEqual((sh.status, sh.unread, u.counts, u.lang_counts, u.sample_lang[sh.sample_id]),
+                         ("kept", True, (1, 1), {"de": 1}, "de"))
+        self.assertEqual(self.e.rec.list()[0][3], "de")
+        self.assertEqual(u.fresh, 0)                             # nothing to learn from
+        self.assertIsNone(u.plan)
+        for page in ("write", "learn", "coverage", "samples"):
+            u.go(page)
+            self.settle(u)
+            self.assertTrue(self.draw(u).boxes, page)
+            self.assertTrue(self.draw(u, (1248, 702)).boxes, page)
+        self.assertEqual(self.pages.learn_state(u), "unread")
+        # back to English: its own counts, its prompts, its round
+        u.go("write")
+        u.choose_lang("en")
+        self.settle(u, lambda: u.state.lang == "en")
+        self.settle(u)
+        self.assertEqual((u.counts, u.writer.prompt.lang, u.unread(), u.writer.cov.chars), ((0, 0), "en", False, {}))
+        self.assertEqual(self.pages.learn_state(u), "few")
+        # remembered across a start
+        self.assertEqual(flow.State().lang, "en")
+        u.choose_lang("de")
+        self.settle(u, lambda: u.state.lang == "de")
+        self.assertEqual(flow.State().lang, "de")
+        self.assertEqual(self.make().state.lang, "de")
+
+    def test_a_waiting_check_holds_the_language(self):
+        u = self.make()
+        u.writer.checks.append(flow.Shown(P.Prompt("quiet", "words", "en"), [], "em", None, [], "check"))
+        u.open_lang()
+        self.assertFalse(u.lang_open)
+        self.assertIn("first", u.msg)
+
+    def test_guests_choose_for_themselves(self):
+        u = self.make()
+        u.choose_lang("de")
+        self.settle(u, lambda: u.state.lang == "de")
+        u.open_others()
+        u.ask_name()
+        u.name_text = lambda: "Guest"
+        u.use_writer_name()
+        self.settle(u, lambda: u.writers.items)
+        wid = u.writers.items[0]["id"]
+        u.open_writer(wid)
+        self.settle(u, lambda: u.loaded)
+        self.assertEqual((u.guest, u.state.lang, u.unread()), (True, "en", False))
+        u.choose_lang("de")
+        self.settle(u, lambda: u.state.lang == "de")
+        self.assertTrue(u.unread())
+        self.assertTrue(self.draw(u).boxes)
+        u.finish()
+        self.settle(u, lambda: not u.guest)
+        self.assertEqual(u.state.lang, "de")
 
 
 class Models(Case):

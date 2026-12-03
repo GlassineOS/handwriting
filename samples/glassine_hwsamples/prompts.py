@@ -45,9 +45,41 @@ def models_dir():
     return os.environ.get("GLASSINE_HANDWRITING_MODELS", "/usr/share/glassine/handwriting")
 
 
-def own_words_path():
+def base_lang(lang):
+    """de-AT -> de"""
+    return (lang or "").split("-")[0].split("_")[0]
+
+
+def same_lang(a, b):
+    return base_lang(a) == base_lang(b)
+
+
+# the languages' own names, for the chip and the language page (the app's own wording stays English)
+NATIVE = {"en": "English", "de": "Deutsch"}
+
+
+def native(lang):
+    return NATIVE.get(base_lang(lang), base_lang(lang))
+
+
+def languages(root=None):
+    """the languages the app ships prompts for (a language's prompts/ folder holding a set), English
+    first: a prompt set alone never makes a language one a recognizer reads"""
+    root = root or models_dir()
+    try:
+        found = [d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d, "prompts")) and
+                 any(os.path.isfile(os.path.join(root, d, "prompts", n + ".txt")) for n in SETS)]
+    except OSError:
+        found = []
+    return sorted(found, key=lambda x: (x != "en", x))
+
+
+def own_words_path(lang="en"):
+    """the person's own word list of a language: English's keeps its name, every other
+    language has its own file"""
     base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(base, "glassine", "handwriting-samples", "words.txt")
+    name = "words.txt" if base_lang(lang) in ("", "en") else "words-%s.txt" % base_lang(lang)
+    return os.path.join(base, "glassine", "handwriting-samples", name)
 
 
 def read_lines(path):
@@ -86,15 +118,15 @@ def load(lang, root=None, own_path=None):
         if items:
             sets[name] = items
     own = []
-    for t in read_lines(own_path or own_words_path()):
+    for t in read_lines(own_path or own_words_path(lang)):
         if t not in {p.text for p in own}:
             own.append(Prompt(t, OWN, lang))
     sets[OWN] = own
     return sets
 
 
-def save_own(words, own_path=None):
-    path = own_path or own_words_path()
+def save_own(words, own_path=None, lang="en"):
+    path = own_path or own_words_path(lang)
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     tmp = path + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

@@ -38,7 +38,7 @@ LICENCES = (("CC0-1.0", "Free for anyone", "CC0",
              "GlassineOS. Your name is not in it."))
 LIC = {k: (n, c) for k, n, c, _ in LICENCES}
 # what a contribution holds, as hw_donation_write writes it (docs/samples.md)
-HOLDS = ["The pen strokes you write for the words the app shows", "Those words themselves",
+HOLDS = ["The pen strokes you write for the words the app shows", "Those words themselves, and their language",
          "The size of the writing area, and which way the tablet was turned",
          "What the tablet read when you wrote it", "Quick or careful, and your picks (with both versions)"]
 GHOLDS = HOLDS[:-1] + ["Quick or careful"]      # a guest makes no picks
@@ -154,6 +154,22 @@ def dropdown(cr, k, hits, right, y, label, fn):
     hits.add(right - w, y, w, 40, fn)
 
 
+def lang_chip(cr, k, hits, right, y, label, fn, aria=None):
+    """the language of the prompts, beside the set: its name (turned, its two letters) -> its width"""
+    tw, th = PT.measure(cr, label, k["sub"])
+    w = tw + 50
+    PT.box(cr, right - w, y, w, 40, k["btnR"], bg=k["btnBg"] if PT.color(k["btnBg"]) else k.paper, shadow=k["btnSh"])
+    icon(cr, "translate", 20, right - w + 22, y + 20, k.ink)
+    PT.text(cr, label, k["sub"], right - w + 38, y + (40 - th) / 2, k.ink)
+    hits.add(right - w, y, w, 40, fn)
+    return w
+
+
+def lang_label(ui):
+    """the chip's text: the language's name, its two letters when the tablet is turned"""
+    return P.base_lang(ui.state.lang).upper() if LAND[0] else P.native(ui.state.lang)
+
+
 def chip(cr, k, x, y, label, on=False, ic=None, done=False, outline=True):
     f = k["sub"]
     tw, th = PT.measure(cr, label, f)
@@ -197,6 +213,8 @@ def shown_strip(cr, ui, hits, x, y, w):
     elif sh.status == "kept":
         state = "Kept" + (" · in the contribution" if sh.donated_id else "")
         sub = "Read as “%s”" % read if read else "Nothing read"
+        if sh.unread:                    # no recognizer reads the language: kept as written (FR-027)
+            sub = "Kept as %s · no reading yet" % M.lang_name(sh.prompt.lang)
     else:
         state = "Not kept: learning is off" if sh.why == "learning" else "Not kept"
         sub = "Read as “%s”" % read if read else ""
@@ -273,7 +291,18 @@ def write_top(cr, ui, hits, w, h=None, head=True):
     elif best:
         dropdown(cr, k, hits, w - PAD, y, "Autograph", ui.open_best)
     else:
-        dropdown(cr, k, hits, w - PAD, y, SET_NAMES.get(ui.state.set, ui.state.set), ui.open_sets)
+        label = SET_NAMES.get(ui.state.set, ui.state.set)
+        dw = PT.measure(cr, label, k["sub"])[0] + 52
+        dropdown(cr, k, hits, w - PAD, y, label, ui.open_sets)
+        if len(ui.lang_list) > 1:           # the language of the prompts (FR-027), beside the set
+            cl = lang_label(ui)
+            cw = PT.measure(cr, cl, k["sub"])[0] + 50
+            ew = PT.measure(cr, k["writeThis"], k["sub"])[0]
+            if PAD + ew + 12 + cw + 12 + dw <= w - PAD:
+                lang_chip(cr, k, hits, w - PAD - dw - 12, y, cl, ui.open_lang)
+            else:                            # no room beside it: a row of its own, under the set
+                y += 46
+                lang_chip(cr, k, hits, w - PAD, y, cl, ui.open_lang)
     y += 56
     if p is None:
         _, th = PT.text(cr, "Nothing to write in this set." + (" Add your own words." if ui.state.set == P.OWN else ""),
@@ -283,6 +312,8 @@ def write_top(cr, ui, hits, w, h=None, head=True):
         f = k["promptS"] if p.kind in ("sentence", "pangram") or len(p.text) > 16 or w < NARROW else k["prompt"]
         _, th = PT.text(cr, p.text, f, PAD, y, k.ink, maxw=w - 2 * PAD, wrap=True)
         y += th + 14
+    if not best and ui.unread() and ui.loaded:
+        y += unread_note(cr, ui, PAD, y, w - 2 * PAD) + 14
     if best and p is not None:
         step = wr.best.get("step")
         x = PAD
@@ -306,6 +337,24 @@ def write_top(cr, ui, hits, w, h=None, head=True):
     return y
 
 
+def unread_note(cr, ui, x, y, w):
+    """the language has no recognizer: said plainly, as long as it has none (FR-027) -> height"""
+    k = ui.theme
+    name = M.lang_name(ui.state.lang)
+    t1 = "%s: no reading yet" % name
+    t2 = ("This tablet has no %s reader. Your writing is kept as %s, and nothing is learned from it until one is "
+          "installed." % (name, name))
+    tw = w - 62
+    _, h1 = PT.measure(cr, t1, k["row"], maxw=tw)
+    _, h2 = PT.measure(cr, t2, k["sub"], maxw=tw, wrap=True)
+    h = h1 + h2 + 28
+    soft_box(cr, k, x, y, w, h)
+    icon(cr, "info", 22, x + 24, y + 24, k.ink)
+    PT.text(cr, t1, k["row"], x + 48, y + 12, k.ink, weight=600, maxw=tw)
+    PT.text(cr, t2, k["sub"], x + 48, y + 14 + h1, k.soft, maxw=tw, wrap=True)
+    return h
+
+
 def write_bottom(cr, ui, hits, w, h, canvas):
     """the counts and Clear, Skip, Next (a narrow column puts the counts above) -> height"""
     k = ui.theme
@@ -317,7 +366,7 @@ def write_bottom(cr, ui, hits, w, h, canvas):
     if wr and wr.best is not None:
         n = ui.careful_today()
         line = "%d careful sample%s today" % (n, "" if n == 1 else "s")
-    elif ui.loaded and ui.guest:         # the writer's own counts; nothing about learning
+    elif ui.loaded and (ui.guest or ui.unread()):      # the writer's own counts; nothing about learning
         line = "Today %d · %d in all" % ui.counts
     elif ui.loaded:
         line = "Today %d · %d in all · %d new to learn from" % (ui.counts[0], ui.counts[1], ui.fresh)
@@ -837,7 +886,7 @@ def sets_page(cr, ui, hits, w, h):
         PG.foot(cr, h - 30 - BTN_H)
         btn(cr, k, hits, PAD, h - 20 - BTN_H, "Back", ui.close_sets, icon_name="arrow_back")
         return
-    path = P.own_words_path()
+    path = P.own_words_path(ui.state.lang)
     home = os.path.expanduser("~")
     path = "~" + path[len(home):] if path.startswith(home + "/") else path
     PT.text(cr, "Your own words are in %s, one per line." % path, k["sub"], PAD, y + 10, k.soft,
@@ -846,11 +895,52 @@ def sets_page(cr, ui, hits, w, h):
     btn(cr, k, hits, PAD, h - 20 - BTN_H, "Back", ui.close_sets, icon_name="arrow_back")
 
 
+def lang_page(cr, ui, hits, w, h):
+    """the language of the prompts (FR-027): one row per language the app has prompts for, the one in
+    use marked, what the tablet does with it, and how many samples are in it"""
+    k = ui.theme
+    fill(cr, k, w, h)
+    y = PG.body(cr, chrome(cr, ui, hits, w))
+    y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "Write", "Language of the prompts",
+                  "The language you write in. Each sample is kept in the language of its prompt.", small=True,
+                  keep_lead=True)
+    rh = 76
+    for lang in ui.lang_list:
+        on = P.same_lang(lang, ui.state.lang)
+        n = ui.lang_counts.get(lang, 0)
+        read = ui.readers.get(lang, True)
+        desc = ("Read by this tablet" if read else "No reading yet, your writing is kept") + \
+            " · %d sample%s" % (n, "" if n == 1 else "s")
+        if on:
+            st = k["sel"]
+            PT.box(cr, PAD, y, w - 2 * PAD, rh, k["rowR"], bg=st["bg"], shadow=st["sh"])
+            icon(cr, "check", 22, w - PAD - 22, y + rh / 2, k.ink)
+        icon(cr, "translate", 22, PAD + 20, y + rh / 2, k.ink)
+        PT.text(cr, P.native(lang), k["row"], PAD + 48, y + rh / 2 - 21, k.ink, maxw=w - 2 * PAD - 100)
+        PT.text(cr, desc, k["sub"], PAD + 48, y + rh / 2 + 3, k.soft, maxw=w - 2 * PAD - 100)
+        hits.add(PAD, y, w - 2 * PAD, rh, lambda lang=lang: ui.choose_lang(lang))
+        y += rh + 4
+    how_note(cr, k, PAD, y + 10, w - 2 * PAD, "info", "Each language has its own prompts, its own rounds and its own "
+             "coverage. Switching back finds each one as you left it. Nothing written in one language teaches the "
+             "reader of another.")
+    PG.foot(cr, h - 30 - BTN_H)
+    btn(cr, k, hits, PAD, h - 20 - BTN_H, "Back", ui.close_lang, icon_name="arrow_back")
+
+
 # ---------------------------------------------------------------- Samples
 
 
 def grid_cols(w):
     return 4 if w > 900 else 3
+
+
+def tile_when(ui, sid, t, sel=None):
+    """a tile's footer: when it was written, and its language when the samples are in more than one"""
+    if sel is False:
+        return "Left out"
+    lang = ui.sample_lang.get(sid)
+    many = len({v for v in ui.sample_lang.values()}) > 1
+    return when(t) + (" · " + lang.upper() if lang and many else "")
 
 
 def sample_tile(cr, ui, hits, x, y, tw, th, sid, t, text, fn, mark=None, sel=None):
@@ -867,7 +957,7 @@ def sample_tile(cr, ui, hits, x, y, tw, th, sid, t, text, fn, mark=None, sel=Non
         PT.text(cr, text, k["row"], x + 10, y + 12, k.soft, maxw=tw - 20)
     PT.fill(cr, x + 1.5, y + th - foot - 1.5, tw - 3, foot, k.paper)
     PT.rule(cr, x, y + th - foot - 2, tw, "1px solid " + k.ink)
-    PT.text(cr, when(t) if sel is not False else "Left out", k["sub"], x + 10, y + th - foot + 3, k.ink if on else k.soft,
+    PT.text(cr, tile_when(ui, sid, t, sel), k["sub"], x + 10, y + th - foot + 3, k.ink if on else k.soft,
             maxw=tw - 44)
     if sel is not None:
         checkbox(cr, k, x + tw - 30, y + th - foot + 1, sel, sz=20)
@@ -888,7 +978,7 @@ def view(ui, w, h):
     """what a page split in several shows: a change of it starts at its first page"""
     sh = ui.sheet or {}
     return (ui.page, ui.tab, ui.wstep if ui.page == "wizard" else None, ui.sets_open, ui.best,
-            ui.detail[0] if ui.detail else None, sh.get("char"), sh.get("seg"), bool(sh.get("open")),
+            ui.detail[0] if ui.detail else None, sh.get("char"), sh.get("seg"), bool(sh.get("open")), ui.lang_open,
             sh.get("vlist") is not None, ui.reviewing, ui.picking_licence, ui.gflow, round(w), round(h))
 
 
@@ -1007,7 +1097,11 @@ def sample_detail(cr, ui, hits, w, h, y):
     rd = smp.get("reading") or []
     read = "“%s”" % rd[0]["text"] if rd else "Nothing"
     don = sid in ui.donated
+    lang = smp.get("lang") or ui.sample_lang.get(sid) or ""
+    if not rd and lang and not ui.readers.get(P.base_lang(lang), True):
+        read = "Nothing: no %s reader yet" % M.lang_name(lang)
     rows = [("Written for", "“%s”" % smp.get("text", ""), None),
+            ("In", M.lang_name(lang) if lang else "", None),
             ("The tablet read", read, None),
             ("Written", "%s, %s" % (when(t) if t else "", orientation(smp.get("area"))), None)]
     if smp.get("written"):
@@ -1053,6 +1147,13 @@ def sample_detail(cr, ui, hits, w, h, y):
 
 GROUPS = (("Small letters", "abcdefghijklmnopqrstuvwxyz"), ("Capitals", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
           ("Digits and marks", "0123456789.,?!:;’-()\"&@/+#%_=$"))
+# what a language adds to them (its own letters and marks); nothing for English
+EXTRA = {"de": (("Small letters", "äöüß"), ("Capitals", "ÄÖÜ"), ("Digits and marks", "„“‚‘»«–€"))}
+
+
+def groups(lang):
+    add = dict(EXTRA.get(P.base_lang(lang), ()))
+    return tuple((name, chars + add.get(name, "")) for name, chars in GROUPS)
 FEW = 5                                  # fewer than this: "a few" (shaded)
 WRONG = 0.3                              # read wrong this often (with 3 or more samples): the dot
 
@@ -1061,7 +1162,11 @@ def coverage_page(cr, ui, hits, w, h):
     k = ui.theme
     fill(cr, k, w, h)
     y = chrome(cr, ui, hits, w)
+    unread = ui.unread()
+    # (the English lead and title as they were: the German one is no longer than it)
     y = sub_head(cr, ui, hits, w, y, "How much of each character",
+                 "The number is how many of your %s samples have it. Shaded ones could use more; none is read, so no dots."
+                 % M.lang_name(ui.state.lang) if unread else
                  "The number is how many of your samples have it. Shaded ones could use more; a dot marks the ones "
                  "it often reads wrong.")
     y = PG.body(cr, y)
@@ -1070,7 +1175,7 @@ def coverage_page(cr, ui, hits, w, h):
     gap = 5
     cw = (w - 2 * PAD - gap * (cols - 1)) / cols
     ch = 52 if w > 900 else 58
-    for name, chars in GROUPS:
+    for name, chars in groups(ui.state.lang):
         lbl(cr, k, name, PAD, y)
         y += 22
         for i, c in enumerate(chars):
@@ -1082,7 +1187,8 @@ def coverage_page(cr, ui, hits, w, h):
     PG.foot(cr, by - 20)
     sep(cr, k, PAD, by - 14, w - 2 * PAD)
     x = PAD
-    for kind, label in (("plenty", "Plenty"), ("few", "A few"), ("none", "None yet"), ("wrong", "Often read wrong")):
+    for kind, label in (("plenty", "Plenty"), ("few", "A few"), ("none", "None yet"), ("wrong", "Often read wrong"))[
+            :3 if unread else 4]:
         cell(cr, k, x, by + 10, 26, 28, "a", {"plenty": 9, "few": 2, "none": 0, "wrong": 9}[kind],
              (9, 9) if kind == "wrong" else (0, 0), small=True)
         tw, _ = PT.text(cr, label, k["sub"], x + 34, by + 15, k.ink)
@@ -1115,6 +1221,8 @@ def cell(cr, k, x, y, w, h, c, n, stats, small=False):
 
 def learn_state(ui):
     """few, waiting, running, better, kept, nothing (what the Learn page says)"""
+    if ui.unread():
+        return "unread"
     if ui.adapting:
         return "running"
     if ui.result and ui.result[0] == "result":
@@ -1139,7 +1247,10 @@ def learn_page(cr, ui, hits, w, h):
     today, total = ui.counts
     sep(cr, k, PAD, y - 6, w - 2 * PAD, strong=True)
     cw = (w - 2 * PAD) / 3
-    for i, (n, label) in enumerate(((today, "today"), (total, "in all"), (ui.fresh, "new since it last learned"))):
+    cols3 = ((today, "today"), (total, "in all"), (ui.fresh, "new since it last learned"))
+    if st == "unread":                   # nothing is learned from it: no count of what is new
+        cols3, cw = cols3[:2], (w - 2 * PAD) / 2
+    for i, (n, label) in enumerate(cols3):
         x = PAD + i * cw
         if i:
             PT.rule(cr, x, y - 6, 0, k["sep"]) if False else None
@@ -1159,7 +1270,12 @@ def learn_page(cr, ui, hits, w, h):
     cur, prev = ui.adapts.get("current"), ui.adapts.get("previous")
     need = ui.need()
     rows, foot, btns, barv = [], "", [], None
-    if st == "few":
+    if st == "unread":
+        name = M.lang_name(ui.state.lang)
+        ic, title = "info", "Waiting for a %s reader" % name
+        text = ("This tablet has no %s reader yet. Your %s writing is kept, and nothing is learned from it until one "
+                "is installed. Then the samples you have kept count." % (name, name))
+    elif st == "few":
         ic, title = "edit_note", "Keep writing"
         text = "It starts learning once you have about %d samples. %d more to go." % (need, max(0, need - total))
         barv = (10, min(10, total * 10 // max(need, 1)), "%d of about %d" % (total, need))
@@ -1208,7 +1324,9 @@ def learn_page(cr, ui, hits, w, h):
         bar(cr, k, PAD + 56, y + 30 + t1 + t2, tw, barv[0], barv[1])
         PT.text(cr, barv[2], k["mono"], PAD + 56, y + 46 + t1 + t2, k.ink)
     y += bh + 14
-    if cur:
+    if st == "unread":
+        r1 = ("public", "What reads it", "Nothing yet. A %s model can be installed under Models." % M.lang_name(ui.state.lang))
+    elif cur:
         r1 = ("person", "What it uses now", ("What it learned %s, until this is done" if st == "running" else
                                              "What it learned from your handwriting, %s") % weekday(cur["time"]))
     else:
@@ -3086,6 +3204,8 @@ def paint_full(cr, ui, hits, w, h):
         page = loading_page
     elif ui.page == "wizard":
         page = wizard_page
+    elif ui.lang_open:
+        page = lang_page
     elif ui.sets_open:
         page = sets_page
     else:
