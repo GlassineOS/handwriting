@@ -55,19 +55,22 @@ MAP = {"’": "'", "”": "'", '"': "'", "—": "-", "–": "-", "…": "...", "
        "‘": "'", "“": "'", "„": "'", "‚": "'", "»": "'", "«": "'", "›": "'", "‹": "'"}
 
 LICENSE = """The character model chars.gclm is derived from German sentences of the Tatoeba project
-(https://tatoeba.org; export {name}, sha256 {sha}), by the Tatoeba contributors,
-licensed CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/). It holds counts of
-character sequences only, no text; no sentence can be read back from it. The sentences were
-counted and filtered by alphabet, and mixed with generated number and code lines. Whether
-such counts are a derivative work at all is not settled; the stricter reading is applied.
+(https://tatoeba.org) by the Tatoeba contributors, licensed CC BY 2.0 FR
+(https://creativecommons.org/licenses/by/2.0/fr/). Source: {name}
+(https://downloads.tatoeba.org/exports/per_language/deu/{name}, sha256 {sha}),
+downloaded 2026-12-03.
 
-Attribution: "Contains statistics of German sentences by the Tatoeba contributors
+Changes made: the sentences were counted as character sequences and filtered by the
+recognizer's alphabet (words with other characters dropped), some stock-name sentences were
+left out, and generated number and code lines were added; the file holds counts only, no
+text, and no sentence can be read back from it.
+
+Credit: "Contains statistics of German sentences by the Tatoeba contributors
 (https://tatoeba.org), CC BY 2.0 FR." The contributors whose sentences were counted are
 listed in CHARS-CONTRIBUTORS.
 
-The model file is offered under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
-with the attribution above; it is not under the GPL-2.0-or-later of the recognizer that
-reads it, and it is a data file of its own, never part of the recognizer. Built with
+The model file is offered under CC BY 2.0 FR, the licence of its source, not under the
+GPL-2.0-or-later of the recognizer that reads it; it is a data file of its own. Built with
 GlassineOS/handwriting train/src/glassine_train/charlm_de.py.
 """
 

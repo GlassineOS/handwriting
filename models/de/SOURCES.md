@@ -16,8 +16,8 @@ the German sentences of the Tatoeba project, not from books as the English one i
 | Used | 124 666 sentences (about 6 M characters) after dropping duplicates and the stock names Tom, Maria, Mary; sentences with id divisible by 50 are held out for the bits per character |
 | Result | counts of character sequences, no text; 1 107 124 bytes, `11608a92f45d3441ec3f57dd074411a8779805f1d10c519246d1afce605e2718` |
 
-Licence of the model file: **CC BY 4.0, with the attribution in its `CHARS-LICENSE`**, and
-a `CHARS-CONTRIBUTORS` list of the user names of the sentences counted. It is not under the
+Licence of the model file: **CC BY 2.0 FR, the source's licence**, stated in its `CHARS-LICENSE`
+(credit "Tatoeba contributors" with link, date, changes made), and a `CHARS-CONTRIBUTORS` list of the user names of the sentences counted. It is not under the
 recognizer's GPL-2.0-or-later (the English model is: its text is public domain).
 
 Making it (`train/`; the export is given, never downloaded by the trainer):

@@ -69,7 +69,7 @@ assets and installs them together.
 
 German's character model is counted from Tatoeba sentences, under a credit condition, by
 `charlm_de.py` (`glassine-train charlm --lang de --tatoeba FILE`): its tarball also holds
-`CHARS-CONTRIBUTORS`, its `CHARS-LICENSE` is CC BY 4.0 with the attribution, and its sources
+`CHARS-CONTRIBUTORS`, its `CHARS-LICENSE` is CC BY 2.0 FR with the credit, and its sources
 and terms are in `models/de/SOURCES.md`.
 
 ## Shipping a newer model
