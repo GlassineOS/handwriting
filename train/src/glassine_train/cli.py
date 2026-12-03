@@ -429,6 +429,14 @@ def decode_set(m, ds, lex, kw, workers):
 def cmd_charlm(a):
     """The character model (charlm.py) from the training books, and its release tarball."""
     from . import charlm
+    if a.lang == "de":  # counted from Tatoeba's German sentences (charlm_de.py), the export given by --tatoeba
+        from . import charlm_de
+        if not a.tatoeba:
+            raise SystemExit("--lang de needs --tatoeba FILE (" + charlm_de.SOURCE_NAME + ", sha256 pinned in charlm_de.py)")
+        info, path, sha = charlm_de.release(Path(a.tatoeba), Path(a.out), a.version, a.order, a.min_hist)
+        print(json.dumps({k: v for k, v in info.items() if k != "source"}))
+        print(path, sha)
+        return
     raw = Path("build/text")
     text.fetch(raw)
     info, path, sha = charlm.release(raw, Path(a.out), a.lang, a.version, a.order, a.min_hist)
@@ -1127,6 +1135,7 @@ def main(argv=None):
     lx.add_argument("--prune-from", help="instead: a smaller copy of this built lexicon")
     cl = sub.add_parser("charlm", help="the character model from the training books, as a release tarball")
     cl.add_argument("--lang", default="en")
+    cl.add_argument("--tatoeba", help="--lang de: Tatoeba's deu_sentences_detailed.tsv.bz2 (the pinned export)")
     cl.add_argument("--version", type=int, required=True)
     cl.add_argument("--order", type=int, default=5)
     cl.add_argument("--min-hist", type=int, default=20)
