@@ -13,6 +13,12 @@ Then the commonest words up to --common, then words chosen for the letter pairs 
 are still short of --times uses (pairs that make at least --pair of all pairs in the
 texts), then the commonest again up to --size. --exclude: words never to take
 (separated by spaces or lines; # comments).
+
+--unicode: for a language written with more than a-z (German). Words are runs of any
+letters, counted under their lower-case form; a word is written with a capital (a noun) when
+that is how it mostly stands inside a sentence (not after . ! ? : or a quotation mark, nor
+at the start of a line), else in lower case; a word that stands both ways is left out. The
+--books rule leaves out the names that belong to one book.
 """
 import argparse
 import collections
@@ -20,6 +26,8 @@ import re
 import sys
 
 WORD = re.compile(r"[A-Za-z]+(?:['\u2019][A-Za-z]+)*")
+UWORD = re.compile(r"[^\W\d_]+(?:['\u2019][^\W\d_]+)*")
+OPENERS = ".!?:\u00bb\u201e\u201c\"\u2019\u2018\u00ab\u201d\u2014-"
 
 
 def body(text):
@@ -43,26 +51,46 @@ def main():
     ap.add_argument("--times", type=int, default=5)
     ap.add_argument("--pair", type=float, default=0.0005)
     ap.add_argument("--books", type=int, default=3)
+    ap.add_argument("--unicode", action="store_true")
     a = ap.parse_args()
 
     count, lower, books = collections.Counter(), collections.Counter(), collections.Counter()
+    form = collections.defaultdict(lambda: [0, 0])      # --unicode: inside a sentence, [lower, capital]
     for f in a.texts:
         seen = set()
-        for m in WORD.finditer(body(open(f, encoding="utf-8", errors="replace").read())):
+        text = body(open(f, encoding="utf-8", errors="replace").read())
+        for m in (UWORD if a.unicode else WORD).finditer(text):
             t = m.group(0)
             if "'" in t or "\u2019" in t:
                 continue                # forms with apostrophes are written for the set by hand
             w = t.lower()
             count[w] += 1
             lower[w] += t == w
+            if a.unicode:
+                before = text[:m.start()].rstrip(" \t")
+                if before and before[-1] not in OPENERS and before[-1] != "\n":
+                    form[w][t[0].isupper()] += 1
             seen.add(w)
         books.update(seen)
     exclude = set()
     if a.exclude:
         exclude = {w.lower() for ln in open(a.exclude) if not ln.startswith("#") for w in ln.split()}
-    ok = [w for w in count if 2 <= len(w) <= 12 and books[w] >= a.books and lower[w] >= 0.6 * count[w]
-          and w not in exclude]
+    def noun(w):
+        lo, up = form[w] if w in form else (0, 0)
+        return up >= 0.8 * (lo + up) and up >= 3
+
+    def plain(w):
+        lo, up = form[w] if w in form else (0, 0)
+        return lo + up >= 3 and lo >= 0.8 * (lo + up)
+
+    if a.unicode:
+        ok = [w for w in count if 2 <= len(w) <= 12 and books[w] >= a.books and w not in exclude
+              and (noun(w) or plain(w))]
+    else:
+        ok = [w for w in count if 2 <= len(w) <= 12 and books[w] >= a.books and lower[w] >= 0.6 * count[w]
+              and w not in exclude]
     ok.sort(key=lambda w: (-count[w], w))
+    show = (lambda w: w[0].upper() + w[1:] if noun(w) else w) if a.unicode else (lambda w: w)
 
     keep = []
     if a.keep:
@@ -70,7 +98,7 @@ def main():
     chosen, have = list(keep), {w.lower() for w in keep}
 
     def take(w):
-        chosen.append(w)
+        chosen.append(show(w))
         have.add(w)
 
     for w in ok:

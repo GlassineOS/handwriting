@@ -1,0 +1,15 @@
+# words the German pool never takes (word-pool.py --exclude): the books are older than the
+# 1996 spelling reform, so their forms with ß after a short vowel (now ss), their th/c/ey
+# spellings and other forms nobody writes today; names that belong to one book; words not
+# fit to ask someone to write
+daß muß mußte wußte gewußt laß läßt naß paß haß fluß kuß schluß schloß genuß nuß roß guß biß riß schuß
+beeinflußt eindruß verdruß preß gepreßt entschloß
+thür thür thun thut that thal theil theile theils thräne thränen thier thiere tbeil nothwendig muth muthe
+gieb giebt gieng sey seyn ey heut
+bewußtsein gefaßt bißchen gewiß mußt mußtest wahrlich
+hans thomas eberhard grünlich konsul de et of la
+pietät pinakothek mitgift egoismus kiefer goethe preßte mußten veranlaßte veranlassung ward kopfe fräulein sträubte male pastor vetter
+gepreßter vergißt eßtisch
+küßte majestät
+geküßt
+müßte müßten müßt
