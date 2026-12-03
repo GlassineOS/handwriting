@@ -363,6 +363,24 @@ static struct hw_lang *pick_lang(const char *langs, int *bad)
 	return pick_layers(langs, &ly, bad);
 }
 
+/* the language of a prompted sample no model reads (spec 002 FR-027): the first of LANGS
+ * (the request's list, else the setting, else the locale) by its base name ("de-AT" -> "de"),
+ * which is what the person wrote the prompt in. 0 when LANGS isn't a valid list */
+static int unread_lang(const char *langs, char *out, size_t n)
+{
+	char t[256], conf[256];
+	if (!*langs || !strcmp(langs, "-")) {
+		hw_default_langs(conf, sizeof conf);
+		langs = conf;
+	}
+	if (strlen(langs) >= sizeof t) return 0;
+	strcpy(t, langs);
+	char *p = strtok(t, ", ");
+	if (!p || !valid_lang(p)) return 0;
+	snprintf(out, n, "%.*s", (int)strcspn(p, "-_"), p);
+	return 1;
+}
+
 /* ---------------------------------------------------------------- sessions */
 
 struct session {
@@ -813,6 +831,74 @@ static void do_align(const char *id, struct session *s, const char *prompt)
 	free(st); free(np);
 }
 
+/* the sample as a line: its strokes' times start at 0 for each sample; to the microsecond, below
+ * any pen's clock, so a far origin leaves no rounding noise. smp's spans are set */
+static char *sample_line(struct hw_sample *smp, const struct session *s)
+{
+	double t0 = INFINITY;
+	struct hw_ink *ink = calloc(s->n + 1, sizeof *ink);
+	for (size_t i = 0; i < s->n; i++) for (size_t k = 0; k < s->ink[i].n; k++) if (s->ink[i].t[k] < t0) t0 = s->ink[i].t[k];
+	for (size_t i = 0; ink && i < s->n; i++) {
+		ink[i] = s->ink[i];
+		ink[i].t = malloc((s->ink[i].n + 1) * sizeof *ink[i].t);
+		for (size_t k = 0; ink[i].t && k < s->ink[i].n; k++) ink[i].t[k] = round((s->ink[i].t[k] - t0) * 1e6) / 1e6;
+	}
+	smp->strokes = ink;
+	int ok = ink != NULL;
+	for (size_t i = 0; ok && i < s->n; i++) ok = ink[i].t != NULL;
+	char *line = smp->spans && ok ? hw_sample_format(smp) : NULL;
+	for (size_t i = 0; ink && i < s->n; i++) free(ink[i].t);
+	free(ink);
+	return line;
+}
+
+/* the language a sample of this session carries: the language chosen for the line (the last
+ * read's layer; a list of one language is that language, a hint). A language with no base model
+ * of its own (only a character model) is a layer of another's base model: a sample of it is
+ * the unchecked kind (make_sample_unread), never the base model's language. Returns 1 with
+ * *own = 1 when the base model's own language (the checked kind), 0 when a layer */
+static int chosen_lang(const struct session *s, const struct hw_lang *l, char *out, size_t n, int *own)
+{
+	struct layers ly;
+	int bad;
+	if (!pick_layers(s->langs, &ly, &bad)) return 0;
+	const char *use = ly.name[0];
+	if (ly.n > 1 && s->layer[0])
+		for (int i = 0; i < ly.n; i++) if (!strcmp(ly.name[i], s->layer)) use = ly.name[i];
+	snprintf(out, n, "%s", use);
+	*own = !strcmp(use, l->lang);
+	return 1;
+}
+
+/* a prompted sample of a language no model reads: nothing checks what was written against the
+ * prompt and nothing reads it, so it is kept as written, tagged with its language, its spans
+ * `inferred` as a whole (no strokes assigned to any character) and no reading */
+static char *make_sample_unread(const char *lang, const struct session *s, const char *text, int *reason)
+{
+	unsigned cp[HW_MAX_LABELS];
+	size_t n = hw_utf8_decode(text, cp, HW_MAX_LABELS);
+	*reason = 0;
+	if (!n || n > HW_MAX_LABELS) { *reason = 1; return NULL; }
+	struct hw_sample smp = { 0 };
+	smp.text = (char *)text;
+	snprintf(smp.lang, sizeof smp.lang, "%s", lang);
+	strcpy(smp.source, "prompted");
+	strcpy(smp.spans_source, "inferred");
+	smp.units = s->units;
+	smp.nstrokes = s->n;
+	smp.pressure = s->pressure_all;
+	smp.tilt = s->tilt_all;
+	smp.area = s->area;
+	strcpy(smp.written, s->written);
+	strcpy(smp.pair, s->pair);
+	smp.spans = calloc(n + 1, sizeof *smp.spans);
+	smp.nspans = n;
+	char *line = sample_line(&smp, s);
+	free(smp.spans);
+	if (!line) *reason = 2;
+	return line;
+}
+
 /* the session's ink and text as a sample (spans from the alignment). Prompted writing
  * (the text was shown before it was written): spans exact when the alignment fits, and
  * the reading at the time of writing beside it; *exact says which. */
@@ -895,23 +981,8 @@ static char *make_sample(struct hw_lang *l, const struct session *s, const char 
 	}
 	smp.spans = calloc((size_t)nc + 1, sizeof *smp.spans);
 	smp.nspans = (size_t)nc;
-	/* times start at 0 for each sample; to the microsecond, below any pen's clock, so a
-	 * far origin leaves no rounding noise */
-	double t0 = INFINITY;
-	struct hw_ink *ink = calloc(s->n + 1, sizeof *ink);
-	for (size_t i = 0; i < s->n; i++) for (size_t k = 0; k < s->ink[i].n; k++) if (s->ink[i].t[k] < t0) t0 = s->ink[i].t[k];
-	for (size_t i = 0; ink && i < s->n; i++) {
-		ink[i] = s->ink[i];
-		ink[i].t = malloc((s->ink[i].n + 1) * sizeof *ink[i].t);
-		for (size_t k = 0; ink[i].t && k < s->ink[i].n; k++) ink[i].t[k] = round((s->ink[i].t[k] - t0) * 1e6) / 1e6;
-	}
-	smp.strokes = ink;
-	int ok = ink != NULL;
-	for (size_t i = 0; ok && i < s->n; i++) ok = ink[i].t != NULL;
 	for (long k = 0; smp.spans && k < nc; k++) smp.spans[k] = cp[k] == ' ' ? NULL : hw_span_strokes(&r, cs, (size_t)nc, (size_t)k);
-	line = smp.spans && ok ? hw_sample_format(&smp) : NULL;
-	for (size_t i = 0; ink && i < s->n; i++) free(ink[i].t);
-	free(ink);
+	line = sample_line(&smp, s);
 	for (long k = 0; smp.spans && k < nc; k++) free(smp.spans[k]);
 	free(smp.spans);
 	free(cs);
@@ -950,7 +1021,30 @@ static void do_confirm(const char *id, struct session *s, const char *source, co
 	if (!s->n || !*text) { reply("confirm\t%s\tskip\tempty", id); return; }
 	int bad, why;
 	struct hw_lang *l = pick_lang(s->langs, &bad);
-	if (!l) { reply("confirm\t%s\tskip\tno-model", id); return; }
+	char ulang[36] = "";
+	int own = 1;
+	if (l) { if (!chosen_lang(s, l, ulang, sizeof ulang, &own)) own = 1; }
+	else if (!bad && !unread_lang(s->langs, ulang, sizeof ulang)) ulang[0] = 0;
+	if (!l || !own) {
+		/* no model reads the language, or the line's language is a layer (a character model, no
+		 * base model of its own): a prompted sample is kept as written under that language,
+		 * never as the base model's; other sources can't be checked: nothing is kept */
+		if (bad || !*ulang || strcmp(src, "prompted")) { reply("confirm\t%s\tskip\tno-model", id); return; }
+		char *line = make_sample_unread(ulang, s, text, &why);
+		if (!line) { reply("confirm\t%s\tskip\t%s", id, why == 1 ? "empty" : "short"); return; }
+		struct hw_meta m = { 0 };
+		snprintf(m.client, sizeof m.client, "%s", client);
+		m.time = (long long)time(NULL);
+		snprintf(m.source, sizeof m.source, "prompted");
+		snprintf(m.lang, sizeof m.lang, "%s", ulang);
+		char sid[17];
+		hw_sample_id(line, sid);
+		int r = hw_samples_add(line, &m);
+		free(line);
+		if (r < 0) reply("error\t%s\tstore", id);
+		else reply("confirm\t%s\tok\t%s\tinferred", id, sid);
+		return;
+	}
 	int prompted = !strcmp(src, "prompted"), exact;
 	/* a pick: which candidate of the last reading it was */
 	int rank = 0, from = -1;
@@ -1192,7 +1286,25 @@ static void do_donate(const char *id, struct session *s, const char *text, int k
 	if (!s->n || !*text) { reply("donate\t%s\tskip\tempty", id); return; }
 	int bad, why, exact;
 	struct hw_lang *l = pick_lang(s->langs, &bad);
-	if (!l) { reply("donate\t%s\tskip\tno-model", id); return; }
+	char ulang[36] = "";
+	int own = 1;
+	if (l) { if (!chosen_lang(s, l, ulang, sizeof ulang, &own)) own = 1; }
+	else if (!bad && !unread_lang(s->langs, ulang, sizeof ulang)) ulang[0] = 0;
+	if (!l || !own) {
+		/* no model reads the language, or the line's language is a layer: checked against that
+		 * language's prompts, the sample is kept as written (spans inferred) */
+		if (bad || !*ulang) { reply("donate\t%s\tskip\tno-model", id); return; }
+		if (!shipped_prompt_of(ulang, text)) { reply("donate\t%s\tskip\tprompt", id); return; }
+		char *line = make_sample_unread(ulang, s, text, &why);
+		if (!line) { reply("donate\t%s\tskip\t%s", id, why == 1 ? "empty" : "short"); return; }
+		char sid[17];
+		hw_sample_id(line, sid);
+		int r = hw_donation_add(line);
+		free(line);
+		if (r) reply("error\t%s\tstore", id);
+		else reply("donate\t%s\tok\t%ld\t%s", id, hw_donation_count(), sid);
+		return;
+	}
 	if (!shipped_prompt(l, text)) { reply("donate\t%s\tskip\tprompt", id); return; }
 	double fit = 0;
 	char *line = make_sample(l, s, text, "prompted", 1, keep, 0, 0, "", &exact, &fit, &why);

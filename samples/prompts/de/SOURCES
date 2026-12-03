@@ -1,0 +1,8 @@
+# Prompt sets of the handwriting samples app, German. FILE<TAB>LICENCE<TAB>SOURCE.
+# Every text may be used in contributed training data (spec 002 FR-002).
+words.txt	CC0-1.0	written for GlassineOS/handwriting (the first 360 lines: names of days, months and cities, words with ä ö ü ß, tz, ck, sch, ei, ie, st and sp, compounds, forms with hyphens, digits, € and %, small words and the commonest particles and prepositions); after them, common words chosen by samples/tools/word-pool.py --unicode (word-pool-de.exclude left out) so the frequent letter pairs come up at least 3 times, how common counted in public-domain books of Project Gutenberg (ebooks 5323 2407 22367 35312 34811 65661 78125); only the choice of words is taken from them
+sentences.txt	CC0-1.0	written for GlassineOS/handwriting (everyday notes, appointments and questions, addressing the reader with du and with Sie)
+pangrams.txt	CC0-1.0	written for GlassineOS/handwriting (each covers a-z; together they cover ä ö ü ß; the last two in capitals)
+letters.txt	CC0-1.0	the Latin alphabet in both cases with the umlauts ä ö ü, Ä Ö Ü and ß
+digits.txt	CC0-1.0	the digits and the punctuation of German text: the full stop, comma, semicolon, colon, exclamation and question marks, apostrophe, hyphen, brackets, the German quotation marks „ “ ‚ ‘ » «, the en dash and €
+symbols.txt	CC0-1.0	written for GlassineOS/handwriting (the marks @ / & + # % _ = $ § alone and in email and web addresses on example domains, prices in €, percentages, hashtags, sums, snake_case names, dates and references to paragraphs)

@@ -234,6 +234,12 @@ class UI:
         self.confirm = None             # (title, text, yes-label, fn) for a destructive action
         self.flow = {}                  # {part: (what it shows, page, pages)}: a split part's page shown (pages.paged)
         self.sets_open = False
+        self.lang_open = False          # the language page (FR-027)
+        self.lang_list = P.languages()  # the languages the app has prompts for
+        self.readers = {}               # {language: a recognizer reads it}, from a refresh
+        self.sample_lang = {}           # {sample id: its language}
+        self.lang_counts = {}           # {language: samples}
+        self.total_all = 0              # samples of every language (the introduction's need)
         self.best = None                # on the Autograph tab: "font" (its page) or "pick"; else None
         self.font = None                # the font page: {"status": cli.letters(), "model": fontview.parse()}
         self.font_busy = None           # "making" while the letter model and the font are built
@@ -281,6 +287,8 @@ class UI:
         self.picking_licence, self.licence_pick, self.saved = False, None, None
         self.earlier, self.earlier_out, self.reviewing, self.ep = [], set(), False, 0
         self.confirm, self.sets_open, self.best, self.pick, self.pick_loading = None, False, None, None, False
+        self.lang_open = False
+        self.sample_lang, self.lang_counts, self.total_all = {}, {}, 0
         self.msg, self.loaded, self.cov_loaded = "", False, False
         self.waiting_charge = False     # a learning run waiting for the charger is called off
         self.wstep, self.tried, self.adult, self.gflow = "w-welcome", False, False, None
@@ -314,7 +322,8 @@ class UI:
         nothing (each repaint is a refresh of the e-ink panel)"""
         return (self.counts, self.plan, self.donation, self.learning, self.adapts, self.samples, self.earlier,
                 self.fresh, self.loaded, self.cov_loaded, self.reviewing, self.donated, self.marked, self.prefs,
-                self.page, self.wstep, len(self.writer.counted) if self.writer else 0, self.wcounts)
+                self.page, self.wstep, len(self.writer.counted) if self.writer else 0, self.wcounts,
+                self.readers, self.sample_lang, self.lang_counts, self.state.lang)
 
     def refresh(self):
         """counts, samples, coverage, the donation, the adaptation: in the background, after
@@ -338,12 +347,21 @@ class UI:
             earlier = cli.donation_earlier() if st.donating and don[0] else []
             donated = cli.donation_ids() if don[0] else set()
             short = [(x[0], x[1], x[4]) for x in rows]
+            # the writer's language alone is counted and learned from; the other languages' samples
+            # stay listed (FR-027); whether a recognizer reads a language is the device's (the
+            # owner's command line also says it for a guest: guests use the shipped models)
+            mine = [(x[0], x[1], x[4]) for x in rows if P.same_lang(x[3], st.lang)]
+            langs = {x[0]: P.base_lang(x[3]) for x in rows}
+            by_lang = collections.Counter(langs.values())
+            readers = {l: self.owner.cli.has_reader(l) for l in self.lang_list}
+            unread = not readers.get(st.lang, True)
             # a guest store has no adaptation and no learning switch (spec 002 FR-018); the
             # owner's session lists the other writers' stores with their counts (FR-014)
             g = ss.guest
-            r = (ss.writer.counts(rows=short), None if g else cli.plan(st.lang), don, True if g else cli.learning(),
-                 {} if g else cli.adaptations(st.lang), short, earlier, donated, rec.marked(), rec.preferences(),
-                 {} if g else writer_counts(cli))
+            r = (ss.writer.counts(rows=mine), None if g or unread else cli.plan(st.lang), don,
+                 True if g else cli.learning(), {} if g or unread else cli.adaptations(st.lang), short, earlier,
+                 donated, rec.marked(), rec.preferences(), {} if g else writer_counts(cli),
+                 (readers, langs, dict(by_lang), len(rows)))
             log("refresh %.0f ms, %d samples" % ((time.monotonic() - t) * 1000, len(rows)))
             return r
 
@@ -359,7 +377,8 @@ class UI:
                 self.msg = "Something went wrong: %s" % err
             else:
                 (self.counts, self.plan, self.donation, self.learning, self.adapts, self.samples, self.earlier,
-                 self.donated, self.marked, self.prefs, self.wcounts) = r
+                 self.donated, self.marked, self.prefs, self.wcounts, langinfo) = r
+                self.readers, self.sample_lang, self.lang_counts, self.total_all = langinfo
                 self.earlier_out &= {e[0] for e in self.earlier}
                 if not self.earlier:
                     self.reviewing = False
@@ -383,7 +402,7 @@ class UI:
                 self.state.save()
                 self.page, self.wstep, self.gflow = "wizard", "g-hello", "intro"
             return
-        if flow.needs_intro(self.state, self.counts[1]):
+        if flow.needs_intro(self.state, self.total_all):
             self.page = "wizard"
             self.wstep = "w-welcome"
 
@@ -573,6 +592,7 @@ class UI:
         self.confirm = None
         self.msg = ""
         self.sets_open = False
+        self.lang_open = False
         self.flow = {}
         self.saved = None
         self.picking_licence = False
@@ -596,6 +616,37 @@ class UI:
 
     def close_sets(self):
         self.sets_open = False
+        self.redraw()
+
+    def unread(self):
+        """the language of the prompts has no recognizer: written and kept, not read (FR-027)"""
+        return not self.readers.get(self.state.lang, True)
+
+    def open_lang(self):
+        """the language chip: the languages the app has prompts for. A sample waiting for its
+        check is dealt with first: it belongs to the language it was written in"""
+        if self.writer and self.writer.checks:
+            self.msg = "Keep, skip or redo the sample above first."
+            return self.redraw()
+        self.lang_open = True
+        self.redraw()
+
+    def close_lang(self):
+        self.lang_open = False
+        self.redraw()
+
+    def choose_lang(self, lang):
+        """this writer's language of the prompts, remembered; the prompts, rounds and coverage are its"""
+        self.lang_open = False
+        wr = self.writer
+        if not wr or lang == self.state.lang or self.demo:
+            return self.redraw()
+
+        def go():
+            if wr.best is not None:
+                wr.stop_best()
+            return wr.set_lang(lang)
+        self.run(go, lambda _: self.refresh())
         self.redraw()
 
     def cancel_confirm(self):
@@ -720,7 +771,12 @@ class UI:
                 self.load_font()
             if sh and sh.status == "kept":
                 self.counts = (self.counts[0] + bool(sh.sample_id), self.counts[1] + bool(sh.sample_id))
-                self.fresh += bool(sh.sample_id)
+                self.fresh += bool(sh.sample_id) and not sh.unread     # nothing is learned from it (FR-027)
+                if sh.sample_id:
+                    lang = P.base_lang(sh.prompt.lang)
+                    self.sample_lang = dict(self.sample_lang, **{sh.sample_id: lang})
+                    self.lang_counts = dict(self.lang_counts, **{lang: self.lang_counts.get(lang, 0) + 1})
+                    self.total_all += 1
                 if sh.sample_id and (sh.prompt.written or sh.prompt.pair):
                     self.marked = dict(self.marked)
                     self.marked[sh.sample_id] = (sh.prompt.written, sh.prompt.pair)
@@ -731,6 +787,8 @@ class UI:
 
     def probe(self, strokes, units, area, done):
         """at a pause: does the ink already fit the whole prompt? (then it is submitted)"""
+        if self.unread():                # nothing reads it: no pause says it is complete, Next does
+            return done(None)
         p, rec = self.writer.prompt, self.rec
 
         def go():
@@ -1561,7 +1619,8 @@ class UI:
         neatens towards the letter model: a missing or out-of-date one is built meanwhile"""
         if self.guest:
             return
-        self.neat = N.Neat(self.rec, self.state.lang)
+        # the neatening reads the writing to place its letters: in a language no recognizer reads, in English
+        self.neat = N.Neat(self.rec, "en" if self.unread() else self.state.lang)
         self.neat_shown, self.neat_text, self.neat_orig = {}, "", False
         self.page, self.tab, self.best = "neat", "font", None
         self.msg = ""
@@ -2159,7 +2218,7 @@ def writing(ui):
     """the pages with the writing area: Write (also Your best) and the introduction's Try one"""
     if ui.confirm or not ui.loaded:
         return False
-    return ((ui.page == "write" and not ui.sets_open) or (ui.page == "wizard" and ui.wstep == "w-try") or
+    return ((ui.page == "write" and not ui.sets_open and not ui.lang_open) or (ui.page == "wizard" and ui.wstep == "w-try") or
             ui.page == "neat" or sheet_writing(ui))
 
 
@@ -2561,12 +2620,15 @@ SCREENS = ("wizard.welcome", "wizard.try", "wizard.try-done", "wizard.samples", 
            "others.remove-plain", "others.done", "others.done-kept", "guest.hello", "guest.try", "guest.share", "guest.age",
            "guest.age-ticked", "guest.licence", "guest.write", "guest.best", "guest.sets", "guest.samples",
            "guest.contribute-off", "guest.contribute", "guest.saved")
+# the language of the prompts (FR-027): the page, German written where no recognizer reads it, what Learn and
+# Coverage say then (not on a board: Learn and Coverage follow the closest, the other pages)
+SCREENS += ("write.language", "write.german", "guest.german", "learn.german", "coverage.german")
 # Learn › Models (spec 006): nothing installed, one in use, one refused
 SCREENS += ("models.none", "models.installed", "models.refused")
 # a guest's screens are the owner's pages in that writer's session (made-up names, no one's)
 GUEST_SCREENS = {"hello": "wizard.hello", "try": "wizard.try", "share": "wizard.donate", "age": "wizard.age",
                  "age-ticked": "wizard.age", "licence": "wizard.licence", "write": "write.prompt", "best": "best.write",
-                 "sets": "write.sets", "samples": "samples.list", "contribute-off": "donate.off",
+                 "sets": "write.sets", "german": "write.german", "samples": "samples.list", "contribute-off": "donate.off",
                  "contribute": "donate.on", "saved": "donate.saved"}
 DEMO_WRITERS = (("00000000000000a1", "Guest writer", 48, 12, True), ("00000000000000a2", "Second writer", 9, 0, False),
                 ("00000000000000a3", "Book club guest", 0, 0, False))
@@ -2685,10 +2747,19 @@ def demo(screen, voice="white"):
             "sentences": [P.Prompt("A small step every day.", "sentences", "en")],
             "pangrams": [P.Prompt("Jackdaws love my big sphinx of quartz.", "pangrams", "en")],
             "letters": [P.Prompt("g", "letters", "en")], "digits": [P.Prompt("7:30", "digits", "en")], P.OWN: []}
+    # German on a tablet with no German reader (FR-027): its own prompts, nothing read
+    german = screen.endswith(".german")
+    if german:
+        st.lang = "de"
+        sets = {"words": [P.Prompt(w, "words", "de") for w in ("Straße", "Bäume", "schön", "Übung", "Mädchen")],
+                "sentences": [P.Prompt("Die Straße ist nass.", "sentences", "de")],
+                "letters": [P.Prompt("ä", "letters", "de")], P.OWN: []}
     w = ui.writer = flow.Writer(None, None, st, sets=sets)
     w.prompt = sets["words"][0]
     now = time.time()
     ui.counts, ui.fresh = (12, 148), 23
+    ui.lang_list = ["en", "de"]
+    ui.readers, ui.lang_counts, ui.total_all = {"en": True, "de": False}, {"en": 312, "de": 3}, 315
     ui.plan = {"train": 120, "held": 28, "new": 23, "min_train": 40, "min_held": 10, "charging": False}
     ui.adapts = {"current": {"time": now - 3 * 86400, "train": 110, "held": 26, "before": 0.182, "after": 0.121},
                  "previous": {"time": now - 9 * 86400}}
@@ -2709,10 +2780,12 @@ def demo(screen, voice="white"):
         sample_id="00000000000000aa" if status == "kept" else None, **kw)
     gsub = sub
     sec, _, sub = screen.partition(".")
+    if german:
+        ui.counts, ui.fresh, ui.plan, ui.adapts = (3, 3), 0, None, {}
     ui.writers.items = [{"id": i, "name": n} for i, n, *_ in DEMO_WRITERS]
     ui.wcounts = {i: (n, d, on) for i, _, n, d, on in DEMO_WRITERS}
     if guest:
-        ui.counts = (6, 48)
+        ui.counts = (3, 3) if german else (6, 48)
         st.donating = gsub in ("contribute", "saved")
         if gsub == "age-ticked":
             ui.adult = True
@@ -2749,6 +2822,13 @@ def demo(screen, voice="white"):
             w.prompt = sets["sentences"][0]
         elif sub == "sets":
             ui.sets_open = True
+        elif sub == "language":
+            ui.lang_open = True
+        elif sub == "german":
+            w.shown = shown("Bäume", unread=True)
+            w.shown.prompt = P.Prompt("Bäume", "words", "de")
+            w.shown.reading = []
+            w.prompt = sets["words"][0]
     elif sec == "samples":
         ui.page, ui.tab = "samples", "donate" if guest else "learn"
         if sub in ("detail", "delete"):
@@ -2759,6 +2839,9 @@ def demo(screen, voice="white"):
             ui.asking_delete = sub == "delete"
     elif sec == "coverage":
         ui.page, ui.tab = "coverage", "learn"
+        if german:
+            for t in ("Straße", "Bäume", "schön"):
+                w.cov.add(t, None)
     elif sec == "models":
         ui.page, ui.tab = "models", "learn"
         ui.models = {"use": {"recognizer": "shipped", "aligner": "shipped"},

@@ -110,10 +110,19 @@ included unless they pick them one by one.
     writing with nothing left to read holds none. The rule is stated in the contract. With
     one language listed, readings are exactly those without the choice; each further
     language listed adds one reading with its character model to each reading, and its
-    character model to memory, no further base model.
+    character model to memory, no further base model. A sample the person confirms for a
+    line carries the language chosen for it, never the base model's when that is another.
 - **FR-007**: Prompted writing: when the client passes the expected text, the recognizer
   aligns the strokes to it (each character's strokes) and reports how well they fit, so
   the client can ask for a retry of a character that doesn't match.
+  A language has an ink model when it has a base model of its own; a language with only a
+  character model (FR-006) reads through another's base model but has no ink model. A
+  prompted sample of a language with no ink model (read through a character model only, or
+  read by nothing) is kept as written under the language chosen for its line, its spans
+  `inferred` as a whole and no reading stored, with no check; it never counts for another
+  language (not for the base model's adaptation, coverage or statistics, and it is donated
+  only against that language's prompts). Samples of a language with an ink model carry that
+  language, checked as always.
 - **FR-008**: Gestures: strike-through (deletes what it crosses), caret (insert here),
   scratch-out (discard), reported with their extent, before any text is read from the
   same strokes.

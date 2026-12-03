@@ -14,7 +14,7 @@ the person sees as a contribution and their contributor number.
 | `lang` | string | yes | BCP 47 language tag (`en`, `de`) |
 | `strokes` | list of strokes | yes | One stroke = the points between pen down and pen up, in writing order |
 | `spans` | list of lists | yes | One entry per character of `text` (code points): the indices of the strokes that write it; empty for spaces and characters not written |
-| `spans_source` | string | yes | `exact` (known at creation: generator, prompted writing) or `inferred` (from an alignment) |
+| `spans_source` | string | yes | `exact` (known at creation: generator, prompted writing) or `inferred` (from an alignment, or none: a prompted sample of a language no model reads is kept with every span empty) |
 | `source` | string | yes | `synthetic`, `confirmed` (picked alternative), `corrected` (the person edited the text), `prompted` (written to a shown text) |
 | `units` | object | yes | How to read a point; see below |
 | `provenance` | object | synthetic only | Fonts used: name, licence, source, upstream commit |

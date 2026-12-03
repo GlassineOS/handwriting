@@ -1,4 +1,4 @@
-# The handwriting recognizer (contract version 1.12)
+# The handwriting recognizer (contract version 1.14)
 
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 
@@ -88,7 +88,7 @@ microsecond.
 | `forget ID SAMPLE` | `forget ID ok WHERE` |
 | anything wrong | `error ID REASON` (`ID` is `-` when the line has no usable id) |
 
-**hello** names the contract version (1: versions 1.1 to 1.12 only add to 1.0, so a client of any
+**hello** names the contract version (1: versions 1.1 to 1.14 only add to 1.0, so a client of any
 says and gets 1) and, optionally, the client: an application id
 (`org.glassine.keyboard`, same characters as an id, up to 63). The name is stored with each sample
 the client confirms; `samples` needs it. It is what the client says it is (the recognizer runs as
@@ -181,6 +181,20 @@ client confirms only what the person confirmed; the recognizer never stores its 
 `SAMPLE` is the sample's id (16 hex digits). Reasons for `skip`: `field` (the field doesn't
 learn), `learning` (learning is off), `empty` (no strokes or no text), `no-model`, `short` (the
 strokes can't hold the text), `fit SCORE` (below). The strokes stay in the session.
+
+A language has an *ink model* when it has a base model of its own (`recognizer.ghm`). A language
+with only a character model is a layer of another's base model (Several languages): it reads, but no
+ink model of it aligns or checks anything. A `prompted` confirm (contract 1.13, 1.14) in a language
+with no ink model (the language of the line: the layer the last read chose, or the one language a
+request lists; in a language no model at all reads, the session's first listed language by its base
+name, `de-AT` is `de`) is stored as written, with no check: `confirm ID ok SAMPLE inferred`. The
+sample has that language as `lang`, never the base model's, the text as sent, its spans `inferred`
+with no strokes assigned to any character, and no `reading`; it counts only for that language
+(adaptation, coverage, the letter model's single characters, the size reference). A `picked` or
+`corrected` confirm in such a language is `skip no-model` (nothing can check it).
+A list that names a language with an ink model reads with it as before, and a line chosen as that
+language is stored as it was; a client that wants exactly one language sends exactly that one. Other sources in such a language are
+`skip no-model`; `read` and `align` are `error no-model`.
 
 A `prompted` sample is checked first: the strokes are aligned to `TEXT` as in `align`, and when
 the mean fit is below 0.6 the reply is `confirm ID skip fit SCORE` (the person likely wrote
@@ -717,6 +731,7 @@ the prompts shipped for the language: a line of the model's `prompts.txt` or of 
 its `prompts/` directory (below); else `skip prompt`. `COUNT` is the number of donated samples,
 `SAMPLE` the donated sample's id: the same as a `confirm` of the same strokes and prompt gives, so
 a client can take both back with one `forget`. `skip off`: no donation started.
+In a language with no ink model (the line's language, as in `confirm`), `TEXT` is checked against that language's prompts, never English's, and the sample is the unchecked one `confirm` stores (spans `inferred`, no reading).
 
 **forget** takes back one of this client's samples (a Discard right after it was kept): it is
 deleted from the samples, and from the donation when it is there too. `WHERE` is `samples`,
@@ -742,7 +757,8 @@ model in use: the first listed language with a base model of its own; where none
 `languages` with one, else `en`. A listed language with a base model of its own that isn't
 the one in use is left out (one base model reads the ink); a listed language with neither a
 base model nor a character model is left out; at most 4 layers count. Samples a person
-confirms are stored with the language of the base model in use, whatever the layer.
+confirms are stored with the language chosen for the line (contract 1.14; a layer with no ink model
+of its own gives the unchecked sample of `confirm`, never the base model's language).
 
 - **Choice.** In a field that reads with the character model (a prose, name or letters
   field; not `read … raw`, not the setting `chars = off`), each read gives every layer's
