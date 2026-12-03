@@ -251,42 +251,6 @@ static void test_head_grad(void)
 
 /* ---------------------------------------------------------------- words */
 
-/* a predictor model (format 1) with these words, sorted, unigram q each; bigram
- * successors for one context word */
-static int write_gpm(const char *path, const char **words, const unsigned char *q, int n, int ctx, int succ,
-		     unsigned char sq)
-{
-	uint32_t h[25] = { 0 };
-	memcpy(h, "GLPM", 4);
-	h[1] = 1;
-	memcpy(&h[2], "en", 2);
-	char str[1024];
-	uint32_t len = 0, keys[32];
-	for (int i = 0; i < n; i++) { keys[i] = len; strcpy(str + len, words[i]); len += (uint32_t)strlen(words[i]) + 1; }
-	while (len % 4) str[len++] = 0;
-	uint32_t off = sizeof h;
-	h[4] = (uint32_t)n;
-	h[5] = off; off += (uint32_t)n * 12;                     /* vocab */
-	h[6] = off; h[7] = len; off += len;                      /* strings */
-	h[8] = off; off += (uint32_t)(n + 2) * 4;                /* bi */
-	h[9] = off; h[10] = 1; off += 4;                         /* bisucc */
-	h[11] = off; h[12] = 0;                                  /* tri */
-	h[13] = off; h[14] = 0;
-	h[15] = off; h[16] = 0;
-	FILE *f = fopen(path, "wb");
-	if (!f) return -1;
-	fwrite(h, sizeof h, 1, f);
-	for (int i = 0; i < n; i++) {
-		uint32_t w[3] = { keys[i], keys[i], q[i] };
-		fwrite(w, sizeof w, 1, f);
-	}
-	fwrite(str, len, 1, f);
-	for (int i = 0; i < n + 2; i++) { uint32_t b = i > ctx ? 1 : 0; fwrite(&b, 4, 1, f); }
-	uint32_t e = (uint32_t)succ << 8 | sq;
-	fwrite(&e, 4, 1, f);
-	return fclose(f);
-}
-
 /* frames that read text: each character a peak of `peak` (the rest share what's left),
  * blanks between; alt: at character alt_at, the second choice alt_cp with alt_lp */
 static void frames_of(const struct hw_lang *l, const char *text, int alt_at, unsigned alt_cp, float alt_lp, float *lp,
@@ -315,26 +279,30 @@ static void reading_text(const struct hw_reading *rd, int i, char *o)
 
 static void test_words(const char *tmp)
 {
-	char dir[256], path[300], data[300];
+	char dir[256], sd[400], sf[420];
 	snprintf(dir, sizeof dir, "%s.d", tmp);
 	mkdir(dir, 0700);
-	snprintf(path, sizeof path, "%s/en.gpm", dir);
-	/* sorted by folded key; "the" -> "jacket" a likely pair */
-	const char *words[] = { "a", "black", "jacket", "the", "with" };
-	const unsigned char q[] = { 40, 90, 110, 30, 50 };
-	CHECK(!write_gpm(path, words, q, 5, 3, 2, 8), "test model written");
-	snprintf(data, sizeof data, "%s/data", dir);
-	setenv("GLASSINE_PREDICT_MODELS", dir, 1);
-	setenv("XDG_DATA_HOME", data, 1);
+	setenv("XDG_DATA_HOME", dir, 1);
+	snprintf(sd, sizeof sd, "%s/glassine", dir); mkdir(sd, 0700);
+	snprintf(sd, sizeof sd, "%s/glassine/predict", dir); mkdir(sd, 0700);
+	snprintf(sf, sizeof sf, "%s/words", sd);
 	hw_words_forget_all();
+	/* no store: no words, whatever a models directory holds (none is read) */
+	setenv("GLASSINE_PREDICT_MODELS", dir, 1);
+	CHECK(hw_words_get("en") == NULL, "no learned words: no words");
+	/* the predictor's store: learned and removed words */
+	FILE *f = fopen(sf, "w");
+	if (f) { fputs("glassine-words 1 3\nw en jacket 3 1\nw en zork 3 1\nx * zork\nw de haus 1 1\n", f); fclose(f); }
 	const struct hw_words *w = hw_words_get("en");
-	CHECK(w != NULL, "words loaded");
+	CHECK(w != NULL, "learned words loaded");
 	if (!w) return;
-	int known;
-	CHECK(hw_words_find(w, "jacket", &known) == 2 && known, "a word of the model");
-	CHECK(hw_words_find(w, "jaciet", &known) < 0 && !known, "not a word");
-	CHECK(hw_words_get("en-GB") != NULL, "a regional language uses the base one's words");
-	CHECK(hw_words_get("de") == NULL, "no words for a language without a model");
+	CHECK(hw_words_known(w, "jacket"), "a learned word is known");
+	CHECK(!hw_words_known(w, "jaciet"), "not a word");
+	CHECK(!hw_words_known(w, "zork"), "a removed word isn't known");
+	CHECK(!hw_words_known(w, "haus"), "another language's word isn't known");
+	CHECK(hw_words_get("en-GB") != NULL && hw_words_known(hw_words_get("en-GB"), "jacket"),
+	      "a regional language uses the base one's words");
+	CHECK(hw_words_get("fr") == NULL, "no words for a language with none learned");
 
 	struct hw_lang l;
 	memset(&l, 0, sizeof l);
@@ -347,55 +315,84 @@ static void test_words(const char *tmp)
 	r.C = (int)l.model.cfg.nclass;
 	r.logp = lp;
 	struct hw_context x;
-	struct hw_reading rd;
+	struct hw_reading rd, rd16;
 	char t0[64], t1[64];
 
-	/* the ink reads "jaciet", "jacket" close behind: the word wins, the ink's best second */
+	/* the ink reads "jaciet", "jacket" close behind: the learned word wins, the ink's best second */
 	frames_of(&l, "jaciet", 3, 'k', -1.2f, lp, &r.T);
-	hw_context_of(w, "", &x);
+	hw_context_make(w, NULL, "", &x);
 	hw_read_words(&l, &r, &x, 3, &rd);
 	reading_text(&rd, 0, t0); reading_text(&rd, 1, t1);
-	CHECK(rd.n == 3 && !strcmp(t0, "jacket") && rd.c[0].from == HW_FROM_BEAM, "a likely word first (%s)", t0);
+	CHECK(rd.n == 3 && !strcmp(t0, "jacket") && rd.c[0].from == HW_FROM_BEAM, "a learned word first (%s)", t0);
 	CHECK(!strcmp(t1, "jaciet") && rd.c[1].from == HW_FROM_INK, "the ink's best second (%s)", t1);
 	CHECK(rd.c[0].score < rd.c[1].score, "scores stay the ink's");
 	/* without words, or raw: the ink's order */
 	hw_read_words(&l, &r, NULL, 3, &rd);
 	reading_text(&rd, 0, t0);
 	CHECK(!strcmp(t0, "jaciet") && rd.c[0].from == HW_FROM_INK, "no words: the ink's best first");
+	/* another person's words: none, the ink's order */
+	hw_words_forget_all();
+	unlink(sf);
+	CHECK(hw_words_get("en") == NULL, "the store gone: no words");
 
-	/* a word one edit away that the ink reads only far behind (ten other letters there
-	 * first): found by the guided search (or offered as a near word), not first */
-	frames_of(&l, "jaciet", 3, 'k', -5.5f, lp, &r.T);
-	for (const char *o = "lbdfhmnrtv"; *o; o++) lp[6 * r.C + hw_class_of(&l.model, (unsigned char)*o)] = -1.5f;
-	hw_read_words(&l, &r, &x, 3, &rd);
-	reading_text(&rd, 0, t0);
-	int offered = 0;
-	for (int i = 0; i < rd.n; i++) {
-		reading_text(&rd, i, t1);
-		if (!strcmp(t1, "jacket")) offered = (rd.c[i].from == HW_FROM_WORDS || rd.c[i].from == HW_FROM_GUIDED) && i > 0;
-	}
-	CHECK(!strcmp(t0, "jaciet") && rd.c[0].from == HW_FROM_INK, "the ink's best stays first (%s)", t0);
-	CHECK(offered, "the near word offered beside it");
-
-	/* the ink's best all words: never replaced */
-	frames_of(&l, "with", 0, 'y', -0.6f, lp, &r.T);
-	hw_read_words(&l, &r, &x, 3, &rd);
-	reading_text(&rd, 0, t0);
-	CHECK(!strcmp(t0, "with"), "a reading of words stays first (%s)", t0);
-
-	/* learned and removed words from the predictor's store */
-	char sd[400], sf[420];
-	snprintf(sd, sizeof sd, "%s/glassine", data); mkdir(data, 0700); mkdir(sd, 0700);
-	snprintf(sd, sizeof sd, "%s/glassine/predict", data); mkdir(sd, 0700);
-	snprintf(sf, sizeof sf, "%s/words", sd);
-	FILE *f = fopen(sf, "w");
-	if (f) { fputs("glassine-words 1 2\nw en zork 3 1\nx * jacket\n", f); fclose(f); }
+	/* a learned word the ink reads far behind stays behind */
+	f = fopen(sf, "w");
+	if (f) { fputs("glassine-words 1 1\nw en jacket 3 1\n", f); fclose(f); }
 	w = hw_words_get("en");
-	CHECK(w && hw_words_find(w, "zork", &known) < 0 && known, "a learned word is known");
-	CHECK(w && (hw_words_find(w, "jacket", &known), !known), "a removed word isn't known");
-	unlink(sf); rmdir(sd);
-	snprintf(sd, sizeof sd, "%s/glassine", data); rmdir(sd); rmdir(data);
-	unlink(path); rmdir(dir);
+	hw_context_make(w, NULL, "", &x);
+	frames_of(&l, "jaciet", 3, 'k', -5.5f, lp, &r.T);
+	hw_read_words(&l, &r, &x, 3, &rd);
+	reading_text(&rd, 0, t0);
+	CHECK(!strcmp(t0, "jaciet") && rd.c[0].from == HW_FROM_INK, "the ink's best stays first (%s)", t0);
+
+	/* up to 16 readings: the first reading and the first ten don't depend on the count, a
+	 * long list is filled up with the ink's further readings, scores are the same whatever
+	 * the count */
+	frames_of(&l, "jaciet", 3, 'k', -1.2f, lp, &r.T);
+	for (const char *o = "lbdfhmnrtv"; *o; o++) {
+		lp[6 * r.C + hw_class_of(&l.model, (unsigned char)*o)] = -2.0f;
+		lp[2 * r.C + hw_class_of(&l.model, (unsigned char)*o)] = -2.5f;
+	}
+	for (int with = 0; with < 2; with++) {
+		struct hw_context *c = with ? &x : NULL;
+		hw_read_words(&l, &r, c, 3, &rd);
+		hw_read_words(&l, &r, c, 16, &rd16);
+		CHECK(rd16.n > 10 && rd16.n <= 16, "a long list (%d readings%s)", rd16.n, with ? ", learned words" : "");
+		int same = rd.n == 3;
+		for (int i = 0; i < rd.n && same; i++)
+			same = rd.c[i].len == rd16.c[i].len && !memcmp(rd.c[i].cp, rd16.c[i].cp, (size_t)rd.c[i].len * sizeof(unsigned)) &&
+			       rd.c[i].score == rd16.c[i].score;
+		CHECK(same, "the first three at 16 are the three at 3%s", with ? " (learned words)" : "");
+		int dup = 0;
+		for (int i = 0; i < rd16.n; i++)
+			for (int j = 0; j < i; j++)
+				dup |= rd16.c[i].len == rd16.c[j].len && !memcmp(rd16.c[i].cp, rd16.c[j].cp, (size_t)rd16.c[i].len * sizeof(unsigned));
+		CHECK(!dup, "no reading twice");
+		struct hw_reading rd8;
+		hw_read_words(&l, &r, c, 8, &rd8);
+		same = rd8.n == 8;
+		for (int i = 0; i < 8 && same; i++)
+			same = rd8.c[i].len == rd16.c[i].len && !memcmp(rd8.c[i].cp, rd16.c[i].cp, (size_t)rd8.c[i].len * sizeof(unsigned));
+		CHECK(same, "the first eight at 16 are the eight at 8");
+		/* with the character model or words, every score is the forward log-probability of its
+		 * text; the ink's own search (hw_read) gives the sum over the paths it kept, never above it */
+		int ok = 1;
+		for (int i = 0; i < rd16.n; i++) {
+			double f = hw_text_logp(&l, &r, rd16.c[i].cp, rd16.c[i].len);
+			ok &= with ? fabs(f - rd16.c[i].score) < 1e-9 : rd16.c[i].score <= f + 1e-3;
+		}
+		CHECK(ok, "scores are the text's forward log-probability%s", with ? " (learned words)" : ", at most that (the ink's search)");
+	}
+	/* the ink's own readings (raw): up to 16 without writing past the list */
+	hw_read(&l, &r, 16, &rd16);
+	CHECK(rd16.n > 8 && rd16.n <= 16, "raw: %d readings", rd16.n);
+	hw_read(&l, &r, 100, &rd16);
+	CHECK(rd16.n <= 16, "raw: never more than 16");
+
+	unlink(sf);
+	snprintf(sd, sizeof sd, "%s/glassine/predict", dir); rmdir(sd);
+	snprintf(sd, sizeof sd, "%s/glassine", dir); rmdir(sd);
+	rmdir(dir);
 	hw_words_forget_all();
 	unsetenv("GLASSINE_PREDICT_MODELS");
 }

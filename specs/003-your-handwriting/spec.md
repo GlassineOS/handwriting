@@ -587,8 +587,8 @@ their letters in the person's style where there are any (spec 007 FR-015).
   recognition it doesn't use (it still gets the readings neatening needs, without being
   sent them).
 - **FR-026**: The text comes as ranked candidates, best first, each with its text, where it
-  came from (the ink's own reading, another reading of the ink, a word of the list, the
-  search the words guided; spec 001) and its fit verdict (whether it passed the check a
+  came from (the ink's own reading, another reading of the ink, the search the character
+  model weighed; spec 001) and its fit verdict (whether it passed the check a
   picked candidate gets), and with which strokes make which character. Partial readings
   come while the person writes; each reading names the strokes it covers, and a newer one
   replaces the older.

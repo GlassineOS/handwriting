@@ -414,7 +414,7 @@ uv run glassine-train mergeset --base synth5 --add brush5 person5 --out train5
 uv run glassine-train train --run m5 --data train5 --val val5.xh --select dev5.xh,dev5_kinds.xh,brush5-dev \
     --augment --hidden 176 --minutes 600 --steps-per-s RATE --threads 9
 uv run glassine-train writerseval BRUSH --split PRIVATE/brush5/split.json --part test --per-writer 0 \
-    --models m4=M4_NOCHARS,M4_CHARS m5=M5_NOCHARS,M5_CHARS --modes words+chars ink --out PRIVATE/eval5
+    --models m4=M4_NOCHARS,M4_CHARS m5=M5_NOCHARS,M5_CHARS --modes field ink --out PRIVATE/eval5
 ```
 
 - **BRUSH, split by writer and by text** (`brushset`). Writers wrote shared prompts, so a
@@ -1292,14 +1292,14 @@ uv run python -m glassine_train.cli gen4-hands PRIVATE/hands/hands.json --out PR
 A base model read on other people's ink, writer by writer, as a new person meets it on the
 device: the base model alone (no adaptation head), no letters of theirs for the size (the
 writing area's line is the reference), the field `normal`, the modes asked for (`--modes ink
-chars words words+chars`). Out come the writers' CER, WER, top reading right and text among
+chars field`; `field` is the reading a prose field gets). Out come the writers' CER, WER, top reading right and text among
 the top three (median, quartiles, the worst), the edits by kind (spaces, capitals, small
 letters, digits, punctuation, case only), CER by how much of a line is written in shared
 strokes (joined letters) and by delayed strokes, and each model against the first, per writer.
 
 ```sh
 uv run glassine-train writerseval PATH --models m2=M2_NOCHARS,M2_CHARS m4=M4_NOCHARS,M4_CHARS \
-    --modes words+chars ink --per-writer 40 --out PRIVATE_DIR
+    --modes field ink --per-writer 40 --out PRIVATE_DIR
 ```
 
 The dataset is yours: a path to a copy you obtained yourself under its terms; nothing here

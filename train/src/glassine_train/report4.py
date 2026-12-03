@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import compare as C
 
-MODES = [("ink", "ink only"), ("chars", "character model"), ("words", "words"), ("wordschars", "words + character model")]
+MODES = [("ink", "ink only"), ("chars", "character model")]
 SETS = [("test", "test book (500 lines)"), ("test_words", "random words (500)"), ("test_symbols", "numbers, punctuation (500)"),
         ("test_letters", "random letters (500)")]
 KINDS = ["words", "name", "pseudo", "flat", "uniform", "lone", "codes", *C.CODES]

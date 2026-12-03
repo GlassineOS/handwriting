@@ -49,13 +49,13 @@ def export_ghm(ckpt: Path, models: Path, trained_until: int = 0) -> Path:
     return d / "recognizer.ghm"
 
 
-def _env(tmp: Path, models: Path, predict: Path) -> dict:
+def _env(tmp: Path, models: Path) -> dict:
     return dict(os.environ, XDG_DATA_HOME=str(tmp / "data"), XDG_CONFIG_HOME=str(tmp / "conf"),
                 XDG_STATE_HOME=str(tmp / "state"), HOME=str(tmp),
-                GLASSINE_HANDWRITING_MODELS=str(models), GLASSINE_PREDICT_MODELS=str(predict))
+                GLASSINE_HANDWRITING_MODELS=str(models))
 
 
-def adapt(models: Path, store: Path, predict: Path, out: Path, extra: tuple = ()) -> dict:
+def adapt(models: Path, store: Path, out: Path, extra: tuple = ()) -> dict:
     """A fresh adaptation of the model in `models` on a store, as the device runs it."""
     with tempfile.TemporaryDirectory(prefix="hw-adapt-") as t:
         tmp = Path(t)
@@ -63,7 +63,7 @@ def adapt(models: Path, store: Path, predict: Path, out: Path, extra: tuple = ()
         d.mkdir(parents=True)
         for f in ("samples.jsonl", "samples.meta"):
             shutil.copy(store / f, d / f)
-        r = subprocess.run([str(BIN), "adapt", "-f", "-l", "en", *extra], env=_env(tmp, models, predict),
+        r = subprocess.run([str(BIN), "adapt", "-f", "-l", "en", *extra], env=_env(tmp, models),
                            capture_output=True, text=True, timeout=3600)
         last = [ln.split("\t") for ln in r.stdout.splitlines() if ln.startswith("result")]
         head = d / "adaptation" / "en" / "current"
@@ -75,7 +75,7 @@ def adapt(models: Path, store: Path, predict: Path, out: Path, extra: tuple = ()
         return info
 
 
-def read_samples(models: Path, samples: Path, predict: Path, raw: bool, head: Path | None = None,
+def read_samples(models: Path, samples: Path, raw: bool, head: Path | None = None,
                  extra: tuple = (), env: dict | None = None) -> list[dict]:
     """[{id, text, cands}] as the recognizer reads them (three candidates); `extra`: more
     options for eval-samples.py (--store, --base, --chars), `env` for the recognizer."""
@@ -89,7 +89,7 @@ def read_samples(models: Path, samples: Path, predict: Path, raw: bool, head: Pa
             cmd += ["--adaptation", str(head)]
         cmd += [str(x) for x in extra]
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL,
-                       env=dict(os.environ, GLASSINE_PREDICT_MODELS=str(predict), **(env or {})), timeout=3600)
+                       env=dict(os.environ, **(env or {})), timeout=3600)
         return json.loads(save.read_text())
 
 

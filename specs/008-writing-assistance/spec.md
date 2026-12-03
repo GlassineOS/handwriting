@@ -15,11 +15,11 @@ the input layer, not to the recognizer.
 **The first assistant is the input layer** (the shell's keyboard and predictor, shell spec 006);
 the role is open to any program the person names, but nothing here is built for another first.
 
-The recognizer (spec 001) reads ink with the language's words and the person's learned
+The recognizer (spec 001) reads ink with its character model and the person's learned
 words (FR-015). That puts a second job inside the engine that reads strokes: knowing which
-words are likely. It does the job with a word list it can only read, in the one way it was
+words are likely. It does the job only with the learned words it can read, in the one way it was
 built for, and the keyboard's word predictor (GlassineOS/shell spec 006) does the same job
-for typed text with the same list. Only the recognizer can't use what the person's apps or
+for typed text. Only the recognizer can't use what the person's apps or
 a smarter predictor know, and a smarter predictor can't reach the writing.
 
 This spec makes writing assistance a **role** of the system, beside the recognizer and
@@ -39,6 +39,13 @@ independent of it:
   style is an attribute of a range of the region's text, as bold is: it changes how the range
   is drawn and nothing else. Today the style maker can draw the words from the person's font
   (Autograph, spec 003); later a generator (spec 007) can write them in the person's style.
+
+**The roles in the system.** The assistant role is held by `glassine-predict`, the shell's
+predictor grown into one program with a role (one dictionary for typing and writing). It runs
+on its own, with the keyboard and the compositor as its clients. A small shell program draws
+the mark and the choices of a close call (FR-011); the compositor places them. The style maker
+role is held by the handwriting service, which already has the person's font and, later, the
+generator, joined through the same interface so the compositor sees one contract.
 
 Relation to earlier specs: every requirement of specs 001 to 007 stays, except as follows.
 **Spec 001 FR-015 (words) no longer holds: reading ink uses the character model and no word
@@ -366,7 +373,7 @@ their own ink exactly as written, and the text is unchanged.
 | Contract | Owned / consumed | Version | Spec location |
 |---|---|---|---|
 | Assistance interface (rounds, suggestions, outcomes, popups, the style maker, a region's refusals) | owned (this repository specifies it; its protocol definition is owned by GlassineOS/protocols) | new, draft, then version 1; every feature optional, unknown kinds ignored | this spec |
-| Recognizer contract: readings with comparable scores and per-word strokes; reading without a word list | owned by spec 001, a minor bump | next minor | docs/recognizer.md |
+| Recognizer contract: readings with comparable scores and per-word strokes; reading without a word list | owned by spec 001, a minor bump | 1.15 | docs/recognizer.md |
 | Handwriting service's channel between compositor and service (readings out, made ink reports) | owned | additive | docs/service.md |
 | Pen interface with writing regions (a region's value, words set in the font, made ink shown, style attributes in the saved state) | owned by specs 004, 005 and 007, consumed | additive | spec 005; spec 007 |
 | Dictionary, learned words and the text before the field | owned by the input layer (the shell's keyboard and predictor); consumed by the assistant | — | shell spec 006 |
@@ -449,12 +456,7 @@ correction popup that is accepted, a style that is put on and removed again, and
 1. **The deadline.** **Recommendation:** measure the holder's time on the device, set the deadline
    (FR-007) from it, and lower it if the pause feels held; the value of the pause is the only
    thing it delays.
-2. **Who holds the roles in the images.** **Recommendation:** the assistant role is held by
-   the shell's predictor program grown into one program with a role (one dictionary for
-   typing and writing); the style maker role by the handwriting service, which already has the
-   person's font and, later, the generator, joined through the same interface so the
-   compositor sees one contract.
-3. **Restyle when the person's own ink is the better.** **Recommendation:** offer restyle only
+2. **Restyle when the person's own ink is the better.** **Recommendation:** offer restyle only
    for a style the person chose and parameters they set, never by itself; revisit once the generator (spec 007) exists and its likeness can be measured.
 
 ## Assumptions

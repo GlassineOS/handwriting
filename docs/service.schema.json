@@ -108,7 +108,7 @@
         "result": {"$ref": "#/$defs/methods/permission.get/result"}
       },
       "read": {
-        "params": {"type": "object", "required": ["strokes"], "properties": {"strokes": {"$ref": "#/$defs/strokes"}, "count": {"type": "integer", "minimum": 1, "maximum": 8}, "units": {"type": "string"}, "area": {"$ref": "#/$defs/area"}, "context": {"$ref": "#/$defs/context"}}},
+        "params": {"type": "object", "required": ["strokes"], "properties": {"strokes": {"$ref": "#/$defs/strokes"}, "count": {"type": "integer", "minimum": 1, "maximum": 16}, "units": {"type": "string"}, "area": {"$ref": "#/$defs/area"}, "context": {"$ref": "#/$defs/context"}}},
         "result": {
           "type": "object",
           "required": ["candidates"],

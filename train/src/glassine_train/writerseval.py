@@ -3,8 +3,8 @@ through the recognizer program (realeval.read_samples), every model in the same 
 measured per writer (spec 001: how a base model reads a person it has not seen).
 
 What a new person gets on the device: the base model alone, no adaptation head, no letters
-of theirs for the size (the area's line is the reference), the field `normal`; the words and
-the character model as the model directory has them. An evaluation only: nothing here learns
+of theirs for the size (the area's line is the reference), the field `normal`; the character
+model as the model directory has it. An evaluation only: nothing here learns
 from the ink.
 
 The dataset is the user's: a path, never downloaded here. Formats:
@@ -29,7 +29,7 @@ from .metrics import edit
 from .text import CHARS
 
 MODES = {"ink": ("nochars", True, ()), "chars": ("chars", False, ("--chars",)),
-         "words": ("nochars", False, ()), "words+chars": ("chars", False, ())}
+         "field": ("chars", False, ())}
 
 
 def _rng(seed: int, writer: str) -> np.random.Generator:
@@ -188,7 +188,7 @@ def spearman(a, b) -> float:
 
 
 def run(data: dict[str, list[dict]], models: list[tuple[str, Path, Path]], modes: list[str], out: Path,
-        predict: Path, workers: int = 8, base: float = 2 / 3) -> dict:
+        workers: int = 8, base: float = 2 / 3) -> dict:
     """Reads every writer's samples with every model in every mode; per-sample results in
     out/results, aggregates returned (and in out/summary.json)."""
     smp = out / "samples"
@@ -204,7 +204,7 @@ def run(data: dict[str, list[dict]], models: list[tuple[str, Path, Path]], modes
     def one(job):
         name, mode, w = job
         kind, raw, extra = MODES[mode]
-        rs = R.read_samples(dirs[name][kind], (smp / f"{w}.jsonl").resolve(), predict, raw, None,
+        rs = R.read_samples(dirs[name][kind], (smp / f"{w}.jsonl").resolve(), raw, None,
                             ("--base", base) + extra)
         ss, k = data[w], 0
         for r in rs:  # in order; a sample the recognizer refused is missing from rs

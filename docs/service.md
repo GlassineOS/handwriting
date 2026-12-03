@@ -65,7 +65,7 @@ with the same `id` and either `"result": {…}` or `"error": {"code", "message"}
 | `status` | | `engine` (`running`, `pid`, `starts`), `surfaces` (pen interface surfaces held) |
 | `permission.get` | | the caller's `learn`, `samples` |
 | `permission.set` | `app`, `learn`, `samples` | that app's states; unsandboxed callers only |
-| `read` | `strokes`, `count` (1–8), `units`, `area`, `context` | `candidates`: `text`, `score`, `from`, `fit`, `chars`; or `private`, or `gesture` |
+| `read` | `strokes`, `count` (1–16), `units`, `area`, `context` | `candidates`: `text`, `score`, `from`, `fit`, `chars`; or `private`, or `gesture` |
 | `neaten` | `strokes`, `strength` (0–1), `text`, `units`, `area`, `context` | `text`, `strokes`: `how`, `points` |
 | `samples.list` | | `samples` kept through the caller: `id`, `time`, `source`, `language`, `text` (needs `samples`) |
 | `samples.delete` | `id` | `{}`, or `not-yours` (needs `samples`) |

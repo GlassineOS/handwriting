@@ -77,7 +77,8 @@ included unless they pick them one by one.
   time in milliseconds, pen pressure where the pen has it) between pen down and pen up;
   optional context: the text before the cursor, the language or languages to expect, the
   field's purpose, and a prompt when the text is known in advance (FR-007).
-- **FR-003**: Output: up to a requested number of candidates (default three), best first,
+- **FR-003**: Output: up to a requested number of candidates (default three, at most
+  sixteen; fewer when the ink has no more readings worth listing), best first,
   each with a score and its characters aligned to the strokes (which strokes, or which
   part of a stroke, made each character); or a gesture (FR-008) with the characters or
   position it covers.
@@ -97,12 +98,12 @@ included unless they pick them one by one.
   - Several languages: a person who writes in more than one language lists them in order of
     preference. A language may be only a character model (FR-019) beside the shared base
     model's: the ink is read by one base model whatever the languages, and each listed
-    language adds its own character model (and its words, where it has them). Each line of
+    language adds its own character model (and the person's learned words for it). Each line of
     writing is read with the character model of each listed language, and the language
     whose reading scores better, by the ink's score together with that character model's
-    (the words don't take part in the choice, so a language with a word list isn't
-    favoured over one without), is the language of the line: its words and its character
-    model make the reading the client gets. A language the client names alone (a hint) is
+    (the words don't take part in the choice, so a language the person has learned words
+    in isn't favoured over one they haven't), is the language of the line: its learned
+    words and its character model make the reading the client gets. A language the client names alone (a hint) is
     always the language of the line, with no choice. While a line is still being written
     the choice doesn't flap: a language that leads every other by a stated margin is held
     for the piece of writing until another scores better than it by that margin; before
@@ -130,11 +131,11 @@ included unless they pick them one by one.
   alignment, the language, the client that sent it and the time. Samples come only from a
   person's confirmation in a client (a picked alternative, a correction, a prompt written
   in prompted mode), never from the recognizer's own unconfirmed output, never from a
-  private field. A picked candidate that the words put there rather than the ink alone
-  (FR-015) is stored only when its strokes fit it as well as prompted writing must
+  private field. A picked candidate that the character model put there rather than the ink alone
+  (FR-019) is stored only when its strokes fit it as well as prompted writing must
   (FR-007's check), with no character fitting badly; otherwise no sample is made, and the
   client is not interrupted. A picked sample records which candidate it was (its place
-  and whether it came from the ink or the word list). They are stored in the person's data directory, readable only by them.
+  and whether it came from the ink or the character model). They are stored in the person's data directory, readable only by them.
   Adaptation runs while the device is idle and charging, or when the person asks for it
   in a client (spec 002) while the device charges; either way it is checked against a
   held-back part of the person's own samples, kept only when it does better than the one
@@ -177,19 +178,15 @@ included unless they pick them one by one.
   the person's own adaptation, and stopping or erasing a contribution never touches those.
 
 - **FR-015**: Words: in prose fields (the purpose is plain text, or there is no text field)
-  the recognizer reads with the language's words and the person's learned words, the
-  keyboard's word predictor's (`GlassineOS/shell` docs/predictor.md), and the text before
-  the cursor:
-  - The ink is searched with the words guiding it, beside the ink's own search, so a word
-    the ink reads only a little less well than a non-word is found; text that isn't a
-    known word (names, numbers, codes) stays readable at a cost per character, never
-    forced into a word.
-  - Candidates are ranked by the ink and by how likely their words are after the text
-    before.
+  the recognizer reads with the person's learned words, the keyboard's word predictor's
+  (`GlassineOS/shell` docs/predictor.md). It carries no list of a language's words: a
+  person who has learned none gets the readings of the ink and the character model (FR-019)
+  alone, reading for reading as when a client asks for those.
+  - Candidates are ranked by the ink, by whether the words of a reading are ones the person
+    has learned, and by the character model. A word that isn't learned (names, numbers,
+    codes) costs the same per character as any other text, never forced into a word.
   - The ink's best reading stays first unless another reading of the same ink is clearly
-    more likely with its words, and it is then still among the first two.
-  - A word of the list one edit from a reading that isn't a word may be offered beside
-    that reading, never in its place and never first.
+    more likely with its learned words, and it is then still among the first two.
   - No words at all in a private field, or in a field for digits, numbers, phone numbers,
     dates, times, addresses (email, web), passwords, PINs or a terminal, or with any hint
     other than prose hints; nor when the person turns words off. The person's learned
@@ -242,7 +239,7 @@ included unless they pick them one by one.
   sense of which character is likely after the ones before it ("lig4t" for "light"). Every
   reading therefore also weighs how likely each character is after the characters before
   it, by a character model of the language shipped with the base model:
-  - In prose fields (as FR-015) the readings use the character model and the words; in a
+  - In prose fields (as FR-015) the readings use the character model and the person's learned words; in a
     field for names or plain letters, the character model alone; in every other field
     (addresses, numbers, phone numbers, dates, times, a terminal, a purpose the recognizer
     doesn't know) neither, and nothing at all in a private field.
@@ -270,16 +267,16 @@ included unless they pick them one by one.
     writer's store (the person's or a guest writer's, FR-021, never the other's), removed
     with the sample they came from or the client's samples, erased with all samples, and
     never exported or contributed.
-  - The best reading of the search the character model weighs, and in a prose field that of
-    the search the words guide, is always among the candidates when it differs from the
+  - The best reading of the search the character model weighs is always among the candidates
+    when it differs from the
     ink's best, however much less well the ink alone reads it, so a client that ranks again
     with more context (the keyboard, with the text around the cursor) can choose it. Within
     the count asked for, the candidates are: the first, then the ink's best when it isn't
-    first, then these (the character model's, then the words'), then the rest by score; a
+    first, then that one, then the rest by score; a
     reading that the ink alone reads far less well than its best never comes first.
   - A client can ask for the ink's reading alone (prompted writing's checks: how readable
     the ink itself is) or for the reading without words but with the character model
-    (free writing that should not be bent towards the word list); the person can turn
+    (free writing that should not be bent towards the person's own words); the person can turn
     the character model off as they can the words.
   - A candidate the character model put before the ink's own best reading counts, for a
     pick (FR-009), as one the words put there: it is stored only when its strokes fit it as
@@ -382,7 +379,7 @@ included unless they pick them one by one.
 | Base model package (model, language, recipe, data sources and licences) | owned (this program) | 1 | FR-005, FR-012 |
 | Writing paper and corrections | consumer (`GlassineOS/shell` spec 006) | — | shell spec 006 FR-011–FR-013a |
 | Settings: learning, erase, counts, export/import | consumer (the shell's settings app) | — | shell spec 006 FR-008 |
-| Word predictor model and learned words | consumer (`GlassineOS/shell` docs/predictor.md) | 1 | FR-015 |
+| Learned words (the keyboard's word predictor's store) | consumer (`GlassineOS/shell` docs/predictor.md) | 1 | FR-015 |
 | Character model (per language, beside the base model) | owned (this program) | 1 | FR-019 |
 
 ## Success criteria
@@ -394,9 +391,10 @@ included unless they pick them one by one.
   to the next.
 - After a few hundred confirmed samples from one person, the error rate on their held-back
   samples is lower than the base model's alone.
-- With words (FR-015), the character and word error rates on a person's held-back
-  samples are lower than the ink's alone, within the same time budget; readings the words
-  make wrong are far fewer than those they make right, also for text the list lacks.
+- With the person's learned words (FR-015), a word they have learned is read right more
+  often than without, and a word they haven't learned is read as the ink and the character
+  model give it, within the same time budget; without learned words a prose field reads
+  exactly as the character model alone does.
 - With calibration (FR-022), the personal look-alikes and the candidates of the weighed
   searches (FR-019), on a person's held-back samples read with words and the character
   model: the character and word error rates no higher than before, the right reading among
@@ -430,8 +428,9 @@ Host level: the interface against recorded stroke files (recognize, streaming, p
 alignment, gestures); the sample rules (no sample without confirmation, none from a
 private field, erase and export/import round trip); an adaptation that does worse is
 rejected; a contribution file holds only reviewed samples and no client, time or device;
-words (FR-015) off in every non-prose field, a list word never first, a proposed pick
-that doesn't fit makes no sample; the character model (FR-019) on and off per field and
+learned words (FR-015) off in every non-prose field, a prose field without learned words
+reading exactly as with the character model alone, up to 16 readings (FR-003) with the first
+one independent of the count; the character model (FR-019) on and off per field and
 per request, a pick it put first that doesn't fit makes no sample, and the error rates
 with and without it on held-back samples; the personal look-alikes (FR-019) counted only from
 picks in fields that learn, removed with their samples, absent from exports and from a writer's
