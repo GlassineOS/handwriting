@@ -1257,6 +1257,136 @@ def shapes(ch, rng):
 
 
 
+class UnreadLanguage(unittest.TestCase):
+    """a prompted sample of a language no model reads (spec 002 FR-027): kept as written under its
+    own language, nothing checked, nothing read, nothing adapted"""
+
+    def setUp(self):
+        self.env = Env()
+        de = self.env.models / "de" / "prompts"          # the app's German sets: no recognizer.ghm
+        de.mkdir(parents=True)
+        (de / "words.txt").write_text("Straße\nGrüße\n")
+        self.c = self.env.start("-i", "0")
+        self.c.ask("hello", "1", "org.example.samples")
+
+    def tearDown(self):
+        self.c.close()
+        self.env.close()
+
+    def write(self, lang="de", ink=0, session="s"):
+        self.c.write_sample(dict(INK[ink], lang=lang), session=session)
+
+    def sample(self, sid):
+        return json.loads(unesc(self.c.ask("sample", sid)[2]))
+
+    def test_written_confirmed_and_stored_as_german(self):
+        self.write()
+        r = self.c.ask("read", "s")                       # a clear refusal, not a reading
+        self.assertEqual(r[0:1] + r[2:], ["error", "no-model"])
+        r = self.c.ask("confirm", "s", "prompted", "Straße")
+        self.assertEqual((r[2], r[4]), ("ok", "inferred"))
+        smp = self.sample(r[3])
+        self.assertEqual((smp["lang"], smp["source"], smp["spans_source"], smp["text"]),
+                         ("de", "prompted", "inferred", "Straße"))
+        self.assertEqual(smp["spans"], [[]] * 6)          # no strokes assigned: nothing was aligned
+        self.assertNotIn("reading", smp)
+        self.assertEqual(len(smp["strokes"]), len(INK[0]["strokes"]))
+        # never stored as English, in the list or the store's meta
+        rows = [x.split("\t") for x in self.env.run("samples", "list").stdout.splitlines()]
+        self.assertEqual([(x[3], x[4], x[5]) for x in rows], [("prompted", "de", "Straße")])
+        listed = self.c.ask("list")
+        self.assertEqual(listed[2], "1")
+        self.assertEqual(listed[5:8], ["prompted", "de", "Straße"])
+        # the same writing with the same text is the same sample: nothing about it depends on a model
+        self.write()
+        self.assertEqual(self.c.ask("confirm", "s", "prompted", "Straße")[3], r[3])
+
+    def test_region_tags_and_default_list(self):
+        """the language is what the session was begun with, base name only; no list, the setting"""
+        self.write("de-AT")
+        smp = self.sample(self.c.ask("confirm", "s", "prompted", "Grüße")[3])
+        self.assertEqual(smp["lang"], "de")
+        self.env.conf_set("handwriting.conf", "languages = de\n")
+        self.assertEqual(self.c.ask("begin", "d", "-", "normal", "em", "")[2], "ok")
+        for q in INK[0]["strokes"]:
+            self.c.ask("stroke", "d", pts(q))
+        self.assertEqual(self.sample(self.c.ask("confirm", "d", "prompted", "Grüße")[3])["lang"], "de")
+
+    def test_only_prompted_writing_and_no_other_language(self):
+        self.write()
+        self.assertEqual(self.c.ask("confirm", "s", "picked", "Straße")[2:], ["skip", "no-model"])
+        self.assertEqual(self.c.ask("confirm", "s", "corrected", "Straße")[2:], ["skip", "no-model"])
+        self.assertEqual(self.c.ask("align", "s", "Straße")[2:], ["no-model"])
+        self.assertEqual(self.c.ask("confirm", "s", "prompted", "")[2:], ["skip", "empty"])
+        self.assertEqual(self.c.ask("confirm", "s", "prompted", "x" * 600)[2:], ["skip", "empty"])
+        self.assertEqual(self.env.run("samples", "list").stdout, "")
+        self.assertEqual(self.c.ask("begin", "z", "DE!", "normal", "em", "")[2:], ["bad-lang"])
+
+    def test_english_never_sees_it(self):
+        """English reading, coverage input and adaptation use English samples only"""
+        self.write()
+        self.c.ask("confirm", "s", "prompted", "Straße")
+        en = self.c.ask("begin", "e", "en", "normal", "em", "")
+        self.assertEqual(en[2], "ok")
+        for q in INK[1]["strokes"]:
+            self.c.ask("stroke", "e", pts(q))
+        self.assertEqual(self.c.ask("read", "e")[2], "text")              # English reads as before
+        plan = lambda l: self.env.run("adapt", "--plan", "-l", l).stdout.split("\t")
+        self.assertEqual(plan("en")[1:4], ["0", "0", "0"])                # nothing fresh for English
+        self.assertEqual(plan("de")[1], "1")
+        self.assertIn("no base model", self.env.run("adapt", "-l", "de", check=False).stdout + self.env.run("adapt", "-l", "de", check=False).stderr)
+        self.assertEqual(self.env.run("adapt", "-l", "en", *Adaptation.ARGS, check=False).returncode in (0, 1), True)
+        # an English reading of English ink is stored as English with the check, a reading, exact or inferred
+        r = self.c.ask("confirm", "e", "prompted", "hello", "keep")
+        smp = self.sample(r[3])
+        self.assertEqual((smp["lang"], smp["spans_source"]), ("en", "inferred"))
+        self.assertIn("reading", smp)
+        langs = sorted(x.split("\t")[4] for x in self.env.run("samples", "list").stdout.splitlines())
+        self.assertEqual(langs, ["de", "en"])
+        # a list that names a language with a model reads with it (the app sends exactly one language)
+        self.assertEqual(self.c.ask("begin", "m", "de,en", "normal", "em", "")[2], "ok")
+
+    def test_letter_shapes_take_german_single_characters(self):
+        """Autograph learns from German samples too (spec 003): a character written alone counts, ö
+        included; a word with no assigned strokes waits for a reader"""
+        for i in range(3):
+            self.write(ink=i)
+            self.assertEqual(self.c.ask("confirm", "s", "prompted", "ö")[2], "ok")
+        self.write(ink=3)
+        self.assertEqual(self.c.ask("confirm", "s", "prompted", "Straße")[2], "ok")
+        st = self.env.run("letters", "status").stdout.splitlines()
+        self.assertIn("samples\t3", st)
+        self.assertIn("char\tö\t3\t0", st)
+
+    def test_donation_of_shipped_german_prompts(self):
+        self.env.run("donation", "start", "CC0-1.0")
+        self.write()
+        self.assertEqual(self.c.ask("donate", "s", "my own words")[2:], ["skip", "prompt"])
+        self.assertEqual(self.c.ask("donate", "s", "hello")[2:], ["skip", "prompt"])   # an English prompt isn't German's
+        r = self.c.ask("donate", "s", "Straße")
+        self.assertEqual(r[2:4], ["ok", "1"])
+        out = self.env.dir / "donation.jsonl"
+        self.env.run("donation", "write", str(out))
+        lines = [json.loads(x) for x in out.read_text().splitlines() if x.strip()]
+        smps = [x for x in lines if x.get("text") == "Straße"]
+        self.assertEqual(len(smps), 1)
+        self.assertEqual((smps[0]["lang"], smps[0]["spans_source"]), ("de", "inferred"))
+        self.assertNotIn("reading", smps[0])
+        # an English prompt from an English session still checks against English's prompts
+        self.c.write_sample(INK[1])
+        self.assertEqual(self.c.ask("donate", "s", "Straße")[2:], ["skip", "prompt"])
+
+    def test_prompts_do_not_make_a_language_supported(self):
+        """German prompts without a German recognizer change no model rule (spec 006)"""
+        mine = self.env.dir / "mine.ghm"
+        subprocess.run([sys.executable, str(HERE / "mkmodel.py"), str(mine), "--seed", "3", "--kind", "recognizer"], check=True)
+        p = self.env.run("model", "check", "-l", "de", str(mine), check=False)
+        self.assertEqual(p.stdout, "refused\tlanguage\tde\n")
+        st = self.env.run("model", "status", "-l", "de").stdout
+        self.assertIn("inuse\trecognizer\tnone", st)
+        self.assertIn("local\trecognizer\tnone", st)
+
+
 class Size(unittest.TestCase):
     """the ink's size (FR-017): lone marks and case by the person's letters or the line; words
     as without it; the measurements kept beside the samples go with an erase"""

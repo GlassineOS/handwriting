@@ -97,6 +97,9 @@ included unless they pick them one by one.
 - **FR-007**: Prompted writing: when the client passes the expected text, the recognizer
   aligns the strokes to it (each character's strokes) and reports how well they fit, so
   the client can ask for a retry of a character that doesn't match.
+  A prompted sample of a language with no model is kept as written under that language, its
+  spans `inferred` as a whole and no reading stored, with no check; it never counts for another
+  language.
 - **FR-008**: Gestures: strike-through (deletes what it crosses), caret (insert here),
   scratch-out (discard), reported with their extent, before any text is read from the
   same strokes.

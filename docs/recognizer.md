@@ -181,6 +181,15 @@ client confirms only what the person confirmed; the recognizer never stores its 
 learn), `learning` (learning is off), `empty` (no strokes or no text), `no-model`, `short` (the
 strokes can't hold the text), `fit SCORE` (below). The strokes stay in the session.
 
+A `prompted` confirm in a language no model reads (the session's language list, else the setting,
+names none with a model) is stored as written, with no check: `confirm ID ok SAMPLE inferred`. The
+sample has the session's first language as `lang` (its base name, `de-AT` is `de`), the text
+as sent, its spans `inferred` with no strokes assigned to any character, and no `reading`; it
+counts only for that language (adaptation, coverage, the letter model's single characters).
+A list that names a language with a model reads with that model as before, so a client that
+wants exactly one language sends exactly that one. Other sources in such a language are
+`skip no-model`; `read` and `align` are `error no-model`.
+
 A `prompted` sample is checked first: the strokes are aligned to `TEXT` as in `align`, and when
 the mean fit is below 0.6 the reply is `confirm ID skip fit SCORE` (the person likely wrote
 something else). The client shows that, and when the person keeps the sample all the same, sends
@@ -716,6 +725,7 @@ the prompts shipped for the language: a line of the model's `prompts.txt` or of 
 its `prompts/` directory (below); else `skip prompt`. `COUNT` is the number of donated samples,
 `SAMPLE` the donated sample's id: the same as a `confirm` of the same strokes and prompt gives, so
 a client can take both back with one `forget`. `skip off`: no donation started.
+In a language no model reads, `TEXT` is checked against that language's prompts all the same, and the sample is the unchecked one `confirm` stores (spans `inferred`, no reading).
 
 **forget** takes back one of this client's samples (a Discard right after it was kept): it is
 deleted from the samples, and from the donation when it is there too. `WHERE` is `samples`,

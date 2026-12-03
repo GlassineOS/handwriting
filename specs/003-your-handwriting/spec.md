@@ -186,7 +186,8 @@ their letters in the person's style where there are any (spec 007 FR-015).
   each letter taking its own part into its variants, and the bits of the joining stroke
   that lead into the letter and out of it are kept with it as its entry and exit (so the
   letter can be drawn joined as the person joins it); joined samples alone don't make a
-  character covered. Which strokes are a
+  character covered. Samples count whatever the language of their prompt: a German ä, ö, ü or ß written
+  alone counts; a word whose strokes no recognizer has assigned doesn't yet. Which strokes are a
   character's goes by where the ink lies as well as by the order of writing: a stroke written
   after the rest (an i's dot, the bar of a t or an f, the arms of an E, the second stroke of
   an x) is part of the character it lies across or stands over, in words as well as alone,
