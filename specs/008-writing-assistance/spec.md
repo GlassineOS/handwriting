@@ -6,8 +6,8 @@
 the recognizer's readings of a writing region (with comparable scores and which strokes make
 each word) together with the text before the field, its type and its languages, and offers
 suggestions that carry text only: put another reading first, correct a word, predict the
-next word, redraw a word's ink in another style. A second role, the style maker, turns the text
-of an accepted suggestion into pen strokes. The dictionary and the learned words belong to
+next word, put a style on a range of the text. A second role, the style maker, draws text in
+a style, and draws the words that have no ink of the person's. The dictionary and the learned words belong to
 the input layer, not to the recognizer.
 
 ## Context
@@ -32,10 +32,10 @@ independent of it:
   assistant what an app's writing region has (never for a private field), takes its suggestions
   and decides what happens to the person's writing. The app needs no change: the region's
   value updates as it does for any edit (spec 005).
-- The **style maker** turns text into pieces of ink (strokes or filled shapes) in a style when an
-  accepted suggestion needs ink. Today it
-  can draw the words from the person's font (Autograph, spec 003); later a generator
-  (spec 007) can write them in the person's style.
+- The **style maker** draws text as pieces of ink (strokes or filled shapes) in a style. A
+  style is an attribute of a range of the region's text, as bold is: it changes how the range
+  is drawn and nothing else. Today the style maker can draw the words from the person's font
+  (Autograph, spec 003); later a generator (spec 007) can write them in the person's style.
 
 Relation to earlier specs: every requirement of specs 001 to 007 stays, except as follows.
 **Spec 001 FR-015 (words) no longer holds: reading ink uses the character model and no word
@@ -44,6 +44,9 @@ assistance role.** What the recognizer's readings, candidates and scores are (sp
 may call it (spec 004 FR-001, FR-014), private fields (spec 004 FR-010), regions and their
 values (spec 005) and made ink (spec 007 FR-028) apply as they say. Live neatening, which
 moves the points of strokes (spec 003 FR-013, spec 004), is not a suggestion and is unchanged.
+**A style generalises the display of spec 005 FR-030 and FR-031:** like that display it changes
+only how words are shown, never what the region holds, and a style is set on a range of the
+text rather than on the whole region.
 
 Terms used below:
 
@@ -51,17 +54,17 @@ Terms used below:
 |---|---|
 | assistant | the one program that holds the assistant role: it gets readings, makes suggestions |
 | style maker | the program that holds the style maker role: it turns text and a style into pieces of ink |
-| style | an opaque id with a name and the parameters the style maker declares; the system gives it no meaning |
-| piece | a stroke or a filled shape the style maker made, saying which of the person's writing it stands for |
+| style | an opaque id with a name and the parameters the style maker declares; the system gives it no meaning. Set on a range of the text it is an attribute of that range, as bold is |
+| piece | a stroke or a filled shape the style maker drew, naming the characters of the text it stands for; derived from the text and the style, and disposable |
 | reading | one of the recognizer's readings of the ink of a region, with its score and its words |
 | round | the readings of one piece of writing at a pause, handed to the assistant together |
 | suggestion | what the assistant offers for a round: a kind, the words it concerns, and text only |
 | rerank | a suggestion to put another of the round's readings first |
 | correct | a suggestion to replace given words of a reading by given text |
 | predict | a suggestion to add a next word after the reading |
-| restyle | a suggestion to draw given words' ink anew, their text unchanged |
+| restyle | a suggestion to put a style on a range of the text, the text unchanged |
 | popup | what the assistant draws next to a word to show a suggestion; placed by the compositor |
-| made ink | pieces the style maker made (spec 007's made ink is one source of it) |
+| made ink | pieces the style maker drew (spec 007's made ink is one source of it); never read, never a sample |
 | outcome | what became of a suggestion: accepted, rejected or ignored |
 
 ## User scenarios
@@ -92,16 +95,18 @@ popup next to the end of the text offers "much". Until the person taps it the va
 hold it. **When** they tap it, the value is "Thank you very much" with "much" set in the
 person's font or as made ink.
 
-### Scenario 4 – A word's ink drawn anew (Priority: P3)
+### Scenario 4 – A style on some words (Priority: P3)
 
-**Given** the person wants one word, or one letter, drawn in another style (a neat hand, a
-decorated initial), **When** the assistant offers it and the person accepts, **Then** the word
-is shown as the style maker's pieces in its place, which may be larger than the word's box (an
-initial over several lines); the text, the value and the person's strokes are unchanged, and
-the styled ink is never read again. **When** the person erases or writes over a styled piece,
-**Then** it acts on the person's original strokes it stands for. **When** the person asks the
-system's interface to restore the original, **Then** their own ink is shown again, exactly as
-written.
+**Given** the person wants some words drawn in another style (a neat hand, a decorated hand),
+**When** the assistant offers it and the person accepts, **Then** the range of the text carries
+that style and its words are shown as the style maker's pieces in their place; the text, the
+value and the person's own ink are unchanged, nothing is read, and the drawn pieces are never
+read. **When** the person then edits the text of that range, **Then** the range is drawn again in
+its style without asking. **When** the person writes onto a styled word, **Then** only the new
+strokes are read, with the word's text as context, and they join the word. **When** the person
+erases a drawn piece, **Then** the characters it stands for are erased. **When** the person
+removes the style (in the system's interface), **Then** the range is shown as before, with
+their own ink exactly as written, and the text is unchanged.
 
 ### Edge cases
 
@@ -115,14 +120,17 @@ written.
   no error, reported ignored.
 - **The assistant suggests something the ink doesn't support** (a correction whose text the ink
   fits poorly): it isn't offered (FR-013); the person sees nothing.
-- **No style maker, or one that cannot make a character or style**: an accepted correction or prediction
-  is shown set in the person's font as in spec 005; restyle isn't offered; the value is
-  the same.
+- **No style maker, or one that cannot draw a character or a style**: an accepted correction or
+  prediction is shown set in the person's font as in spec 005; a style isn't offered; the
+  value is the same. A styled word that the style maker cannot draw is shown as without the
+  style (its own ink, or the person's font).
 - **An app that doesn't draw made ink** (the start): accepted words are set in the font,
-  as for an edit; the app needs no change.
+  as for an edit, and no style is offered; the app needs no change.
 - **A region in text mode**: no strokes, no round; the keyboard's own prediction serves it.
-- **The person edits an accepted word by keyboard**: it is the person's text now, as any
-  edit in spec 005; the made ink for it, if any, is dropped.
+- **The person edits a styled range by keyboard or pen**: it is the person's text now, as any
+  edit in spec 005, and the range is drawn again in its style (FR-023).
+- **The person edits while the style maker is still drawing**: the drawing is cancelled, the
+  pieces drawn so far are discarded, and the range is drawn again from the new text (FR-026).
 - **A region with several lines**: a round holds the region's value, and words are numbered
   per reading in reading order; a correction concerns words of one line.
 - **A language the assistant doesn't know**: it suggests nothing for it; the recognizer's
@@ -167,8 +175,7 @@ written.
 
 ### The deadline, and writing never waits
 
-- **FR-007**: A round gives the assistant a **deadline** for a rerank (default 100 ms, never
-  more than 250) counted from the round's start. The value of the pause is held until the
+- **FR-007**: A round gives the assistant a **deadline** for a rerank, a time to be measured, counted from the round's start. The value of the pause is held until the
   deadline at most; after it the recognizer's order stands and a later rerank is ignored. No
   stroke, no raw or neatened ink, no preview and no live reading waits for a role holder, ever;
   a holder that is slow, hung or gone costs the person its suggestions and nothing else. Popups
@@ -198,16 +205,14 @@ written.
   (documented with the recognizer) is not applied. Whether the person left the value as chosen
   is reported as an outcome (FR-016).
 - **FR-012**: **Correct** names the words of a reading and text to replace them. **Predict** names
-  text to add after the reading's last word. **Restyle** names words, a style and the
-  values of its parameters and changes only how their ink is drawn. All three carry **text and
+  text to add after the reading's last word. **Restyle** names a range of words, a style and
+  the values of its parameters and puts that style on the range as an attribute (FR-019); the
+  text is unchanged. All three carry **text and
   names only**: no strokes, no geometry. They
   change the region only when the person accepts them (FR-014), never by their arrival.
 - **FR-013**: A correction is offered only when the ink supports it: the recognizer's fit of the
   strokes of the words to the new text passes the check of a pick (spec 001, a pick of a candidate
-  it stores as it is), so a correction never turns ink into text it can't be. A restyle has no
-  check by the recognizer: the text is the region's value and stays authoritative, and styled ink
-  is never read again, at any time (only the person's new strokes are). Whether made ink is
-  legible is the style maker's own matter. A correction that fails its check is ignored and the
+  it stores as it is), so a correction never turns ink into text it can't be. A correction that fails its check is ignored and the
   person sees nothing.
 - **FR-014**: **Nothing is replaced without acceptance.** The person accepts a suggestion by
   tapping its popup, or by whatever the holder's own interface offers for it (it tells the
@@ -232,39 +237,43 @@ written.
 
 ### The style maker
 
-- **FR-017**: The **style maker** takes text, a **style** and the values of its parameters, a scope
-  (pieces of words, a word, a line, a paragraph or a region), the size and box the text is meant
-  for and the person's writing size, and returns **pieces**: strokes or filled shapes (as set words'
-  outlines, spec 005), each saying which part of the text it stands for (a word, several, or part
-  of one: an i-dot replaced by a drawing), with its bounds, which may exceed the word's box (an
-  initial over several lines), and optionally a colour (a panel without colour shows a grey; this
-  spec reserves colour and defines no animation). The region decides about clipping and layout.
-  A style is opaque: an id, a name and the parameters the style maker itself declares (a type, a
-  range, a default and a label each), which the system's own interface shows; the system gives no
-  meaning to an id or a parameter, and there is no common strength. Today the style maker may draw
-  the words from the person's font; a generator (spec 007) can write them in the person's style.
-  Suggestions never carry ink: pieces are made only for a suggestion the person accepted, and
-  by the style maker alone. Restyle is offered only for a style some style maker declares;
-  correct and predict are shown set in the font without one. What styles there are, and whether a
-  holder is there, is announced (FR-021); it answers with a failure for what it cannot make.
-- **FR-018**: **Made ink is marked** wherever it is kept or passed on, and is never a sample,
-  never part of adaptation, the letter model, the style, base training or a contribution, and
-  never taught to a generator or the recognizer (spec 007 FR-028, FR-029). Reports of accepted
+- **FR-017**: The **style maker** takes the text of a range, a **style** and the values of its
+  parameters, a scope (pieces of words, a word, a line, a paragraph or a region), the size and
+  box the text is meant for and the person's writing size, and, as far as the person allows
+  (spec 007), the person's own ink or a reference to their style. It returns **pieces** only:
+  strokes or filled shapes (as set words' outlines, spec 005), each naming the characters of
+  the text it stands for (a word, several, or part of one), with its bounds, which may exceed the
+  word's box, and optionally a colour (a panel without colour shows a grey; this spec reserves
+  colour and defines no animation). The region decides about clipping and layout. The style
+  maker cannot change the text: it has no way to answer with text. A style is opaque: an id, a
+  name and the parameters the style maker itself declares (a type, a range, a default and a
+  label each), which the system's own interface shows; the system gives no meaning to an id or a
+  parameter. Today the style maker may draw the words from the person's font; a generator
+  (spec 007) can write them in the person's style. Suggestions never carry ink: pieces come
+  only from the style maker. A style is offered only if some style maker declares it; what styles
+  there are, and whether a holder is there, is announced (FR-021); a style maker answers with a
+  failure for what it cannot draw.
+- **FR-018**: **Drawn style is never read and never a sample.** Pieces are marked as made ink
+  wherever they are kept or passed on, are never read to make a value, and are never a sample,
+  part of adaptation, the letter model, the style, base training or a contribution, and never
+  taught to a generator or the recognizer (spec 007 FR-028, FR-029). Reports of accepted
   suggestions follow spec 005 FR-013 and FR-014: an accepted correction counts as the person's
   correction of the reading, and stores the person's own strokes with the text only if they fit it,
-  never the ink the style maker made. A predicted word has no ink of the person's and stores nothing.
-- **FR-019**: **The person's ink is kept, and restoring it is the handwriting side's.** An accepted
-  correction, prediction or restyle never removes the strokes of the region: its words are shown
-  set in the font or as made ink in their place (as spec 005 FR-030's display does); the strokes
-  and the value stay. Erasing or writing over a styled piece acts on the person's original strokes
-  it stands for. The region's saved state (spec 005 FR-025, the opaque state the app already
-  keeps) carries the person's original ink beside its styled form: for each styled piece the
-  original and the current style only, no history, within the saved state's size limits. The app
-  keeps no undo state of its own. **Restore** is one request on the region, offered to the person
-  by the system's interface (the assistant's holder), never by the app; it shows the person's own
-  ink again, exactly as written. An app that does not keep the saved state loses restore, and
-  nothing else. The app is told which pieces are made ink, so it can draw them and show which
-  they are on request (spec 007 FR-024).
+  never the ink the style maker drew. A predicted word has no ink of the person's and stores
+  nothing.
+- **FR-019**: **A style is an attribute of a range of the text**, like bold, and generalises
+  spec 005 FR-030 and FR-031. The region holds the text, the person's own ink where it exists,
+  and, on ranges of the text, style names (an opaque id and the values of its declared
+  parameters). The drawn pieces are derived from these and disposable: the region can always
+  draw them again. Applying or removing a style never changes the text, never removes or changes
+  the person's own ink, and causes no reading. Removing a style is removing the attribute (the
+  person does it in the system's interface, offered by the assistant's holder, never by the app):
+  the range is shown as before. The region's saved state (spec 005 FR-025, the opaque state the
+  app already keeps) carries the text, the person's own ink and the style attributes, and no
+  history; an app keeps no undo state of its own. Loading a saved state draws the styled ranges
+  again. An app that does not keep the saved state loses the styles, and nothing else. The app is
+  told which pieces are made ink, so it can draw them and show which they are on request
+  (spec 007 FR-024).
 
 ### Where words come from
 
@@ -293,20 +302,45 @@ written.
   candidates, up to 16), and none while the pen is writing. No holder is started by the
   compositor, and none keeps the panel awake.
 
+### Styles on a range
+
+- **FR-023**: **Acceptance of a style covers later edits in its range.** After any edit of the
+  text of a styled range (typing, writing, correction, deletion) the range is drawn again in its
+  style without asking; the person is not asked again for the same range. Removing the style is
+  FR-019's removal of the attribute, and the person's own ink is still there. Applying and removing
+  cause no reading.
+- **FR-024**: **Writing onto a styled word**: only the new strokes are read, with the word's text
+  as context, and each is placed by the drawn piece it touches (a piece names the characters it
+  stands for), so the reading joins the text at those characters. One rule for every style.
+  **Erasing a piece** acts on the characters it stands for.
+- **FR-025**: **Words without the person's ink** (typed or predicted) in a style are drawn by the
+  style maker from their text; where it cannot, they are set in the person's font (spec 005
+  FR-018).
+- **FR-026**: **Streaming.** The text is complete from the start. A style maker may send its pieces
+  progressively: first an estimate of the extent, then the pieces in writing order, then that it is
+  done, or that it cancelled; each answer names the serial of the request, and the compositor
+  can cancel a serial. An edit of the range cancels the serial, and pieces drawn so far are
+  discarded. Words after the range don't move until the drawing is done. Slowness is
+  acceptable: the text, the person's ink and the writing never wait for a style maker (FR-007),
+  and until the pieces are there the range is shown as without the style. A style maker may also send all
+  pieces at once.
 ## Key entities
 
 - **Round**: one piece of writing's readings at a pause, with the field's text before it, type
   and languages, a deadline and the value it was made from (FR-002, FR-007, FR-008).
 - **Reading**: text, a score and an ink-only score, origin, and per word its strokes, score and
   size (FR-001).
-- **Suggestion**: kind (rerank, correct, predict, restyle), the words it concerns, text only,
-  and a number the holder gave it (FR-011 to FR-013).
+- **Suggestion**: kind (rerank, correct, predict, restyle), the words it concerns, text only
+  (restyle: a style and its parameter values), and a number the holder gave it (FR-011 to FR-013).
 - **Outcome**: accepted, rejected or ignored, with a reason when ignored (FR-016).
 - **Role**: assistant or style maker; held by at most one program, named by the person
   (FR-004).
 - **Refusals**: a region's say per kind (FR-009).
-- **Piece / made ink**: a stroke or filled shape of the style maker, marked, naming what it
-  stands for, shown in its place, never the region's own strokes (FR-017 to FR-019).
+- **Style attribute**: a style name (id and parameter values) on a range of the region's text,
+  kept in the saved state (FR-019).
+- **Piece / made ink**: a stroke or filled shape of the style maker, marked, naming the characters
+  it stands for, derived and disposable, shown in their place, never the region's own strokes
+  (FR-017 to FR-019).
 
 ## Contracts
 
@@ -315,7 +349,7 @@ written.
 | Assistance interface (rounds, suggestions, outcomes, popups, the style maker, a region's refusals) | owned (this repository specifies it; its protocol definition is owned by GlassineOS/protocols) | new, draft, then version 1; every feature optional, unknown kinds ignored | this spec |
 | Recognizer contract: readings with comparable scores and per-word strokes; reading without a word list | owned by spec 001, a minor bump | next minor | docs/recognizer.md |
 | Handwriting service's channel between compositor and service (readings out, made ink reports) | owned | additive | docs/service.md |
-| Pen interface with writing regions (a region's value, words set in the font, made ink shown) | owned by specs 004, 005 and 007, consumed | additive | spec 005; spec 007 |
+| Pen interface with writing regions (a region's value, words set in the font, made ink shown, style attributes in the saved state) | owned by specs 004, 005 and 007, consumed | additive | spec 005; spec 007 |
 | Dictionary, learned words and the text before the field | owned by the input layer (the shell's keyboard and predictor); consumed by the assistant | — | shell spec 006 |
 | Person's font and generator | owned by specs 003, 007, consumed by the style maker | — | specs 003, 007 |
 | Settings page naming the programs for the two roles and turning assistance on | consumed by the shell's settings app | — | shell specs |
@@ -347,20 +381,28 @@ Host level, with a stand-in assistant and a stand-in style maker:
   holder's role at once;
 - no application id, region name, points or neighbouring regions' text appear in anything sent
   to a holder;
-- a correct, predict or restyle suggestion changes nothing until accepted; with accept, the value,
-  the words' display and the saved state are as for an edit (spec 005), the strokes stay, and
-  a restore gives the person's ink back exactly as written, from the saved state alone (no
-  history, no app undo state), and an app that lost the saved state gets none; after the next stroke, suggestions
-  of the old round are ignored (stale);
-- a correction the ink doesn't support is never offered; styled ink is never read by the
-  recognizer, and erasing or writing over a styled piece acts on the original strokes it stands for;
-  pieces larger than the word's box, shape pieces and a colour are passed on, and the region
-  decides about clipping;
+- a correct, predict or restyle suggestion changes nothing until accepted; after accepting,
+  the value, the words' display and the saved state are as for an edit (spec 005), the person's
+  own ink stays, a restyle changes no text and causes no reading, and removing the style gives
+  the person's ink back exactly as written, from the saved state alone (no history, no app undo
+  state); an app that lost the saved state has no styles; after the next stroke, suggestions of
+  the old round are ignored (stale);
+- a style maker cannot change text (no answer carries any); drawn pieces are never read; after an
+  edit in a styled range the range is drawn again without a new acceptance; writing onto a styled
+  word reads only the new strokes, with the word's text as context, placed by the piece they touch;
+  erasing a piece erases the characters it stands for; a word without ink is drawn by the style
+  maker, else in the font;
+- a style maker that sends pieces progressively (extent first, in writing order, then done) and one
+  that sends all at once give the same result; an edit while it draws cancels the serial and
+  discards the pieces drawn; following words move once, at done; a style maker that never answers
+  costs the person nothing but the style;
+- a correction the ink doesn't support is never offered; pieces larger than the word's box, shape
+  pieces and a colour are passed on, and the region decides about clipping;
 - accepting a correction reports as the person's correction under spec 005 FR-013, a
-  prediction and every made piece are never stored as a sample, and no made piece
+  prediction and every drawn piece are never stored as a sample, and no drawn piece
   reaches adaptation, the letter model or a contribution;
 - an app that refuses a kind gets none of it; one that doesn't take made ink gets set
-  words and no restyle; an app on a version of the pen interface from before this spec
+  words and no style; an app on a version of the pen interface from before this spec
   sees only changed values;
 - each suggestion ends with exactly one outcome; unknown kinds, reasons and capabilities are
   ignored without an error;
@@ -369,7 +411,7 @@ Host level, with a stand-in assistant and a stand-in style maker:
 
 Product level: in the images acceptance suite, with the reference assistant installed and named
 by the test user, a demo app with a field writes a misread word that comes out right, a
-correction popup that is accepted and restored, and a refused field that gets none.
+correction popup that is accepted, a style that is put on and removed again, and a refused field that gets none.
 
 ## Out of scope
 
@@ -380,6 +422,8 @@ correction popup that is accepted and restored, and a refused field that gets no
 - Assistance for typed text: the keyboard's prediction (shell spec 006) stays as it is.
 - Assistance on a surface without regions.
 - Generating ink as training data or as the person's samples.
+- Any layout or shape a style must have (an initial, a flourish): a style is whatever its maker
+  declares.
 
 ## Open questions
 
@@ -393,9 +437,9 @@ correction popup that is accepted and restored, and a refused field that gets no
    among the recognizer's own readings. **Recommendation:** keep that, measure how often
    people undo it (the rejected outcomes), and move it behind a tap only if rejected passes
    one in five.
-3. **The deadline.** **Recommendation:** start at 100 ms with a hard cap of 250 ms (FR-007),
-   measure the holder's time on the device, and lower it if the pause feels held; the
-   value of the pause is the only thing it delays.
+3. **The deadline.** **Recommendation:** measure the holder's time on the device, set the deadline
+   (FR-007) from it, and lower it if the pause feels held; the value of the pause is the only
+   thing it delays.
 4. **Who holds the roles in the images.** **Recommendation:** the assistant role is held by
    the shell's predictor program grown into one program with a role (one dictionary for
    typing and writing); the style maker role by the handwriting service, which already has the
@@ -418,15 +462,16 @@ correction popup that is accepted and restored, and a refused field that gets no
 - **SC-002**: A value is delivered no later than the recognizer's reading plus the deadline,
   whatever the holder does (hung, slow, gone), and with no holder no later than without this
   spec.
-- **SC-003**: A popup is on the panel within 600 ms of the round's start, never while the pen is down.
-- **SC-004**: Accepting, rejecting or restoring redraws only the words concerned: no
+- **SC-003**: A popup is on the panel within a time measured on the device after the round's
+  start, never while the pen is down.
+- **SC-004**: Accepting, rejecting or removing a style redraws only the words concerned: no
   full-panel refresh and no reading of the region's writing again.
 - **SC-005**: In host tests no private field's text, no application id and no stroke points
   reach a holder, over every purpose and hint and every kind.
-- **SC-006**: After any accepted and any restored suggestion the region's strokes are the strokes
-  written, byte for byte.
-- **SC-007**: No made piece becomes a sample or a contribution (host tests, as spec 007
-  SC-009).
+- **SC-006**: After any accepted suggestion and any removed style the person's own strokes are the
+  strokes written, byte for byte.
+- **SC-007**: No drawn piece becomes a sample or a contribution, and none is read (host tests,
+  as spec 007 SC-009).
 - **SC-008**: A developer can make an existing region app take refusals and made ink from the
   documentation alone in under a day.
 
@@ -435,6 +480,6 @@ correction popup that is accepted and restored, and a refused field that gets no
 Needed in GlassineOS/ui `designs/handwriting` before implementation, each in portrait and
 landscape: a correction popup next to a word, and a prediction popup after the text, placed on
 the side with room; a popup that cannot fit; an accepted word shown set in the font and as
-made ink, with the way to restore the original and "Show made" (spec 007 FR-024); the
+made ink, with the way to remove a style and "Show made" (spec 007 FR-024); the
 handwriting settings with the assistant and style maker rows (named program, off) and the
 person's words; the assistant's own settings for learned words as the shell shows them.
