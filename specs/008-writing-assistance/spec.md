@@ -12,6 +12,9 @@ the input layer, not to the recognizer.
 
 ## Context
 
+**The first assistant is the input layer** (the shell's keyboard and predictor, shell spec 006);
+the role is open to any program the person names, but nothing here is built for another first.
+
 The recognizer (spec 001) reads ink with the language's words and the person's learned
 words (FR-015). That puts a second job inside the engine that reads strokes: knowing which
 words are likely. It does the job with a word list it can only read, in the one way it was
@@ -205,6 +208,14 @@ their own ink exactly as written, and the text is unchanged.
   that puts first a reading whose ink score is more than a margin below the best reading's
   (documented with the recognizer) is not applied. Whether the person left the value as chosen
   is reported as an outcome (FR-016).
+  **Proposed, awaiting the user (open question 2):** a rerank is silent. Only for a close call
+  (decided by the assistant: the best two readings close after reranking, or the ink and the
+  dictionary strongly disagree; the protocol carries only the mark and the choices) a small
+  mark appears on the word at a pause, and tapping it opens the round's readings as choices;
+  tapping any word opens its choices. Reranking is off per app (FR-009) and by the person. The
+  on-screen keyboard's pen surface keeps showing every option; reranking only sets which one
+  is active. A word reranked silently and left alone is not a confirmation of the reading
+  (it is reported ignored, reason left, and teaches nothing); picking a choice is.
 - **FR-012**: **Correct** names the words of a reading and text to replace them. **Predict** names
   text to add after the reading's last word. **Restyle** names a range of words, a style and
   the values of its parameters and puts that style on the range as an attribute (FR-019); the
@@ -229,17 +240,17 @@ their own ink exactly as written, and the text is unchanged.
   reports to the holder. No popup comes while the pen is down, and a popup that doesn't fit is
   not shown.
 - **FR-016**: Each suggestion is handled once: it ends with an **outcome**, always one of
-  accepted (the person took it; for a rerank, left it as the value), rejected (the person
+  accepted (the person took it; for a rerank, picked the reranked reading from the choices), rejected (the person
   turned it down, took another candidate or corrected the value) or ignored (it never reached
   the person or wasn't applied, with a reason: stale, late, refused, not offered, assistance
-  off, nothing to accept). The holder receives it; it is the
+  off, nothing to accept, left: a rerank nobody picked or corrected). The holder receives it; it is the
   signal the holder learns from. Outcomes carry no text of the person's beyond what the holder
   itself sent.
 
 ### The style maker
 
 - **FR-017**: The **style maker** takes the text of a range, a **style** and the values of its
-  parameters, a scope (pieces of words, a word, a line, a paragraph or a region), the size and
+  parameters, a scope (pieces of words, a word, a line or a region), one the style declares it supports, the size and
   box the text is meant for and the person's writing size, and, as far as the person grants
   it, one optional reference to the person's handwriting style. The reference is opaque, made
   and kept by the system, never handed to an app or to the assistant, and given to a style
@@ -254,7 +265,8 @@ their own ink exactly as written, and the text is unchanged.
   label each), which the system's own interface shows; the system gives no meaning to an id or a
   parameter. Today the style maker may draw the words from the person's font; a generator
   (spec 007) can write them in the person's style. Suggestions never carry ink: pieces come
-  only from the style maker. A style is offered only if some style maker declares it; what styles
+  only from the style maker. A style declares the scopes it can draw (any of the four; a style that says none is drawn
+  by words); it is asked only in those. A style is offered only if some style maker declares it; what styles
   there are, and whether a holder is there, is announced (FR-021); a style maker answers with a
   failure for what it cannot draw.
 - **FR-018**: **Drawn style is never read and never a sample.** Pieces are marked as made ink
@@ -437,11 +449,15 @@ correction popup that is accepted, a style that is put on and removed again, and
    the recognizer, the learned words are only the input layer's. **Recommendation:** they stay
    in the shell's learned-words store as they are (one list for typing and for writing,
    removable in one place), the assistant reads and writes it through the predictor's own
-   contract, and the recognizer stops reading it.
-2. **Rerank without a tap.** FR-011 applies a rerank by itself because it only chooses
-   among the recognizer's own readings. **Recommendation:** keep that, measure how often
-   people undo it (the rejected outcomes), and move it behind a tap only if rejected passes
-   one in five.
+   contract, and the recognizer stops reading it. A learned word moving from the recognizer to
+   the assistant changes nothing for the person's adaptation (spec 001) or letters (spec 003):
+   both come from the person's samples alone and never read the learned words.
+2. **Rerank without a tap.** *Pending the user's confirmation.* FR-011 applies a rerank by itself
+   because it only chooses among the recognizer's own readings. **Recommendation:** the rerank
+   is silent; a mark appears only on a close call, at a pause, and tapping it (or any word)
+   opens the choices; the mark is the assistant's call and the protocol carries only the
+   mark and the choices. Measure how often people undo a rerank (rejected outcomes) and
+   how often the mark is used, and tune the assistant's threshold from that.
 3. **The deadline.** **Recommendation:** measure the holder's time on the device, set the deadline
    (FR-007) from it, and lower it if the pause feels held; the value of the pause is the only
    thing it delays.
