@@ -40,8 +40,9 @@ Requests and replies are UTF-8 lines ending in `\n`, fields separated by one tab
 request gets exactly one reply line carrying its id, in the order of the requests. `S` is a
 session (one piece of writing, one field) with the same characters. `LANGS` is the list of
 languages, comma-separated, in order of preference (`en`, `en-GB,de`), or `-`/empty for the
-setting, then the locale, then `en`; the first one with a model is used (`en-GB` falls back to
-`en`). `FIELD` is the field's text-input-v3 content type: the purpose, then its hints,
+setting, then the locale, then `en`; the first one with a model is the base model's language
+(`en-GB` falls back to `en`); a list of several languages reads each line in the better of them
+(Several languages). `FIELD` is the field's text-input-v3 content type: the purpose, then its hints,
 comma-separated (`normal`, `email,sensitive_data`), or `-` for ink that isn't a text field (an
 app's own writing).
 
@@ -730,6 +731,44 @@ Error reasons: `bad-line` (wrong number of fields, a bad number), `bad-id`, `bad
 languages), `no-client`, `denied`, `unknown-sample`, `too-long`, `store` (the store can't be read
 or written; nothing changed), `memory`.
 
+## Several languages (FR-006)
+
+`LANGS` (or the setting `languages`) with more than one language reads each line in the
+better of them. One base model reads the ink whatever the languages; each language adds its
+character model (`LANG/chars.gclm`) and its words (`LANG.gpm`) where it has them. A language
+that has a character model but no `recognizer.ghm` of its own is a *layer* of the base
+model in use: the first listed language with a base model of its own; where none is listed
+(`LANGS` is `de` and only English has a base model), the first language of the default
+`languages` with one, else `en`. A listed language with a base model of its own that isn't
+the one in use is left out (one base model reads the ink); a listed language with neither a
+base model nor a character model is left out; at most 4 layers count. Samples a person
+confirms are stored with the language of the base model in use, whatever the layer.
+
+- **Choice.** In a field that reads with the character model (a prose, name or letters
+  field; not `read … raw`, not the setting `chars = off`), each read gives every layer's
+  character model the ink and takes the best *total* each makes: the ink's log-probability
+  of a reading plus that character model's score of it (Characters), best over the readings
+  the search scored. The layer with the highest total is the language of the line. The words
+  don't take part (a language with a word list would otherwise win over one without; the
+  words pay or cost per word, the character model alone is the same measure in every
+  language); ties go to the earlier listed. The reading the client gets is then read with
+  that language's words (prose field) and character model, as a single language is.
+  A `read … chars` and a plain `read` of the same strokes choose the same.
+- **Hint.** A request that lists one language (`LANGS` `de`) has no choice: that language's
+  layer reads every line. A client that knows the language says it that way; the setting's
+  list is the person's default only.
+- **No flapping.** A language that leads every other layer's total by more than 1.0
+  (natural-log units) is *committed to*: it stays the language of the session's later
+  reads, which come after every stroke and every removal, until another layer's total is
+  better than its own by more than 1.0. Until a language is committed to, every read takes
+  the best layer (the earlier listed on a tie): the first strokes of a line say little
+  and are not held to a guess. The commitment ends with the session's last stroke removed
+  (and with the session). A client starts a new session for the next line.
+- **Cost.** One base model is loaded. Each layer beyond the first adds one search with its
+  character model to each read, and its character model (a mmap'd file) to memory. With
+  one layer (one language listed, or no other layer) a read is exactly what it was without
+  this rule.
+
 ## Fields (FR-011)
 
 The recognizer applies the rule itself, whatever the client sends:
@@ -755,7 +794,7 @@ letters, `_` and `,` is `bad-field`.
 | Key | Values | Default |
 |---|---|---|
 | `learning` | `off` (also `false`, `0`) stores no samples and adapts nothing | on |
-| `languages` | languages in order (`en,de`), used when a request's `LANGS` is `-` or empty | unset: the locale, then `en` |
+| `languages` | languages in order (`en,de`), used when a request's `LANGS` is `-` or empty; several read each line in the better one (Several languages) | unset: the locale, then `en` |
 | `readers` | client names, comma-separated, that may read every client's samples | none |
 | `words` | `off`: readings without words (Words) | on |
 | `chars` | `off`: readings without the character model (Characters) | on |
@@ -1525,7 +1564,7 @@ One directory per language: `/usr/share/glassine/handwriting/LANG/` (or
 character model, optional; Characters) with `chars.json` (its recipe) and `CHARS-LICENSE`,
 `calibration` (the base model's temperature, optional; Calibration), `aligner.ghm` (the point aligner, optional; Neatening, Ownership), `README` (the recipe and data sources), `LICENSES` and `prompts.txt` (texts for prompted writing and donation, one per
 line), and `prompts/` with the handwriting samples app's prompt sets (`*.txt`, one per line, and
-`SOURCES` with their sources and licences), shipped with the app. `recognizer/tools/onnx2ghm.py` converts the trainer's ONNX export (`--kind recognizer`, the
+`SOURCES` with their sources and licences), shipped with the app. A directory with only `chars.gclm` (with its `chars.json` and `CHARS-LICENSE`) is a language of the base model in use (Several languages). `recognizer/tools/onnx2ghm.py` converts the trainer's ONNX export (`--kind recognizer`, the
 default, or `--kind aligner`, recorded in the file);
 `glassine-train release` makes the whole directory as a release tarball
 ([`models/README.md`](../models/README.md)).
@@ -1689,4 +1728,5 @@ afterwards is used only after `model use KIND local`. In a writer's store `model
 | `GLASSINE_HANDWRITING_LETTERS_AVG` | for measurements: `mean` builds the letter model's versions point by point without registering the samples first (The letter model and the font); it is part of the model's inputs, so a model built so is made again without it |
 | `GLASSINE_HANDWRITING_LETTERS_STATS` | for measurements: a file a letter model build appends one line to per version and joined pair it makes, numbers only (no ink): `variant CP N STROKES ARC REG EFF HM HV AM AV RM RV`, CP the character's code point (0 a joined pair), N the samples written like it, ARC and REG how far they are from it on average (x-heights RMS, by arc length and registered), EFF how many samples it is made of in effect (the weights' squared sum over the sum of their squares), HM and AM those samples' mean height and enclosed area (each stroke closed from its end to its start; with the weights), RM those samples' mean roughness (per stroke, evenly spaced along it, the squared turning at each point less its neighbours' turning, summed: how much it wobbles rather than bends), HV, AV and RV the version's own, averaged and smoothed, before its height is stretched back; `tools/eval-letters.py` sums them up |
 | `GLASSINE_HANDWRITING_WORDS` | for tuning: `lm=…,chr=…,margin=…,near=…,beam=…,nbest=…,minlen=…,guided=0\|1` replace the Words weights |
+| `GLASSINE_HANDWRITING_LANGMARGIN` | for tuning and tests: the margin by which another language must beat the one last chosen (Several languages; 1 by default) |
 | `GLASSINE_HANDWRITING_CHARS` | for tuning: `weight=…,floor=…,bonus=…,margin=…,beam=…` replace the Characters weights |

@@ -103,6 +103,9 @@ struct hw_reading {
 		double score;           /* log-probability of the text given the ink */
 		int from;
 	} c[HW_READ_MAX];
+	/* the best total (the ink, the character model and the words) of every reading the search
+	 * scored, shown or not; hw_read: the ink's best */
+	double best;
 };
 /* the ink's own readings (prefix beam search), up to n (at most 8) */
 int hw_read(const struct hw_lang *l, const struct hw_run *r, int n, struct hw_reading *out);

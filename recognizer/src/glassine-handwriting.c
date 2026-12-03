@@ -275,7 +275,7 @@ static int chars_field(const char *f)
 
 /* LANGS -> the first language with a model: the request's list, else the setting, else
  * the locale, else English */
-static struct hw_lang *pick_lang(const char *langs, int *bad)
+static struct hw_lang *pick_own(const char *langs, int *bad)
 {
 	char t[256], conf[256];
 	*bad = 0;
@@ -294,6 +294,73 @@ static struct hw_lang *pick_lang(const char *langs, int *bad)
 		if (x) return x;
 	}
 	return NULL;
+}
+
+/* The languages a request reads with (docs/recognizer.md, Several languages): the base model
+ * (pick_lang) and the layers, each a language whose character model (and words) can make the
+ * reading: the base model's own language, and every listed language that has a character model
+ * but no base model of its own. A language with a base model that isn't the one in use is left
+ * out: one base model reads the ink. Where no listed language has a base model, a language
+ * with only a character model reads with the base model of the default languages, else
+ * English. A single layer is no choice. */
+#define MAX_LAYERS 4
+struct layers {
+	int n;
+	char name[MAX_LAYERS][36];
+};
+
+static struct hw_lang *pick_layers(const char *langs, struct layers *ly, int *bad)
+{
+	char t[256], conf[256], names[MAX_LAYERS + 4][36];
+	int nn = 0;
+	ly->n = 0;
+	*bad = 0;
+	struct hw_lang *ink = pick_own(langs, bad);
+	if (*bad) return NULL;
+	if (!*langs || !strcmp(langs, "-")) {
+		hw_default_langs(conf, sizeof conf);
+		langs = conf;
+	}
+	snprintf(t, sizeof t, "%s", langs);
+	for (char *p = strtok(t, ", "); p && nn < MAX_LAYERS + 4; p = strtok(NULL, ", ")) {
+		char l[36];
+		if (!valid_lang(p)) continue;
+		snprintf(l, sizeof l, "%.*s", (int)strcspn(p, "-_"), p);
+		snprintf(names[nn++], 36, "%.35s", hw_chars_get(p) || hw_lang_get(p) ? p : l);
+	}
+	if (!ink) {
+		/* only character models listed: the base model of the default languages, else English */
+		int any = 0;
+		for (int i = 0; i < nn; i++) any |= hw_chars_get(names[i]) != NULL;
+		if (!any) return NULL;
+		hw_default_langs(conf, sizeof conf);
+		snprintf(t, sizeof t, "%s", conf);
+		for (char *p = strtok(t, ", "); p && !ink; p = strtok(NULL, ", ")) {
+			char l[36];
+			snprintf(l, sizeof l, "%.*s", (int)strcspn(p, "-_"), p);
+			ink = hw_lang_get(p) ? hw_lang_get(p) : hw_lang_get(l);
+		}
+		if (!ink) ink = hw_lang_get("en");
+		if (!ink) return NULL;
+	}
+	for (int i = 0; i < nn && ly->n < MAX_LAYERS; i++) {
+		const char *nm = names[i];
+		int own = hw_lang_get(nm) != NULL, same_ink = own && !strcmp(hw_lang_get(nm)->lang, ink->lang);
+		if (own && !same_ink) continue;
+		if (!own && !hw_chars_get(nm)) continue;
+		const char *use = own ? ink->lang : nm;
+		int dup = 0;
+		for (int k = 0; k < ly->n; k++) dup |= !strcmp(ly->name[k], use);
+		if (!dup) snprintf(ly->name[ly->n++], 36, "%s", use);
+	}
+	if (!ly->n) snprintf(ly->name[ly->n++], 36, "%s", ink->lang);
+	return ink;
+}
+
+static struct hw_lang *pick_lang(const char *langs, int *bad)
+{
+	struct layers ly;
+	return pick_layers(langs, &ly, bad);
 }
 
 /* ---------------------------------------------------------------- sessions */
@@ -324,6 +391,8 @@ struct session {
 	char *cand[MAX_CANDS];
 	int cand_from[MAX_CANDS], ncand;
 	char client[HW_CLIENT_MAX];     /* the client it was begun for (relay) */
+	char layer[36];                 /* the language last read in (Several languages), "" none */
+	int committed;                  /* ... and it leads by more than the margin: the choice stays with it */
 };
 
 static struct session sessions[MAX_SESSIONS];
@@ -443,6 +512,7 @@ static void session_remove(struct session *s, size_t i)
 	memmove(s->src + i, s->src + i + 1, (s->n - i - 1) * sizeof *s->src);
 	memmove(s->ids + i, s->ids + i + 1, (s->n - i - 1) * sizeof *s->ids);
 	s->n--;
+	if (!s->n) s->layer[0] = s->committed = 0;       /* nothing left to read: no earlier choice */
 }
 
 static struct hw_stroke *strokes_of(const struct hw_ink *ink, size_t n, size_t **np)
@@ -497,9 +567,59 @@ enum { READ_FIELD, READ_INK, READ_CHARS };
 static struct hw_context *read_context(struct hw_lang *l, const struct session *s, int mode, struct hw_context *x)
 {
 	if (mode == READ_INK) return NULL;
-	const struct hw_words *w = s->words && mode == READ_FIELD ? hw_words_get(l->lang) : NULL;
-	const struct hw_chars *ch = s->chars ? hw_chars_get(l->lang) : NULL;
+	const char *lang = s->layer[0] ? s->layer : l->lang;
+	const struct hw_words *w = s->words && mode == READ_FIELD ? hw_words_get(lang) : NULL;
+	const struct hw_chars *ch = s->chars ? hw_chars_get(lang) : NULL;
 	return hw_context_make(w, ch, s->before, x);
+}
+
+/* the language of the line (docs/recognizer.md, Several languages): each layer's character
+ * model reads the ink; the best total (the ink's score with the character model's) wins, the
+ * earlier listed on a tie. A language that leads every other by more than LANG_MARGIN is
+ * committed to: it then stays unless another is better than it by more than the margin. Sets
+ * s->layer and s->committed; returns 1 with the final reading in *out where that is the layer's. */
+#define LANG_MARGIN 1.0
+static double lang_margin(void)
+{
+	const char *e = getenv("GLASSINE_HANDWRITING_LANGMARGIN");     /* tuning and tests */
+	char *end;
+	double v = e ? strtod(e, &end) : LANG_MARGIN;
+	return e && (end == e || isnan(v)) ? LANG_MARGIN : v;
+}
+static int choose_layer(struct hw_lang *l, struct session *s, const struct hw_run *r, int mode, int want,
+			struct hw_reading *out)
+{
+	struct layers ly;
+	int bad;
+	if (!pick_layers(s->langs, &ly, &bad)) return 0;
+	if (ly.n < 2) { snprintf(s->layer, sizeof s->layer, "%s", ly.name[0]); return 0; }
+	static struct hw_reading rds[MAX_LAYERS];
+	double sc[MAX_LAYERS];
+	int best = -1, cur = -1;
+	for (int i = 0; i < ly.n; i++) {
+		sc[i] = -INFINITY;
+		if (s->committed && !strcmp(ly.name[i], s->layer)) cur = i;
+		const struct hw_chars *ch = hw_chars_get(ly.name[i]);
+		if (!ch) continue;
+		struct hw_context x;
+		hw_context_make(NULL, ch, s->before, &x);
+		if (hw_read_words(l, r, &x, want, &rds[i]) > 0) sc[i] = rds[i].best;
+		if (best < 0 || sc[i] > sc[best]) best = i;
+	}
+	if (best < 0) return 0;
+	const double margin = lang_margin();
+	if (cur >= 0 && isfinite(sc[cur]) && sc[best] - sc[cur] <= margin) best = cur;
+	else {
+		double second = -INFINITY;
+		for (int i = 0; i < ly.n; i++) if (i != best && sc[i] > second) second = sc[i];
+		s->committed = sc[best] - second > margin;
+	}
+	snprintf(s->layer, sizeof s->layer, "%s", ly.name[best]);
+	/* the layer's reading is the answer itself where it reads with no words (the search above is
+	 * the one the final reading would make) */
+	if (!isfinite(sc[best]) || !(mode == READ_CHARS || !s->words || !hw_words_get(ly.name[best]))) return 0;
+	*out = rds[best];
+	return 1;
 }
 
 /* candidates (and their alignment) for ink; appends "\tTEXT\tSCORE\tALIGN" per candidate */
@@ -526,7 +646,8 @@ static int candidates(struct hw_lang *l, struct session *s, int mode, int detail
 		if (mode != READ_INK) hw_lookalike_lean(l, &r, s->lean, hw_lean_keep());
 		struct hw_reading rd;
 		struct hw_context x;
-		hw_read_words(l, &r, read_context(l, s, mode, &x), want, &rd);
+		if (!(mode != READ_INK && s->chars && choose_layer(l, s, &r, mode, want, &rd)))
+			hw_read_words(l, &r, read_context(l, s, mode, &x), want, &rd);
 		*ncand = rd.n;
 		cands_clear(s);
 		for (int c = 0; c < rd.n; c++) {

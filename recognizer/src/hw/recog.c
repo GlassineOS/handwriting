@@ -409,6 +409,7 @@ int hw_read(const struct hw_lang *l, const struct hw_run *r, int n, struct hw_re
 		for (int k = 0; k < cand[i].n; k++) out->c[i].cp[k] = l->model.charset[cand[i].lab[k] - 1];
 	}
 	out->n = nc;
+	out->best = nc ? out->c[0].score : -INFINITY;
 	for (int i = 0; i < nc; i++) out->c[i].from = i ? HW_FROM_BEAM : HW_FROM_INK;
 	hw_size_rerank(l, r, n, out);
 	return out->n;
@@ -1027,6 +1028,9 @@ int hw_read_words(const struct hw_lang *l, const struct hw_run *r, const struct 
 		out->c[i].score = order[i]->fwd;
 		out->c[i].from = order[i]->from;
 	}
+	out->best = head.total;
+	for (int i = 0; i < ns; i++) if (s[i].total > out->best) out->best = s[i].total;
+	for (int b = 0; b < nbest; b++) if (best[b].total > out->best) out->best = best[b].total;
 	out->n = k;
 	hw_size_rerank(l, r, n, out);
 	return out->n;
