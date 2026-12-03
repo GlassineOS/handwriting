@@ -118,8 +118,9 @@ their own ink exactly as written, and the text is unchanged.
   the one that left.
 - **A suggestion of a kind nobody knows**, or one the assistant didn't say it offers: ignored,
   no error, reported ignored.
-- **The assistant suggests something the ink doesn't support** (a correction whose text the ink
-  fits poorly): it isn't offered (FR-013); the person sees nothing.
+- **The assistant suggests a correction the ink doesn't fit**: it is offered like any other
+  and the person decides (FR-013); if they accept it, the text becomes the value and no sample
+  is stored from it.
 - **No style maker, or one that cannot draw a character or a style**: an accepted correction or
   prediction is shown set in the person's font as in spec 005; a style isn't offered; the
   value is the same. A styled word that the style maker cannot draw is shown as without the
@@ -210,10 +211,10 @@ their own ink exactly as written, and the text is unchanged.
   text is unchanged. All three carry **text and
   names only**: no strokes, no geometry. They
   change the region only when the person accepts them (FR-014), never by their arrival.
-- **FR-013**: A correction is offered only when the ink supports it: the recognizer's fit of the
-  strokes of the words to the new text passes the check of a pick (spec 001, a pick of a candidate
-  it stores as it is), so a correction never turns ink into text it can't be. A correction that fails its check is ignored and the
-  person sees nothing.
+- **FR-013**: A correction is offered whether or not the ink fits the new text: the person
+  decides and accepts it themselves (FR-014). An accepted correction whose text the person's
+  strokes do not fit (spec 001's check of a pick) is the value all the same, but no sample is
+  stored from it and nothing is taught to the recognizer or a generator.
 - **FR-014**: **Nothing is replaced without acceptance.** The person accepts a suggestion by
   tapping its popup, or by whatever the holder's own interface offers for it (it tells the
   compositor). A prediction and a preview never become part of the value before. The popup the
@@ -231,7 +232,7 @@ their own ink exactly as written, and the text is unchanged.
   accepted (the person took it; for a rerank, left it as the value), rejected (the person
   turned it down, took another candidate or corrected the value) or ignored (it never reached
   the person or wasn't applied, with a reason: stale, late, refused, not offered, assistance
-  off, nothing to accept, did not pass its check). The holder receives it; it is the
+  off, nothing to accept). The holder receives it; it is the
   signal the holder learns from. Outcomes carry no text of the person's beyond what the holder
   itself sent.
 
@@ -239,8 +240,11 @@ their own ink exactly as written, and the text is unchanged.
 
 - **FR-017**: The **style maker** takes the text of a range, a **style** and the values of its
   parameters, a scope (pieces of words, a word, a line, a paragraph or a region), the size and
-  box the text is meant for and the person's writing size, and, as far as the person allows
-  (spec 007), the person's own ink or a reference to their style. It returns **pieces** only:
+  box the text is meant for and the person's writing size, and, as far as the person grants
+  it, one optional reference to the person's handwriting style. The reference is opaque, made
+  and kept by the system, never handed to an app or to the assistant, and given to a style
+  maker only when the person grants it (and withdrawn when they withdraw it); the style maker
+  never gets the person's samples or strokes themselves, and works without the reference. It returns **pieces** only:
   strokes or filled shapes (as set words' outlines, spec 005), each naming the characters of
   the text it stands for (a word, several, or part of one), with its bounds, which may exceed the
   word's box, and optionally a colour (a panel without colour shows a grey; this spec reserves
@@ -258,7 +262,8 @@ their own ink exactly as written, and the text is unchanged.
   part of adaptation, the letter model, the style, base training or a contribution, and never
   taught to a generator or the recognizer (spec 007 FR-028, FR-029). Reports of accepted
   suggestions follow spec 005 FR-013 and FR-014: an accepted correction counts as the person's
-  correction of the reading, and stores the person's own strokes with the text only if they fit it,
+  correction of the reading, and stores the person's own strokes with the text only if they fit it
+  (spec 001's check of a pick; otherwise no sample, FR-013),
   never the ink the style maker drew. A predicted word has no ink of the person's and stores
   nothing.
 - **FR-019**: **A style is an attribute of a range of the text**, like bold, and generalises
@@ -396,7 +401,7 @@ Host level, with a stand-in assistant and a stand-in style maker:
   that sends all at once give the same result; an edit while it draws cancels the serial and
   discards the pieces drawn; following words move once, at done; a style maker that never answers
   costs the person nothing but the style;
-- a correction the ink doesn't support is never offered; pieces larger than the word's box, shape
+- a correction the ink doesn't fit is offered like any other, and when accepted is the value but stores no sample; pieces larger than the word's box, shape
   pieces and a colour are passed on, and the region decides about clipping;
 - accepting a correction reports as the person's correction under spec 005 FR-013, a
   prediction and every drawn piece are never stored as a sample, and no drawn piece
