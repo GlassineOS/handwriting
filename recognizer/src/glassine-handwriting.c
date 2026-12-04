@@ -369,6 +369,33 @@ static struct hw_lang *pick_layers(const char *langs, struct layers *ly, int *ba
 	return ink;
 }
 
+/* The readable languages (docs/recognizer.md, Readable languages): each directory of the model
+ * directory (a link to one counts) named as a language that a request listing only it reads: it has
+ * a base model, or a character model the base model in use can write. Sorted. */
+#define MAX_READABLE 64
+static int cmp_lang(const void *a, const void *b) { return strcmp(a, b); }
+
+static int readable_languages(char names[][36])
+{
+	DIR *d = opendir(hw_models_dir());
+	int n = 0;
+	if (!d) return 0;
+	struct dirent *e;
+	while (n < MAX_READABLE && (e = readdir(d))) {
+		struct stat st;
+		char p[4096];
+		if (!valid_lang(e->d_name) || snprintf(p, sizeof p, "%s/%s", hw_models_dir(), e->d_name) >= (int)sizeof p ||
+		    stat(p, &st) || !S_ISDIR(st.st_mode))
+			continue;
+		struct layers ly;
+		int bad;
+		if (pick_layers(e->d_name, &ly, &bad) && !bad) snprintf(names[n++], 36, "%s", e->d_name);
+	}
+	closedir(d);
+	qsort(names, (size_t)n, 36, cmp_lang);
+	return n;
+}
+
 static struct hw_lang *pick_lang(const char *langs, int *bad)
 {
 	struct layers ly;
@@ -895,10 +922,12 @@ static int chosen_lang(const struct session *s, const struct hw_lang *l, char *o
 	return 1;
 }
 
-/* a prompted sample of a language no model reads: nothing checks what was written against the
- * prompt and nothing reads it, so it is kept as written, tagged with its language, its spans
- * `inferred` as a whole (no strokes assigned to any character) and no reading */
-static char *make_sample_unread(const char *lang, const struct session *s, const char *text, int *reason)
+/* a sample of a language with no base model of its own (no model reads it, or only a layer's
+ * character model does): nothing checks what was written against the text, so it is kept as
+ * written, tagged with its language, its spans `inferred` as a whole (no strokes assigned to any
+ * character) and no reading; SOURCE is its source (prompted, confirmed or corrected) */
+static char *make_sample_unread(const char *lang, const char *source, const struct session *s, const char *text,
+				int *reason)
 {
 	unsigned cp[HW_MAX_LABELS];
 	size_t n = hw_utf8_decode(text, cp, HW_MAX_LABELS);
@@ -907,7 +936,7 @@ static char *make_sample_unread(const char *lang, const struct session *s, const
 	struct hw_sample smp = { 0 };
 	smp.text = (char *)text;
 	snprintf(smp.lang, sizeof smp.lang, "%s", lang);
-	strcpy(smp.source, "prompted");
+	snprintf(smp.source, sizeof smp.source, "%s", source);
 	strcpy(smp.spans_source, "inferred");
 	smp.units = s->units;
 	smp.nstrokes = s->n;
@@ -1047,27 +1076,29 @@ static void do_confirm(const char *id, struct session *s, const char *source, co
 	int bad, why;
 	struct hw_lang *l = pick_lang(s->langs, &bad);
 	char ulang[36] = "";
-	int own = 1;
+	int own = 1, prompted_src = !strcmp(src, "prompted");
 	if (l) { if (!chosen_lang(s, l, ulang, sizeof ulang, &own)) own = 1; }
 	else if (!bad && !unread_lang(s->langs, ulang, sizeof ulang)) ulang[0] = 0;
 	if (!l || !own) {
 		/* no model reads the language, or the line's language is a layer (a character model, no
-		 * base model of its own): a prompted sample is kept as written under that language,
-		 * never as the base model's; other sources can't be checked: nothing is kept */
-		if (bad || !*ulang || strcmp(src, "prompted")) { reply("confirm\t%s\tskip\tno-model", id); return; }
-		char *line = make_sample_unread(ulang, s, text, &why);
+		 * base model of its own, that the base model can write): the sample is kept as written
+		 * under that language, never as the base model's. Where no model reads the language at
+		 * all only a prompted sample is kept: what was picked or corrected can't be checked */
+		if (bad || !*ulang || (!l && strcmp(src, "prompted"))) { reply("confirm\t%s\tskip\tno-model", id); return; }
+		char *line = make_sample_unread(ulang, src, s, text, &why);
 		if (!line) { reply("confirm\t%s\tskip\t%s", id, why == 1 ? "empty" : "short"); return; }
 		struct hw_meta m = { 0 };
 		snprintf(m.client, sizeof m.client, "%s", client);
 		m.time = (long long)time(NULL);
-		snprintf(m.source, sizeof m.source, "prompted");
+		snprintf(m.source, sizeof m.source, "%s", src);
 		snprintf(m.lang, sizeof m.lang, "%s", ulang);
 		char sid[17];
 		hw_sample_id(line, sid);
 		int r = hw_samples_add(line, &m);
 		free(line);
 		if (r < 0) reply("error\t%s\tstore", id);
-		else reply("confirm\t%s\tok\t%s\tinferred", id, sid);
+		else if (prompted_src) reply("confirm\t%s\tok\t%s\tinferred", id, sid);
+		else reply("confirm\t%s\tok\t%s", id, sid);
 		return;
 	}
 	int prompted = !strcmp(src, "prompted"), exact;
@@ -1208,6 +1239,15 @@ static void do_preferences(const char *id, const char *which)
 	free(ps);
 }
 
+static void do_languages(const char *id)
+{
+	char names[MAX_READABLE][36];
+	int n = readable_languages(names);
+	bfmt(&out, "languages\t%s\t%d", id, n);
+	for (int i = 0; i < n; i++) bfmt(&out, "\t%s", names[i]);
+	bput(&out, "\n", 1);
+}
+
 static void do_sample(const char *id, const char *sid)
 {
 	if (!strcmp(client, "-")) { reply("error\t%s\tno-client", id); return; }
@@ -1320,7 +1360,7 @@ static void do_donate(const char *id, struct session *s, const char *text, int k
 		 * language's prompts, the sample is kept as written (spans inferred) */
 		if (bad || !*ulang) { reply("donate\t%s\tskip\tno-model", id); return; }
 		if (!shipped_prompt_of(ulang, text)) { reply("donate\t%s\tskip\tprompt", id); return; }
-		char *line = make_sample_unread(ulang, s, text, &why);
+		char *line = make_sample_unread(ulang, "prompted", s, text, &why);
 		if (!line) { reply("donate\t%s\tskip\t%s", id, why == 1 ? "empty" : "short"); return; }
 		char sid[17];
 		hw_sample_id(line, sid);
@@ -2040,6 +2080,9 @@ static void request(char *line, int skip_read)
 		if (n != 2 && n != 3) { reply("error\t%s\tbad-line", id); return; }
 		if (!strcmp(v, "marked")) do_marked(id, n == 3 ? f[2] : "");
 		else do_preferences(id, n == 3 ? f[2] : "");
+	} else if (!strcmp(v, "languages")) {
+		NEED(2);
+		do_languages(id);
 	} else if (!strcmp(v, "prefer")) {
 		if (n != 4 && n != 6) { reply("error\t%s\tbad-line", id); return; }
 		do_prefer(id, f, n);
@@ -2179,6 +2222,7 @@ static void usage(void)
 	      "       glassine-handwriting adapt [-f] [-r] [--plan] [--progress] [-l LANG] [--min-train N] [--min-held N] [--epochs N] [--rank N] [--lr X]\n"
 	      "       glassine-handwriting adaptation [show|revert] [-l LANG]\n"
 	      "       glassine-handwriting charging\n"
+	      "       glassine-handwriting languages\n"
 	      "       glassine-handwriting donation start CC0-1.0|CC-BY-4.0 | add SAMPLE | remove SAMPLE | list | samples | earlier [-c CLIENT] | donor [new] | write FILE | erase | prompts [LANG]\n"
 	      "       glassine-handwriting letters build [-f] [-r] [--progress] [-c CHAR] | status | show | marks\n"
 	      "       glassine-handwriting letters mark clear|out|way-out|favourite CHAR ID... | samples CHAR\n"
@@ -3076,6 +3120,12 @@ int main(int argc, char **argv)
 			return hw_adapt_run(&o) < 0 ? 1 : 0;
 		}
 		if (!strcmp(c, "adaptation")) return cmd_adaptation(argc - 2, argv + 2);
+		if (!strcmp(c, "languages") && argc == 2) {
+			char names[MAX_READABLE][36];
+			int n = readable_languages(names);
+			for (int i = 0; i < n; i++) puts(names[i]);
+			return 0;
+		}
 		if (!strcmp(c, "charging") && argc == 2) { puts(hw_charging() ? "charging" : "battery"); return 0; }
 		if (!strcmp(c, "donation")) return cmd_donation(argc - 2, argv + 2);
 		if (!strcmp(c, "letters")) return cmd_letters(argc - 2, argv + 2);

@@ -100,7 +100,7 @@ class Api:
     async def call(self, app, sandboxed, method, p):
         e = self.engine
         if method == "hello":
-            return {"version": VERSION, "app": app, "sandboxed": sandboxed, **self.features()}
+            return {"version": VERSION, "app": app, "sandboxed": sandboxed, **await self.features()}
         if method == "status":
             return {"engine": {"running": e.pid is not None, "pid": e.pid, "starts": e.gen},
                     "surfaces": len(self.pen.surfaces) if self.pen else 0}

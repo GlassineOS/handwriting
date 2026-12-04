@@ -113,6 +113,10 @@ included unless they pick them one by one.
     language listed adds one reading with its character model to each reading, and its
     character model to memory, no further base model. A sample the person confirms for a
     line carries the language chosen for it, never the base model's when that is another.
+  - Offering languages: the recognizer tells a client every readable language (FR-007) of
+    the installed models, a language that is only a character model included once a base
+    model that covers its letters is installed, and the system offers exactly those to the
+    person and to every app (spec 004 FR-003).
 - **FR-007**: Prompted writing: when the client passes the expected text, the recognizer
   aligns the strokes to it (each character's strokes) and reports how well they fit, so
   the client can ask for a retry of a character that doesn't match.
