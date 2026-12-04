@@ -8,6 +8,12 @@ counted from public-domain books; this one is counted from text under a licence 
 credit condition, so it carries that credit and its own licence (LICENSE below, README of
 `models/`), never the recognizer's GPL claim.
 
+The alphabet is the 98 characters of WIDE: the recognizer's 82 (`lines.CHARS4`), the German
+letters (a, o, u with umlaut, the capitals, sharp s), the German quotation marks and the euro
+sign. A recognizer's base model that can write the letters reads German with it (model 7); one
+with only the 82 (model 5) cannot, and the recognizer leaves the language out then (spec 001
+FR-007, docs/recognizer.md, Several languages): the file is the same either way.
+
 Text rules (recorded with the measurements in the model's `chars.json`):
 
 - NFC, whitespace normalised; exact duplicates dropped; sentences with the stock names
@@ -17,11 +23,11 @@ Text rules (recorded with the measurements in the model's `chars.json`):
   the bits per character in `chars.json`;
 - the rest is shuffled (SEED) and used up to CAP characters; four sentences in a row are
   joined into one pseudo-paragraph, so the model sees ". Der" inside running text;
-- the model's alphabet is the recognizer's 82 characters (`lines.CHARS4`): quotes become ',
-  dashes -, `…` ..., `_` and `*` are removed, then a word (a run between spaces) with any
-  character outside the alphabet is dropped whole, no transliteration (so a word with an
-  umlaut or an eszett is not counted: the recognizer's alphabet has none, and the share of
-  tokens and characters dropped is in `chars.json`).
+- the model's alphabet is WIDE: the German quotation marks stay (a closing quote ” becomes “),
+  other quotes become ', dashes -, `…` ..., `_` and `*` are removed, then a word (a run
+  between spaces) with any character outside the alphabet is dropped whole, no
+  transliteration (accents of other languages, symbols; the share of tokens and characters
+  dropped is in `chars.json`, 0.04 % of the tokens);
 
 `contributors` lists the Tatoeba user names of the sentences counted (the credit names
 the author of a sentence, so it is given by name, one per line, with the number of
@@ -50,9 +56,12 @@ HELD_ID = 50  # id % HELD_ID == 0: held out
 SEED = 20261203
 CAP = 6_000_000  # characters used, before words outside the alphabet are dropped
 NAMES = re.compile(r"\b(Tom|Toms|Maria|Marias|Mary|Marys)\b")
-# mapping before the alphabet test (as English: quotes -> ', dashes -> -, _ and * removed)
-MAP = {"’": "'", "”": "'", '"': "'", "—": "-", "–": "-", "…": "...", "_": "", "*": "",
-       "‘": "'", "“": "'", "„": "'", "‚": "'", "»": "'", "«": "'", "›": "'", "‹": "'"}
+# the alphabet: the recognizer's 82 characters (lines.CHARS4), the German letters, the German
+# quotation marks (low and high, single and double, guillemets) and the euro sign
+WIDE_EXTRA = "äöüßÄÖÜ" + "„“‚‘»«›‹" + "€"
+# mapping before the alphabet test (as English: quotes -> ', dashes -> -, _ and * removed;
+# the German quotation marks are kept, a closing ” is “)
+MAP = {"’": "'", "”": "“", '"': "'", "—": "-", "–": "-", "…": "...", "_": "", "*": ""}
 
 LICENSE = """The character model chars.gclm is derived from German sentences of the Tatoeba project
 (https://tatoeba.org) by the Tatoeba contributors, licensed CC BY 2.0 FR
@@ -61,9 +70,9 @@ LICENSE = """The character model chars.gclm is derived from German sentences of 
 downloaded 2026-12-03.
 
 Changes made: the sentences were counted as character sequences and filtered by the
-recognizer's alphabet (words with other characters dropped), some stock-name sentences were
-left out, and generated number and code lines were added; the file holds counts only, no
-text, and no sentence can be read back from it.
+model's 98 characters (words with other characters dropped), some stock-name sentences
+were left out, and generated number and code lines were added; the file holds counts only,
+no text, and no sentence can be read back from it.
 
 Credit: "Contains statistics of German sentences by the Tatoeba contributors
 (https://tatoeba.org), CC BY 2.0 FR." The contributors whose sentences were counted are
@@ -100,12 +109,13 @@ def segments(p: str, charset: str, minlen: int = 12):
     return segs, len(toks), nd, sum(map(len, toks)), cd
 
 
-def codes(n: int, seed: int = 1) -> list[str]:
-    """German number and code lines: decimal comma, dates d.m.y, Uhr, EUR, area codes"""
+def codes(n: int, seed: int = 1, euro: bool = True) -> list[str]:
+    """German number and code lines: decimal comma, dates d.m.y, Uhr, EUR or the euro sign, area codes"""
     r = C._Draw(seed)
     num = lambda lo, hi: str(lo + r.below(hi - lo + 1))
     UNITS = ["km", "m", "cm", "mm", "kg", "g", "l", "ml", "h", "min", "s", "kB", "MB", "GB", "qm", "t"]
     UP = C.UPPER
+    cur = " €" if euro else " EUR"
     out = []
     for _ in range(n):
         k = r.below(12)
@@ -114,7 +124,7 @@ def codes(n: int, seed: int = 1) -> list[str]:
         elif k == 1:
             s = num(0, 999) + "," + num(0, 99)
         elif k == 2:
-            s = r.pick([num(1, 500) + "," + "%02d" % r.below(100) + " EUR", num(1, 9) + "." + num(100, 999) + "," + "%02d" % r.below(100)])
+            s = r.pick([num(1, 500) + "," + "%02d" % r.below(100) + cur, num(1, 9) + "." + num(100, 999) + "," + "%02d" % r.below(100)])
         elif k == 3:
             s = "%d:%02d" % (r.below(24), r.below(60)) + r.pick(["", " Uhr", " Uhr"])
         elif k == 4:
@@ -156,7 +166,7 @@ def read(path: Path):
 def build(src: Path, out: Path, order: int = C.ORDER, min_hist: int = C.MIN_HIST, codes_share: float = C.CODES) -> dict:
     """chars.gclm, chars.json, CHARS-LICENSE and CHARS-CONTRIBUTORS in out/ from the pinned export"""
     from .text import CHARS
-    charset = CHARS + "@/&+#%_=$"  # lines.CHARS4, the recognizer's 82 characters
+    charset = CHARS + "@/&+#%_=$" + WIDE_EXTRA  # lines.CHARS4 (the recognizer's 82 characters) and the German ones
     rows = read(src)
     seen, keep = set(), []
     for i, t, u in rows:
