@@ -40,11 +40,11 @@ check: $(OUT)/test-engine $(OUT)/glassine-handwriting
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_setword.py
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_local.py
 
-# with a trained model: MODEL_DIR holds en/recognizer.ghm (tools/onnx2ghm.py)
+# with a trained model: MODEL_DIR holds en/recognizer.ghm (tools/onnx2ghm.py); check_model.py
+# also runs the contract tests with it (test_recognizer.py Contract, the size given to a version 2 model)
 check-model: $(OUT)/glassine-handwriting
 	@test -n "$(MODEL_DIR)" || { echo "make check-model MODEL_DIR=dir (with en/recognizer.ghm)"; exit 2; }
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/check_model.py $(MODEL_DIR)
-	HW_BIN=$(OUT)/glassine-handwriting HW_MODEL_DIR=$(MODEL_DIR) $(PY) tests/test_recognizer.py Contract
 
 install: $(OUT)/glassine-handwriting
 	install -Dm755 $(OUT)/glassine-handwriting $(DESTDIR)$(PREFIX)/bin/glassine-handwriting
