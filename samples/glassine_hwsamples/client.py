@@ -448,10 +448,24 @@ class Cli:
                     d["local"][f[1]] = None
         return d
 
-    def has_reader(self, lang):
-        """a recognizer reads the language: a shipped or installed model (a language with prompts
-        alone has none)"""
-        return self.models(lang)["inuse"].get("recognizer", "none") != "none"
+    def readable(self):
+        """the languages a recognizer reads (the `languages` verb): one with a base model of its own,
+        or only a character model that the base model in use can write (a layer: German with model
+        7); a language with prompts alone is not in it. None: the recognizer can't say (an older one)"""
+        try:
+            return {l.split("-")[0].split("_")[0] for l in self.run("languages").split()}
+        except (Error, OSError, subprocess.SubprocessError):
+            return None
+
+    def has_reader(self, lang, readable=None):
+        """a recognizer reads the language: its own base model, or another's that covers its
+        letters (a layer), shipped or installed. readable: the answer of readable(), asked once for
+        several languages"""
+        if readable is None:
+            readable = self.readable()
+        if readable is None:           # no `languages` verb: the language's own recognizer
+            return self.models(lang)["inuse"].get("recognizer", "none") != "none"
+        return lang.split("-")[0].split("_")[0] in readable
 
     def model_install(self, path, lang="en"):
         """("installed", kind) or ("refused", reason, detail)"""

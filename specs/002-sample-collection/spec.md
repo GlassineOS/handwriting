@@ -119,7 +119,9 @@ for the prompts, **Then** every prompt is German, the samples they write are kep
 and the coverage they see is German's. **Given** the device has no German recognizer, **When**
 they write, **Then** Write says so (no reading yet, their writing is kept), keeps each
 sample with its raw points and its German text, shows no reading, and learns nothing from it
-for any other language; with English chosen again, nothing of English has changed.
+for any other language. **Given** the device's base model also reads German (a layer of it, as
+model 7 does), **When** they write German, **Then** Write does not say there is no reader, and
+the samples count for the one adaptation of that base model; with English chosen again, nothing of English has changed.
 
 ### Scenario 6 – The person stays in charge (Priority: P1)
 
@@ -227,10 +229,15 @@ export them as one file in the sample format; nothing leaves the device otherwis
     `exact`. No reading is shown or kept (FR-008). Redo, Skip, Discard, deleting, export and
     contributing work as for any sample. Once a recognizer for the language is installed, the
     prompted check (FR-007) applies as for any language.
-  - **Learning waits.** Nothing written in a language adapts, trains or measures the
-    recognizer of another language, whatever the languages of the keyboard or the device.
-    Learn names the language as waiting for its recognizer and offers no adaptation for it;
-    once a recognizer for it is installed, the samples already kept count as that language's.
+  - **Learning waits.** Nothing written in a language adapts, trains or measures a
+    recognizer that does not read that language, whatever the languages of the keyboard or the
+    device. A language is read when the recognizer lists it as readable (spec 001 FR-007): a
+    base model of its own, or a character model beside a base model that can write its letters
+    (a layer, German with model 7). Its samples then count for the adaptation of that base
+    model, which learns from every language it reads (spec 001 FR-009); Learn shows that
+    adaptation, and neither Write, Samples nor Learn says there is no reader. Learn names a
+    language no recognizer reads as waiting for one and offers no adaptation for it; once a
+    recognizer for it is installed, the samples already kept count as that language's.
     The letter shapes of Autograph (spec 003) are the person's hand, not a language's: they
     may also learn from the person's German samples, wherever the characters' strokes are
     known (a character written alone; words once a recognizer has assigned their strokes).
@@ -367,7 +374,7 @@ export them as one file in the sample format; nothing leaves the device otherwis
 |---|---|---|---|
 | Recognizer session interface: prompted alignment, samples, adaptation run on request with its result, contribution | consumer (spec 001) | 1 | spec 001 FR-001, FR-007, FR-009–FR-011, FR-014 |
 | Sample format: the writing area's geometry and orientation, the reading at the time of writing | consumer, adds optional fields (`docs/samples.md`) | 1 | FR-005, FR-008 |
-| Recognizer session interface: a prompted sample of a language without a recognizer is kept unchecked under its own language with inferred spans and no reading, and never counts for another language | consumer (spec 001 owns the contract) | as spec 001 sets it | FR-027 |
+| Recognizer session interface: a prompted sample of a language without a recognizer is kept unchecked under its own language with inferred spans and no reading, and counts for no recognizer that does not read its language | consumer (spec 001 owns the contract) | as spec 001 sets it | FR-027 |
 | Writing paper look (line height, guides, ink) | consumer (`GlassineOS/shell` spec 006) | — | FR-005 |
 | Pen ink areas (fast ink under the pen) | consumer (the e-ink session's ink protocol) | — | Scenario 1 |
 | Writer stores in the recognizer: a store named explicitly with every request; creating and removing a writer's store; for a guest store no adaptation, letter model, font or neatening and no reading with the owner's learned words or adaptation | consumer (spec 001 FR-021, `docs/recognizer.md`) | 1.3 | FR-016–FR-018, FR-023 |
@@ -390,7 +397,8 @@ export them as one file in the sample format; nothing leaves the device otherwis
   sample its raw points as the pen reported them;
   a round trip through export and import gives the same samples.
 - German written with no German recognizer is kept as German (never as another language),
-  counts in no other language's coverage or adaptation, and each of its characters, ä ö ü ß
+  counts in no other language's coverage, and in no adaptation of a recognizer that does not read
+  German, and each of its characters, ä ö ü ß
   included, is in German's coverage.
 - After an adaptation from a few hundred prompted samples, the error rate on the person's
   held-back samples is lower than before, and is shown in the app.
@@ -451,8 +459,9 @@ Host level, other writers:
   be chosen, and the confirmation is in no file;
 - the language of the prompts: every prompt of a set is of the chosen language; a sample is
   stored with that language, also when no recognizer for it is installed (then with inferred
-  spans and no reading, its text exactly as shown, its raw points unaltered), and a language not
-  installed never reaches another language's adaptation or coverage; switching language and
+  spans and no reading, its text exactly as shown, its raw points unaltered), and a language no
+  recognizer reads never reaches another language's adaptation or coverage, and one read as a
+  layer reaches the adaptation of the base model that reads it; switching language and
   back leaves each language's sets, rounds, coverage and own words as they were; the
   shipped sets of each language have no duplicates, every character of the language, and
   each of its frequent letter pairs several times;

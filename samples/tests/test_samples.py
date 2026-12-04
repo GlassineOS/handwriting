@@ -54,14 +54,33 @@ def ink(rng, n=3, t=1731658123456):
     return out
 
 
+def german_chars(models, ink_chars):
+    """German's character model (de/chars.gclm) beside an ink model of INK_CHARS: a layer when the
+    ink model can write ä ö ü ß (model 7), not when it can't (model 5)"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "charlm", ROOT.parent / "train" / "src" / "glassine_train" / "charlm.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    wide = ink_chars + "äöüß"
+    lines = ["2d2d2d2d2d2d2d2d2d2d", "2d2d2z2d2d2d2d0d2d2d", "ä2ö2ü2ß2d2d"] * 50
+    (models / "de" / "chars.gclm").write_bytes(m.encode(m.prune(m.count(lines, 4), 1), wide, 4))
+
+
 class Env:
-    def __init__(self, german=False):
+    def __init__(self, german=False, model=None):
+        """german: the app's German prompts beside English. model: 5 (German's character model beside
+        an ink model that can't write its letters) or 7 (beside one that can: German is a layer)"""
         self.dir = Path(tempfile.mkdtemp(prefix="hw-samples-test-"))
         models = self.dir / "models"
         (models / "en").mkdir(parents=True)
         if german:      # the app's German prompts, installed as the Makefile does: no German recognizer
             shutil.copytree(ROOT / "prompts" / "de", models / "de" / "prompts")
-        subprocess.run([sys.executable, str(MKMODEL), str(models / "en" / "recognizer.ghm")], check=True)
+        ink_chars = CHARSET + (("äöüß" if model == 7 else "") if model else "")
+        subprocess.run([sys.executable, str(MKMODEL), str(models / "en" / "recognizer.ghm")] +
+                       (["--charset", ink_chars] if model else []), check=True)
+        if model:
+            german_chars(models, CHARSET)
         (models / "en" / "prompts.txt").write_text("The quick brown fox jumps over the lazy dog.\n")
         shutil.copytree(ROOT / "prompts" / "en", models / "en" / "prompts")
         self.env = dict(os.environ, GLASSINE_HANDWRITING_MODELS=str(models), XDG_DATA_HOME=str(self.dir / "data"),
@@ -1696,12 +1715,12 @@ class Pages(Case):
                          {0: [0, 1, 2], 1: [3, 4], 2: [5]})
 
 
-class PagesLanguage(Case):
-    """the language of the prompts in the UI object (no window): the chip and page, per writer,
-    remembered; Write, Coverage and Learn say there is no reading (needs GTK and glassine_ui)"""
+class LanguageUI(Case):
+    """the UI object (no window) with German prompts beside English; MODEL is Env's model layout"""
+    MODEL = None
 
     def setUp(self):
-        self.e = Env(german=True)
+        self.e = Env(german=True, model=self.MODEL)
         self.rng = random.Random(11)
         try:
             import gi
@@ -1742,6 +1761,26 @@ class PagesLanguage(Case):
     def draw(self, u, size=(702, 936)):
         import cairo
         return self.U.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)), u, *size)
+
+class PagesLanguage(LanguageUI):
+    """the language of the prompts in the UI object (no window): the chip and page, per writer,
+    remembered; Write, Coverage and Learn say there is no reading (needs GTK and glassine_ui)"""
+
+    def test_model5_layout_german_is_not_readable(self):
+        """German's character model beside an ink model that can't write its letters (model 5): no
+        reader, so the messages stay, as with prompts alone"""
+        self.e.close()
+        self.e = Env(german=True, model=5)
+        self.assertEqual(self.e.cli.readable(), {"en"})
+        u = self.make()
+        self.assertEqual(u.readers, {"en": True, "de": False})
+        u.choose_lang("de")
+        self.settle(u, lambda: u.state.lang == "de")
+        self.settle(u)
+        self.assertTrue(u.unread())
+        self.assertIsNone(u.plan)
+        self.assertEqual(self.pages.learn_state(u), "unread")
+        self.assertTrue(self.draw(u).boxes)
 
     def test_chip_page_and_remembered_choice(self):
         u = self.make()
@@ -1814,6 +1853,43 @@ class PagesLanguage(Case):
         u.finish()
         self.settle(u, lambda: not u.guest)
         self.assertEqual(u.state.lang, "de")
+
+
+class PagesLayer(LanguageUI):
+    """model 7's layout: German is a layer (a character model only, read by English's base model):
+    readable, so no message says it has no reader, and its samples are learned from with English's
+    (needs GTK and glassine_ui)"""
+    MODEL = 7
+
+    def test_german_is_readable_and_learned_from(self):
+        self.assertEqual(self.e.cli.readable(), {"en", "de"})
+        self.assertEqual(self.e.cli.models("de")["inuse"]["recognizer"], "none")    # no ink model of its own
+        self.assertTrue(self.e.cli.has_reader("de"))
+        u = self.make()
+        self.assertEqual(u.readers, {"en": True, "de": True})
+        u.choose_lang("de")
+        self.settle(u, lambda: u.state.lang == "de")
+        self.settle(u)
+        self.assertFalse(u.unread())
+        self.assertIsNotNone(u.plan)                       # the adaptation is the base model's
+        p = u.writer.take()
+        u.submit(ink(self.rng, n=max(3, len(p.text))), "device:6.2", (0, 0, 702, 300, 96, 0), p)
+        self.settle(u, lambda: u.writer.shown is not None)
+        self.settle(u)
+        sh = u.writer.shown
+        self.assertEqual((sh.status, sh.unread, u.lang_counts, u.sample_lang[sh.sample_id]),
+                         ("kept", False, {"de": 1}, "de"))
+        self.assertEqual(u.fresh, 1)                       # learned from
+        u.refresh()
+        self.settle(u, lambda: u.plan and u.plan["new"] == 1)
+        self.assertEqual((u.plan["train"] + u.plan["held"], u.plan["new"], u.fresh), (1, 1, 1))
+        self.assertEqual(u.plan, self.e.cli.plan("en"))    # one adaptation for both languages
+        self.assertEqual(self.e.cli.plan("de"), self.e.cli.plan("en"))
+        self.assertNotEqual(self.pages.learn_state(u), "unread")
+        for page in ("write", "learn", "coverage", "samples", "language"):
+            u.go(page)
+            self.settle(u)
+            self.assertTrue(self.draw(u).boxes, page)
 
 
 class Models(Case):

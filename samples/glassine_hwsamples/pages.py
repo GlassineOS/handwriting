@@ -921,8 +921,8 @@ def lang_page(cr, ui, hits, w, h):
         hits.add(PAD, y, w - 2 * PAD, rh, lambda lang=lang: ui.choose_lang(lang))
         y += rh + 4
     how_note(cr, k, PAD, y + 10, w - 2 * PAD, "info", "Each language has its own prompts, its own rounds and its own "
-             "coverage. Switching back finds each one as you left it. Nothing written in one language teaches the "
-             "reader of another.")
+             "coverage. Switching back finds each one as you left it. Writing teaches the reader that reads the "
+             "language: one reader can read several.")
     PG.foot(cr, h - 30 - BTN_H)
     btn(cr, k, hits, PAD, h - 20 - BTN_H, "Back", ui.close_lang, icon_name="arrow_back")
 
@@ -1277,8 +1277,9 @@ def learn_page(cr, ui, hits, w, h):
                 "is installed. Then the samples you have kept count." % (name, name))
     elif st == "few":
         ic, title = "edit_note", "Keep writing"
-        text = "It starts learning once you have about %d samples. %d more to go." % (need, max(0, need - total))
-        barv = (10, min(10, total * 10 // max(need, 1)), "%d of about %d" % (total, need))
+        have = pl["train"] + pl["held"] if ui.plan else total       # what the reader learns from, of all its languages
+        text = "It starts learning once you have about %d samples. %d more to go." % (need, max(0, need - have))
+        barv = (10, min(10, have * 10 // max(need, 1)), "%d of about %d" % (have, need))
         btns = [("Write more", lambda: ui.go("write"), True)]
     elif st == "waiting":
         ic = "battery_charging_full"
