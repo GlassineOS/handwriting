@@ -2315,7 +2315,9 @@ static int cmd_adaptation(int argc, char **argv)
 		else sub = argv[i];
 	}
 	if (!valid_lang(lang)) { usage(); return 2; }
-	char cur[4096], prev[4096];
+	char cur[4096], prev[4096], base[36];
+	hw_adapt_lang(lang, base, sizeof base);          /* a layer's is its base model's (none: as named) */
+	lang = base;
 	hw_store_adaptation_path(cur, sizeof cur, lang, "current");
 	hw_store_adaptation_path(prev, sizeof prev, lang, "previous");
 	if (!strcmp(sub, "show")) {
@@ -3109,7 +3111,7 @@ int main(int argc, char **argv)
 			if (!valid_lang(o.lang) || o.epochs < 1 || o.rank < 0 || o.rank > 256 || o.min_held < 1) { usage(); return 2; }
 			if (plan) {
 				long tr, he, fr;
-				if (hw_adapt_plan(o.lang, &tr, &he, &fr)) return 1;
+				if (hw_adapt_plan(o.lang, &tr, &he, &fr)) return 1;   /* it says why */
 				printf("plan\t%ld\t%ld\t%ld\t%d\t%d\t%s\n", tr, he, fr, o.min_train, o.min_held,
 				       hw_charging() ? "charging" : "battery");
 				return 0;
@@ -3117,6 +3119,7 @@ int main(int argc, char **argv)
 			if (o.progress) o.verbose = 0;
 			/* asked for by the person: the device stays usable while it runs */
 			if (o.requested && nice(19) == -1) {}
+			/* a failure says why on stderr (hw_adapt_run) and exits 1, with --progress too */
 			return hw_adapt_run(&o) < 0 ? 1 : 0;
 		}
 		if (!strcmp(c, "adaptation")) return cmd_adaptation(argc - 2, argv + 2);
