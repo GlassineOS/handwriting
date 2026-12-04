@@ -116,6 +116,9 @@ included unless they pick them one by one.
 - **FR-007**: Prompted writing: when the client passes the expected text, the recognizer
   aligns the strokes to it (each character's strokes) and reports how well they fit, so
   the client can ask for a retry of a character that doesn't match.
+  A language is **readable** when an installed ink model covers its letters and a layer
+  exists for it (its own base model, or a character model beside another's, FR-006); a
+  language that isn't readable is not offered for reading and is not chosen for a line.
   A language has an ink model when it has a base model of its own; a language with only a
   character model (FR-006) reads through another's base model but has no ink model. A
   prompted sample of a language with no ink model (read through a character model only, or

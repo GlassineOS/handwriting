@@ -296,13 +296,24 @@ static struct hw_lang *pick_own(const char *langs, int *bad)
 	return NULL;
 }
 
+/* a language with only a character model is *readable* with the base model INK when the ink
+ * can write its letters: every letter of the character model is a character of the base
+ * model (a German layer over an English-only model would score readings that can't have an
+ * umlaut). A language the model can't write isn't a layer: it is left out as a language with no
+ * model at all (docs/recognizer.md, Several languages) */
+static int layer_readable(const char *lang, const struct hw_lang *ink)
+{
+	const struct hw_chars *ch = hw_chars_get(lang);
+	return ch && ink && hw_chars_letters_covered(ch, ink->model.charset, ink->model.cfg.nclass - 1);
+}
+
 /* The languages a request reads with (docs/recognizer.md, Several languages): the base model
  * (pick_lang) and the layers, each a language whose character model (and words) can make the
  * reading: the base model's own language, and every listed language that has a character model
- * but no base model of its own. A language with a base model that isn't the one in use is left
- * out: one base model reads the ink. Where no listed language has a base model, a language
- * with only a character model reads with the base model of the default languages, else
- * English. A single layer is no choice. */
+ * the base model can write (layer_readable) but no base model of its own. A language with a base
+ * model that isn't the one in use is left out: one base model reads the ink. Where no listed
+ * language has a base model, a language with only a character model reads with the base model of
+ * the default languages, else English. A single layer is no choice. */
 #define MAX_LAYERS 4
 struct layers {
 	int n;
@@ -329,10 +340,8 @@ static struct hw_lang *pick_layers(const char *langs, struct layers *ly, int *ba
 		snprintf(names[nn++], 36, "%.35s", hw_chars_get(p) || hw_lang_get(p) ? p : l);
 	}
 	if (!ink) {
-		/* only character models listed: the base model of the default languages, else English */
-		int any = 0;
-		for (int i = 0; i < nn; i++) any |= hw_chars_get(names[i]) != NULL;
-		if (!any) return NULL;
+		/* only character models listed: the base model of the default languages, else English,
+		 * and at least one of the listed languages is readable with it */
 		hw_default_langs(conf, sizeof conf);
 		snprintf(t, sizeof t, "%s", conf);
 		for (char *p = strtok(t, ", "); p && !ink; p = strtok(NULL, ", ")) {
@@ -342,12 +351,15 @@ static struct hw_lang *pick_layers(const char *langs, struct layers *ly, int *ba
 		}
 		if (!ink) ink = hw_lang_get("en");
 		if (!ink) return NULL;
+		int any = 0;
+		for (int i = 0; i < nn; i++) any |= layer_readable(names[i], ink);
+		if (!any) return NULL;
 	}
 	for (int i = 0; i < nn && ly->n < MAX_LAYERS; i++) {
 		const char *nm = names[i];
 		int own = hw_lang_get(nm) != NULL, same_ink = own && !strcmp(hw_lang_get(nm)->lang, ink->lang);
 		if (own && !same_ink) continue;
-		if (!own && !hw_chars_get(nm)) continue;
+		if (!own && !layer_readable(nm, ink)) continue;
 		const char *use = own ? ink->lang : nm;
 		int dup = 0;
 		for (int k = 0; k < ly->n; k++) dup |= !strcmp(ly->name[k], use);
