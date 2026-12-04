@@ -5,6 +5,7 @@
 #ifndef HW_CHARS_H
 #define HW_CHARS_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 struct hw_chars;
@@ -25,5 +26,9 @@ double hw_chars_logp(const struct hw_chars *m, hw_chars_ctx h, uint32_t cp);
 /* the context after cp; a character the model lacks ends the context */
 hw_chars_ctx hw_chars_push(const struct hw_chars *m, hw_chars_ctx h, uint32_t cp);
 int hw_chars_order(const struct hw_chars *m);
+/* 1 when every letter the model knows is among the N characters of CHARSET (an ink model's
+ * alphabet): the ink can write the language's letters. Digits, punctuation and symbols the ink
+ * model lacks don't count (the ink never produces them; the reading is only scored without) */
+int hw_chars_letters_covered(const struct hw_chars *m, const uint32_t *charset, size_t n);
 
 #endif

@@ -115,14 +115,14 @@ class Env:
     def forget_words(self):
         (self.data / "glassine" / "predict" / "words").unlink()
 
-    def chars(self, lines, order=4, lang="en"):
+    def chars(self, lines, order=4, lang="en", charset=None):
         """a character model (gclm, the trainer's charlm.py) counted from these lines"""
         import importlib.util
         spec = importlib.util.spec_from_file_location(
             "charlm", HERE.parent.parent / "train" / "src" / "glassine_train" / "charlm.py")
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
-        cs = ast_chars()
+        cs = charset or ast_chars()
         data = m.encode(m.prune(m.count(lines, order), 1), cs, order)
         (self.models / lang / "chars.gclm").write_bytes(data)
 
@@ -1448,6 +1448,119 @@ class Languages(unittest.TestCase):
         # every language read alone is untouched by the margin
         self.assertEqual(held["en"], free["en"])
         self.assertEqual(held["de"], free["de"])
+
+
+class ReadableLanguages(unittest.TestCase):
+    """A language read through a character model beside another's base model is readable only
+    when the base model can write its letters (docs/recognizer.md, Several languages; spec 001
+    FR-007): German's wide character model beside a narrow ink model (ASCII, as model 5) is not a
+    layer, beside a wide ink model (as model 7) it is; English beside either is."""
+
+    NARROW = ast_chars()
+    WIDE = NARROW + "äöüß"
+
+    def env_with(self, ink_chars, de_chars, de_extra=""):
+        """models: en = a random ink model of INK_CHARS with an English character model,
+        de = a character model only, of DE_CHARS (its symbols DE_EXTRA beside the wide ones)"""
+        env = Env(None)
+        self.addCleanup(env.close)
+        subprocess.run([sys.executable, str(HERE / "mkmodel.py"), str(env.models / "en" / "recognizer.ghm"),
+                        "--charset", ink_chars], check=True)
+        env.env["GLASSINE_HANDWRITING_CHARS"] = Languages.TUNE
+        env.chars(["2z2z2z2z2z2z2z2M2z2z2z", "2z2z2M2z2z2z2z2z2z"] * 50, charset=ink_chars if ink_chars == self.NARROW else self.NARROW)
+        (env.models / "de").mkdir()
+        env.chars(["2d2d2d2d2d2d2d2d2d2d", "2d2d2z2d2d2d2d0d2d2d", "ä2ö2ü2ß2d2d"] * 50, lang="de", charset=de_chars + de_extra)
+        return env
+
+    def ask_read(self, env, langs, how=()):
+        """per ink sample: the reply of read, or its error"""
+        c = env.start("-i", "0")
+        out = []
+        for s in INK[:6]:
+            assert c.ask("begin", "s", langs, "normal", "em", "")[2] == "ok", langs
+            for q in s["strokes"]:
+                assert c.ask("stroke", "s", pts(q))[2] == "ok"
+            out.append(c.ask("read", "s", "4", *how))
+            c.ask("end", "s")
+        c.close()
+        return out
+
+    def langs_of(self, env, langs):
+        return [r[-1] for r in self.ask_read(env, langs, ("scores",))]
+
+    def test_narrow_ink_cannot_read_german(self):
+        env = self.env_with(self.NARROW, self.WIDE)
+        # German alone: no model reads it (as a language with no character model)
+        for r in self.ask_read(env, "de"):
+            self.assertEqual(r[0], "error", r)
+            self.assertEqual(r[-1], "no-model", r)
+        # German beside English: not a layer, the line is English's, exactly as with English alone
+        self.assertEqual(self.ask_read(env, "en,de"), self.ask_read(env, "en"))
+        self.assertEqual(set(self.langs_of(env, "en,de")), {"en"})
+        self.assertEqual(self.ask_read(env, "de,en"), self.ask_read(env, "en"))
+        # and the setting's list is the same list
+        env.conf_set("handwriting.conf", "languages = en,de\n")
+        self.assertEqual(self.ask_read(env, "-"), self.ask_read(env, "en"))
+
+    def test_wide_ink_reads_german(self):
+        env = self.env_with(self.WIDE, self.WIDE)
+        for r in self.ask_read(env, "de"):
+            self.assertEqual(r[2], "text", r)
+        self.assertEqual(set(self.langs_of(env, "de")), {"de"})
+        self.assertEqual(set(self.langs_of(env, "en")), {"en"})
+        # both languages are layers: the line's language is one of them, the text not English's alone
+        self.assertTrue(set(self.langs_of(env, "en,de")) <= {"en", "de"})
+        self.assertNotEqual(self.ask_read(env, "en,de"), self.ask_read(env, "en", ("raw",)))
+
+    def test_english_is_readable_with_either(self):
+        for ink in (self.NARROW, self.WIDE):
+            env = self.env_with(ink, self.WIDE)
+            for r in self.ask_read(env, "en"):
+                self.assertEqual(r[2], "text", r)
+            self.assertEqual(set(self.langs_of(env, "en")), {"en"})
+
+    def test_only_letters_count(self):
+        """symbols the ink can't write (a euro sign, a closing guillemet) don't make German
+        unreadable; a missing letter does"""
+        env = self.env_with(self.WIDE, self.WIDE, "€›")
+        for r in self.ask_read(env, "de"):
+            self.assertEqual(r[2], "text", r)
+        env = self.env_with(self.NARROW + "äöü", self.WIDE)   # no sharp s
+        for r in self.ask_read(env, "de"):
+            self.assertEqual(r[:3][0], "error", r)
+
+    def test_a_quotation_mark_the_model_has_is_not_folded(self):
+        """a model with German quotation marks of its own: the character before a reading is
+        looked up as itself, not turned into an apostrophe first"""
+        env = self.env_with(self.WIDE + "\u201c", self.WIDE, "\u201c")
+        env.chars(["\u201c2d2d2d2d2d2d2d", "'2z2z2z2z2z2z2z", "2d2d2d2d", "2z2z2z2z"] * 60, lang="de",
+                  charset=self.WIDE + "\u201c")
+        c = env.start("-i", "0")
+        scores = {}
+        for before in ("\u201c", "'"):
+            for i, smp in enumerate(INK[:8]):
+                assert c.ask("begin", "s", "de", "normal", "em", before)[2] == "ok"
+                for q in smp["strokes"]:
+                    c.ask("stroke", "s", pts(q))
+                r = c.ask("read", "s", "1", "scores")
+                scores[before, i] = (r[4], r[7])
+                c.ask("end", "s")
+        c.close()
+        self.assertTrue(any(scores["\u201c", i] != scores["'", i] for i in range(8)), scores)
+
+    def test_an_unreadable_language_is_stored_as_written(self):
+        """prompted writing in a language no model can read: kept as written, unchecked
+        (the language of a line no model reads, spec 001 FR-007)"""
+        env = self.env_with(self.NARROW, self.WIDE)
+        (env.models / "de" / "prompts").mkdir()
+        (env.models / "de" / "prompts" / "words.txt").write_text("Straße\n")
+        c = env.start("-i", "0")
+        c.ask("hello", "1", "org.example.samples")
+        c.write_sample(dict(INK[0], lang="de"))
+        r = c.ask("confirm", "s", "prompted", "Straße")
+        self.assertEqual(r[2:3] + r[4:], ["ok", "inferred"], r)
+        self.assertEqual(c.ask("confirm", "s", "picked", "Straße")[2:], ["skip", "no-model"])
+        c.close()
 
 
 class Prompted(unittest.TestCase):

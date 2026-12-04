@@ -163,6 +163,8 @@ int hw_chars_order(const struct hw_chars *m) { return m ? (int)m->order : 0; }
 /* the model's symbol for a code point (as the trainer's clean() writes text), -1 none */
 static int sym_of(const struct hw_chars *m, uint32_t cp)
 {
+	/* a character the model has itself (German quotation marks of a wide model) is not folded */
+	for (uint32_t k = 0; k < m->nsym; k++) if (m->cp[k] == cp) return (int)k;
 	switch (cp) {
 	case '\t': case '\n': case '\r': case 0xA0: cp = ' '; break;
 	case 0x2018: case 0x2019: case 0x201C: case 0x201D: case '"': case 0x2BC: cp = '\''; break;
@@ -170,6 +172,30 @@ static int sym_of(const struct hw_chars *m, uint32_t cp)
 	}
 	for (uint32_t k = 0; k < m->nsym; k++) if (m->cp[k] == cp) return (int)k;
 	return -1;
+}
+
+/* a letter of any Latin, Greek or Cyrillic alphabet or of a script of its own: not a digit, a
+ * space, ASCII punctuation, a Latin-1 symbol or the general punctuation, currency and symbol
+ * blocks */
+static int is_letter(uint32_t c)
+{
+	if (c < 0x80) return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+	if (c < 0xC0) return c == 0xAA || c == 0xB5 || c == 0xBA;
+	if (c == 0xD7 || c == 0xF7) return 0;
+	if (c >= 0x2000 && c < 0x2C00) return 0;
+	if (c >= 0x3000 && c < 0x3040) return 0;
+	return 1;
+}
+
+int hw_chars_letters_covered(const struct hw_chars *m, const uint32_t *charset, size_t n)
+{
+	for (uint32_t k = 0; m && k < m->nsym; k++) {
+		if (!is_letter(m->cp[k])) continue;
+		size_t i = 0;
+		while (i < n && charset[i] != m->cp[k]) i++;
+		if (i == n) return 0;
+	}
+	return m != NULL;
 }
 
 hw_chars_ctx hw_chars_push(const struct hw_chars *m, hw_chars_ctx h, uint32_t cp)

@@ -1,4 +1,4 @@
-# The handwriting recognizer (contract version 1.16)
+# The handwriting recognizer (contract version 1.17)
 
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 
@@ -88,7 +88,7 @@ microsecond.
 | `forget ID SAMPLE` | `forget ID ok WHERE` |
 | anything wrong | `error ID REASON` (`ID` is `-` when the line has no usable id) |
 
-**hello** names the contract version (1: versions 1.1 to 1.16 only add to 1.0, so a client of any
+**hello** names the contract version (1: versions 1.1 to 1.17 only add to 1.0, so a client of any
 says and gets 1) and, optionally, the client: an application id
 (`org.glassine.keyboard`, same characters as an id, up to 63). The name is stored with each sample
 the client confirms; `samples` needs it. It is what the client says it is (the recognizer runs as
@@ -775,7 +775,16 @@ model in use: the first listed language with a base model of its own; where none
 (`LANGS` is `de` and only English has a base model), the first language of the default
 `languages` with one, else `en`. A listed language with a base model of its own that isn't
 the one in use is left out (one base model reads the ink); a listed language with neither a
-base model nor a character model is left out; at most 4 layers count. Samples a person
+base model nor a character model is left out; at most 4 layers count. A layer must also be
+*readable* (contract 1.17): the base model in use has every letter of its character model (the
+characters of its alphabet, `recognizer.ghm`; digits, punctuation and symbols the base model lacks
+don't count, as it never produces them). A language whose character model has a letter the base
+model can't write (German's umlauts beside an English-only model of 82 characters) is left out as
+a language with no model: beside other languages it takes no part in the choice, and listed alone
+it reads nothing (`error no-model`, a `prompted` confirm is stored as written, as for a language no
+model reads, `confirm`). A client that offers a language to write in offers the readable ones: the
+others have nothing to read with until a base model that covers their letters is installed
+(model 7 covers German; the 82-character models don't). Samples a person
 confirms are stored with the language chosen for the line (contract 1.14; a layer with no ink model
 of its own gives the unchecked sample of `confirm`, never the base model's language).
 
