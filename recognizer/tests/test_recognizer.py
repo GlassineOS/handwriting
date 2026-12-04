@@ -1360,11 +1360,15 @@ class Languages(unittest.TestCase):
             smp = json.loads(unesc(c.ask("sample", r[3])[2]))
             self.assertEqual((smp["lang"], smp["spans_source"], smp["text"]), ("de", "inferred", "Straße"))
             self.assertNotIn("reading", smp)
-            # only a prompted sample is kept in a language with no base model: a pick can't be checked
-            self.assertEqual(c.ask("confirm", "s", "picked", "Straße")[2:], ["skip", "no-model"])
-            self.assertEqual(c.ask("confirm", "s", "corrected", "Straße")[2:], ["skip", "no-model"])
+            # a pick or correction in a readable layer is kept as written too, under German
+            for how in ("picked", "corrected"):
+                r = c.ask("confirm", "s", how, "Straße")
+                self.assertEqual(r[2], "ok", r)
+                smp = json.loads(unesc(c.ask("sample", r[3])[2]))
+                self.assertEqual((smp["lang"], smp["source"], smp["spans_source"]), ("de", "confirmed" if how == "picked" else how, "inferred"))
             self.assertEqual(plan("en")[1:4], ["0", "0", "0"], "nothing for English adaptation")
-            self.assertEqual(plan("de")[1], "1")
+            rows = [x.split("\t") for x in self.env.run("samples", "list").stdout.splitlines()]
+            self.assertEqual(plan("de")[1], str(sum(x[4] == "de" for x in rows)))
             # donated against German's prompts only; English's prompt is no prompt of German
             self.assertEqual(c.ask("donate", "s", "hello")[2:], ["skip", "prompt"])
             self.assertEqual(c.ask("donate", "s", "Straße")[2:4], ["ok", "1"])
@@ -1547,6 +1551,59 @@ class ReadableLanguages(unittest.TestCase):
                 c.ask("end", "s")
         c.close()
         self.assertTrue(any(scores["\u201c", i] != scores["'", i] for i in range(8)), scores)
+
+    def langs_listed(self, env):
+        """the readable languages by the request and by the command line (the same list)"""
+        c = env.start("-i", "0")
+        r = c.ask("languages")
+        c.close()
+        self.assertEqual(r[0], "languages")
+        self.assertEqual(int(r[2]), len(r) - 3, r)
+        cli = env.run("languages").stdout.split()
+        self.assertEqual(r[3:], cli)
+        return cli
+
+    def test_languages_listed_by_model(self):
+        """narrow ink (model 5): German, a layer the ink can't write, isn't listed; wide ink
+        (model 7), German as a link to a directory with only a character model: listed; a
+        directory with nothing, and a file, aren't"""
+        env = self.env_with(self.NARROW, self.WIDE)
+        (env.models / "fr").mkdir()
+        (env.models / "README").write_text("x")
+        self.assertEqual(self.langs_listed(env), ["en"])
+        env = self.env_with(self.WIDE, self.WIDE)
+        layer = env.dir / "layer-de"
+        (env.models / "de").rename(layer)
+        (env.models / "de").symlink_to(layer)
+        (env.models / "fr").mkdir()
+        self.assertEqual(self.langs_listed(env), ["de", "en"])
+        # the list follows the installed models
+        (env.models / "de").unlink()
+        self.assertEqual(self.langs_listed(env), ["en"])
+
+    def test_german_picks_follow_readability(self):
+        """a picked or corrected confirmation in German is skipped while no model reads German
+        and stored once one does"""
+        for ink, stored in ((self.NARROW, False), (self.WIDE, True)):
+            env = self.env_with(ink, self.WIDE)
+            c = env.start("-i", "0")
+            c.ask("hello", "1", "org.example.samples")
+            for how in ("picked", "corrected"):
+                c.ask("begin", "s", "de", "normal", "em", "")
+                for q in INK[1]["strokes"]:
+                    c.ask("stroke", "s", pts(q))
+                r = c.ask("read", "s", "3")
+                if stored:
+                    cands = [t for t, _, _ in parse_text(r)]
+                    r = c.ask("confirm", "s", how, esc(cands[0] if how == "picked" else "Straße"))
+                    self.assertEqual(r[2], "ok", r)
+                    smp = json.loads(unesc(c.ask("sample", r[3])[2]))
+                    self.assertEqual(smp["lang"], "de")
+                else:
+                    self.assertEqual(r[2], "no-model", r)
+                    r = c.ask("confirm", "s", how, "Straße")
+                    self.assertEqual(r[2:], ["skip", "no-model"], r)
+            c.close()
 
     def test_an_unreadable_language_is_stored_as_written(self):
         """prompted writing in a language no model can read: kept as written, unchecked

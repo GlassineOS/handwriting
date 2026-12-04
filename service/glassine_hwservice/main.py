@@ -10,14 +10,13 @@ compositor's channel closes; without one, on SIGTERM. One recognizer process (en
 both and every app."""
 import argparse
 import asyncio
-import glob
 import os
 import signal
 import socket
 import sys
 
 from . import api, pen
-from .engine import Engine
+from .engine import Engine, Error
 
 
 def data_dir():
@@ -25,16 +24,23 @@ def data_dir():
     return os.path.join(base, "glassine", "handwriting")
 
 
-def languages():
-    d = os.environ.get("GLASSINE_HANDWRITING_MODELS", "/usr/share/glassine/handwriting")
-    return sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(d, "*", "recognizer.ghm")))
+async def languages(engine):
+    """the readable languages (docs/recognizer.md, languages): the recognizer decides, by the
+    models in its directory, so a language that is only a character model shows when the base
+    model can write its letters; none when the recognizer can't be run"""
+    try:
+        return (await engine.cli("languages")).split()
+    except (Error, OSError):
+        return []
 
 
-def features():
-    langs = languages()
-    return {"neaten": bool(langs), "text": bool(langs), "regions": True,
-            "letters": os.path.exists(os.path.join(data_dir(), "letters", "model")),
-            "languages": langs}
+def make_features(engine):
+    async def features():
+        langs = await languages(engine)
+        return {"neaten": bool(langs), "text": bool(langs), "regions": True,
+                "letters": os.path.exists(os.path.join(data_dir(), "letters", "model")),
+                "languages": langs}
+    return features
 
 
 def default_socket():
@@ -72,6 +78,7 @@ async def keep_autograph(engine, stop):
 
 async def amain(a):
     engine = Engine()
+    features = make_features(engine)
     p = pen.Pen(engine, features)
     service = api.Api(engine, p, features)
     path = a.socket or default_socket()

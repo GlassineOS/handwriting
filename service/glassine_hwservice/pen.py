@@ -502,7 +502,7 @@ class Pen:
 
     async def serve(self, reader, writer):
         self.writer = writer
-        self.send({"op": "hello", "version": 1, **self.features()})
+        self.send({"op": "hello", "version": 1, **await self.features()})
         while True:
             line = await reader.readline()
             if not line:

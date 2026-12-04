@@ -61,7 +61,7 @@ with the same `id` and either `"result": {…}` or `"error": {"code", "message"}
 
 | Method | Params | Result |
 |---|---|---|
-| `hello` | | `version` (1), `app` (who the service takes the caller for), `sandboxed`, `neaten`, `text`, `letters` (a letter model has been built: neatening has the person's letters to go by; Autograph is there either way), `languages` |
+| `hello` | | `version` (1), `app` (who the service takes the caller for), `sandboxed`, `neaten`, `text`, `letters` (a letter model has been built: neatening has the person's letters to go by; Autograph is there either way), `languages` (every readable language, `glassine-handwriting languages`: a language with a base model of its own, or only a character model that the base model in use can write, as German with model 7) |
 | `status` | | `engine` (`running`, `pid`, `starts`), `surfaces` (pen interface surfaces held) |
 | `permission.get` | | the caller's `learn`, `samples` |
 | `permission.set` | `app`, `learn`, `samples` | that app's states; unsandboxed callers only |

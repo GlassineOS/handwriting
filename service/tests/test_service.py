@@ -210,6 +210,29 @@ class Service(unittest.TestCase):
         self.assertEqual((r["app"], r["sandboxed"]), ("host.settings-test", False))
         self.assertFalse(self.call("status")["result"]["engine"]["running"])
 
+    def layer_de(self, ink_chars):
+        """models as shipped: en = the ink model of INK_CHARS, de = a link to a directory with
+        only a character model (German's letters)"""
+        wide = TR.ast_chars() + "äöüß"
+        subprocess.run([sys.executable, str(REC / "tests" / "mkmodel.py"), str(self.e.models / "en" / "recognizer.ghm"),
+                        "--charset", ink_chars], check=True)
+        layer = self.dir / "layer-de"
+        layer.mkdir()
+        (self.e.models / "de").symlink_to(layer)
+        self.e.chars(["2d2d2d2d2d2d", "ä2ö2ü2ß2d2d"] * 50, lang="de", charset=wide)
+
+    def test_hello_lists_readable_languages(self):
+        """a language that is only a character model is listed when the ink model can write
+        its letters (model 7: German), not when it can't (model 5), and the list follows the models"""
+        self.layer_de(TR.ast_chars())
+        self.assertEqual(self.call("hello")["result"]["languages"], ["en"])
+        wide = TR.ast_chars() + "äöüß"
+        subprocess.run([sys.executable, str(REC / "tests" / "mkmodel.py"), str(self.e.models / "en" / "recognizer.ghm"),
+                        "--charset", wide], check=True)
+        self.assertEqual(self.call("hello")["result"]["languages"], ["de", "en"])
+        (self.e.models / "de").unlink()
+        self.assertEqual(self.call("hello")["result"]["languages"], ["en"])
+
     def test_pen_neat_and_candidates(self):
         self.pen_send(op="surface", s=1, sandbox="org.example.Notes", pid=0)
         self.pen_send(op="set", s=1, neaten=True, strength=0.5, text=True, purpose=0, hints=0, units="device:6.25")

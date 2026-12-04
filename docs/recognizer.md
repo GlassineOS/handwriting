@@ -1,4 +1,4 @@
-# The handwriting recognizer (contract version 1.17)
+# The handwriting recognizer (contract version 1.18)
 
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 
@@ -81,6 +81,7 @@ microsecond.
 | `mark ID S WRITTEN PAIR` | `mark ID ok` |
 | `marked ID [all]` | `marked ID K {SAMPLE WRITTEN PAIR}×K` |
 | `prefer ID CHOSEN OTHER [CHOSEN_CHAR OTHER_CHAR]` | `prefer ID ok` |
+| `languages ID` | `languages ID K LANG×K` |
 | `preferences ID [all]` | `preferences ID K {CHOSEN OTHER CHOSEN_CHAR OTHER_CHAR}×K` |
 | `sample ID SAMPLE` | `sample ID JSON` (the sample's line, escaped) |
 | `neaten ID S STRENGTH [TEXT [ALIGN]]` | `neaten ID ok TEXT K {N HOW POINTS}×K WHY` |
@@ -88,7 +89,7 @@ microsecond.
 | `forget ID SAMPLE` | `forget ID ok WHERE` |
 | anything wrong | `error ID REASON` (`ID` is `-` when the line has no usable id) |
 
-**hello** names the contract version (1: versions 1.1 to 1.17 only add to 1.0, so a client of any
+**hello** names the contract version (1: versions 1.1 to 1.18 only add to 1.0, so a client of any
 says and gets 1) and, optionally, the client: an application id
 (`org.glassine.keyboard`, same characters as an id, up to 63). The name is stored with each sample
 the client confirms; `samples` needs it. It is what the client says it is (the recognizer runs as
@@ -191,10 +192,13 @@ name, `de-AT` is `de`) is stored as written, with no check: `confirm ID ok SAMPL
 sample has that language as `lang`, never the base model's, the text as sent, its spans `inferred`
 with no strokes assigned to any character, and no `reading`; it counts only for that language
 (adaptation, coverage, the letter model's single characters, the size reference). A `picked` or
-`corrected` confirm in such a language is `skip no-model` (nothing can check it).
+`corrected` confirm (contract 1.18) in a layer (a language the base model reads, **languages**
+below) is stored the same way: `confirm ID ok SAMPLE`, as written under that language, with its
+source `confirmed` or `corrected`, spans `inferred`, no `reading` and no `pick`. In a language no
+model reads at all it is `skip no-model` (nothing can read it, let alone check it).
 A list that names a language with an ink model reads with it as before, and a line chosen as that
-language is stored as it was; a client that wants exactly one language sends exactly that one. Other sources in such a language are
-`skip no-model`; `read` and `align` are `error no-model`.
+language is stored as it was; a client that wants exactly one language sends exactly that one. In a language no model reads, other
+sources than `prompted` are `skip no-model`; `read` and `align` are `error no-model`.
 
 A `prompted` sample is checked first: the strokes are aligned to `TEXT` as in `align`, and when
 the mean fit is below 0.6 the reply is `confirm ID skip fit SCORE` (the person likely wrote
@@ -781,12 +785,23 @@ characters of its alphabet, `recognizer.ghm`; digits, punctuation and symbols th
 don't count, as it never produces them). A language whose character model has a letter the base
 model can't write (German's umlauts beside an English-only model of 82 characters) is left out as
 a language with no model: beside other languages it takes no part in the choice, and listed alone
-it reads nothing (`error no-model`, a `prompted` confirm is stored as written, as for a language no
-model reads, `confirm`). A client that offers a language to write in offers the readable ones: the
+it reads nothing (`error no-model`, a `prompted` confirm is stored as written, a `picked` or
+`corrected` one is skipped, `confirm`). A client that offers a language to write in offers the readable ones: the
 others have nothing to read with until a base model that covers their letters is installed
-(model 7 covers German; the 82-character models don't). Samples a person
+(model 7 covers German; the 82-character models don't; see **languages**, below). Samples a person
 confirms are stored with the language chosen for the line (contract 1.14; a layer with no ink model
 of its own gives the unchecked sample of `confirm`, never the base model's language).
+
+**languages** (contract 1.18) names the languages a client can offer to write in: `languages ID K
+LANG×K`, in alphabetical order. A language is listed when a request listing only it reads it: a
+directory of the model directory (a link to a directory counts) named as a language that has a base
+model of its own, or a character model that the base model in use can write (above). So a model
+that covers German lists `en` and `de` though German has only a character model, and a model that
+doesn't lists `en` only; a directory with neither, or with a character model the base model can't
+write, isn't listed. The list is read from the model directory at each request, so it follows an
+installed or removed model. `glassine-handwriting languages` prints the same, one language per
+line, without starting a session. A `picked` or `corrected` confirm in a listed language is stored; in
+one that isn't listed it is skipped (`confirm`, `no-model`).
 
 - **Choice.** In a field that reads with the character model (a prose, name or letters
   field; not `read … raw`, not the setting `chars = off`), each read gives every layer's
