@@ -347,13 +347,16 @@ class UI:
             earlier = cli.donation_earlier() if st.donating and don[0] else []
             donated = cli.donation_ids() if don[0] else set()
             short = [(x[0], x[1], x[4]) for x in rows]
-            # the writer's language alone is counted and learned from; the other languages' samples
-            # stay listed (FR-027); whether a recognizer reads a language is the device's (the
-            # owner's command line also says it for a guest: guests use the shipped models)
+            # the writer's language alone is counted; the other languages' samples stay listed
+            # (FR-027). Learning is the base model's: a language it reads as a layer learns with it
+            # (the plan and the adaptation are the same for both). Whether a recognizer reads a
+            # language is the device's (the owner's command line also says it for a guest: guests
+            # use the shipped models)
             mine = [(x[0], x[1], x[4]) for x in rows if P.same_lang(x[3], st.lang)]
             langs = {x[0]: P.base_lang(x[3]) for x in rows}
             by_lang = collections.Counter(langs.values())
-            readers = {l: self.owner.cli.has_reader(l) for l in self.lang_list}
+            readable = self.owner.cli.readable()
+            readers = {l: self.owner.cli.has_reader(l, readable) for l in self.lang_list}
             unread = not readers.get(st.lang, True)
             # a guest store has no adaptation and no learning switch (spec 002 FR-018); the
             # owner's session lists the other writers' stores with their counts (FR-014)
