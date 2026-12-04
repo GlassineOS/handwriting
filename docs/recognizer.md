@@ -191,7 +191,8 @@ request lists; in a language no model at all reads, the session's first listed l
 name, `de-AT` is `de`) is stored as written, with no check: `confirm ID ok SAMPLE inferred`. The
 sample has that language as `lang`, never the base model's, the text as sent, its spans `inferred`
 with no strokes assigned to any character, and no `reading`; it counts only for that language
-(adaptation, coverage, the letter model's single characters, the size reference). A `picked` or
+(coverage, the letter model's single characters, the size reference); for the adaptation it counts
+with the base model that reads it (Adaptation). A `picked` or
 `corrected` confirm (contract 1.18) in a layer (a language the base model reads, **languages**
 below) is stored the same way: `confirm ID ok SAMPLE`, as written under that language, with its
 source `confirmed` or `corrected`, spans `inferred`, no `reading` and no `pick`. In a language no
@@ -1001,7 +1002,7 @@ are then that store's; `writer list` counts them.
 ## Adaptation (FR-009)
 
 `glassine-handwriting adapt` trains a small head (a residual adapter on the encoder's output and
-the output layer; the encoder stays as shipped) on the person's samples of one language. Samples
+the output layer; the encoder stays as shipped) on the person's samples. Samples
 the base model was trained on (confirmed at or before the time its file records, below) are left
 out: neither learned from nor held back, so a head learns only what the base model hasn't seen and
 its check isn't made on samples the base model already knows. Of the rest, one sample in five (by
@@ -1014,7 +1015,16 @@ calibration) gets one from the held-back samples, nothing else in it changed. It
 held back, runs only when something changed, and, unless `-f`, only while charging and idle, and
 stops when the charger is unplugged. With `-r` the person asked for it in a client (spec 002):
 charging is enough, and it runs at the lowest priority so the device stays usable. An adaptation belongs to one base model file (its hash is in
-the file); after a model update it is ignored until the next run. An erase while it runs drops its
+the file); after a model update it is ignored until the next run.
+
+An adaptation is the base model's, so it is kept under the language that has the base model
+(`adaptation/en/`), and it learns from the samples of every language that reads with it: that
+language's own and its layers' (Several languages: a language with only a character model that the
+base model can write; model 7's German). `adapt -l LANG` and `adaptation [show|revert] -l LANG`
+for a layer mean the base model's adaptation: `-l de` and `-l en` are one adaptation, made from
+both languages' samples, and `adapt --plan` counts the same for either. A language that no base
+model reads has none: `adapt` says so on stderr and exits 1. Every failure of `adapt` (also with
+`--progress`) prints its reason on stderr and exits 1, never silently. An erase while it runs drops its
 result.
 
 ## The letter model and the font (spec 003)
@@ -1532,7 +1542,7 @@ HASH T`, the line for a base model's `calibration` file; or `temperature none N`
 The samples must be held back from the head's training.
 
 `adapt --plan` runs nothing and prints one line, `plan TRAIN HELD NEW MIN_TRAIN MIN_HELD
-charging|battery`: the samples of the language a run would learn from and hold back, those stored
+charging|battery`: the samples of the language (with its layers, Adaptation) a run would learn from and hold back, those stored
 since the last run, the minimums, and the power. `--progress` prints tab-separated lines while it
 runs instead of the sentence: `plan TRAIN HELD NEW`, then `epoch K N` per epoch, then one of
 `result kept|rejected ERROR_BEFORE ERROR_AFTER TRAIN HELD` (the held-back character error of the

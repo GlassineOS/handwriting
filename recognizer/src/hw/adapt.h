@@ -35,6 +35,11 @@ struct hw_adapt_opts {
 	int progress;           /* tab-separated progress lines on stdout (docs/recognizer.md) */
 };
 
+/* An adaptation belongs to a base model, so to the language that has it: for a language reading
+ * with another's base model (a layer) that language. hw_lang_base (recog.h); -1 when no base
+ * model reads lang. */
+int hw_adapt_lang(const char *lang, char *out, size_t n);
+
 /* What a run would use, without running: samples of the language to learn from and held
  * back, and how many came since the last run. 0, or -1 when the store can't be read. */
 int hw_adapt_plan(const char *lang, long *train, long *held, long *fresh);

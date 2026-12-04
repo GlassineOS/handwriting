@@ -128,8 +128,9 @@ included unless they pick them one by one.
   prompted sample of a language with no ink model (read through a character model only, or
   read by nothing) is kept as written under the language chosen for its line, its spans
   `inferred` as a whole and no reading stored, with no check; it never counts for another
-  language (not for the base model's adaptation, coverage or statistics, and it is donated
-  only against that language's prompts). Samples of a language with an ink model carry that
+  language (not for coverage or statistics, and it is donated only against that language's
+  prompts); for the adaptation it counts with the base model that reads it, which is shared
+  by the language that has the base model and its layers (FR-009). Samples of a language with an ink model carry that
   language, checked as always.
 - **FR-008**: Gestures: strike-through (deletes what it crosses), caret (insert here),
   scratch-out (discard), reported with their extent, before any text is read from the
@@ -150,7 +151,9 @@ included unless they pick them one by one.
   (FR-012) are not used by an adaptation for that model, neither to learn from nor to
   check against: the model records when its training data ends, and only samples
   confirmed after that count, with the same minimum numbers; the previous adaptation stays available
-  to go back to.
+  to go back to. The adaptation belongs to the base model: a language that reads with another's
+  base model (FR-006) adapts that one, from the samples of every language reading with it, and
+  a language no base model reads has none; a failed adaptation always says why.
 - **FR-010**: Control: learning on or off (on by default); erase everything (samples and
   adaptation) in one action; counts per client; export and import of samples and
   adaptation as one file, by the person only. These are offered by the settings app; the

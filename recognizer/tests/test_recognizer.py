@@ -1343,8 +1343,9 @@ class Languages(unittest.TestCase):
 
     def test_samples_carry_the_language_of_the_line(self):
         """a line chosen as German (a character model, no base model of its own) is stored and
-        donated as German, never as English: not adapted, not counted, not checked against
-        English prompts; a line chosen as English is as before"""
+        donated as German, never as English: not counted, not checked against English prompts (it
+        adapts with the base model that reads it, whose adaptation is shared: Adaptation); a line
+        chosen as English is as before"""
         de = self.env.models / "de" / "prompts"
         de.mkdir(exist_ok=True)
         (de / "words.txt").write_text("Straße\n")
@@ -1366,9 +1367,9 @@ class Languages(unittest.TestCase):
                 self.assertEqual(r[2], "ok", r)
                 smp = json.loads(unesc(c.ask("sample", r[3])[2]))
                 self.assertEqual((smp["lang"], smp["source"], smp["spans_source"]), ("de", "confirmed" if how == "picked" else how, "inferred"))
-            self.assertEqual(plan("en")[1:4], ["0", "0", "0"], "nothing for English adaptation")
             rows = [x.split("\t") for x in self.env.run("samples", "list").stdout.splitlines()]
-            self.assertEqual(plan("de")[1], str(sum(x[4] == "de" for x in rows)))
+            self.assertEqual(plan("de")[1:4], plan("en")[1:4], "one adaptation, the base model's")
+            self.assertEqual(plan("de")[3], str(sum(x[4] == "de" for x in rows)), "the German samples are new to it")
             # donated against German's prompts only; English's prompt is no prompt of German
             self.assertEqual(c.ask("donate", "s", "hello")[2:], ["skip", "prompt"])
             self.assertEqual(c.ask("donate", "s", "Straße")[2:4], ["ok", "1"])
@@ -1389,10 +1390,10 @@ class Languages(unittest.TestCase):
                     seen.add(want)
                 c.ask("end", "s")
             self.assertEqual(seen, {"en", "de"}, "the test ink leans both ways")
-            # English's plan counts English samples only, German's the German ones
+            # one adaptation, the base model's: both names plan the samples of both languages
             rows = [x.split("\t") for x in self.env.run("samples", "list").stdout.splitlines()]
-            self.assertEqual(plan("de")[1], str(sum(x[4] == "de" for x in rows)))
-            self.assertLessEqual(int(plan("en")[1]), sum(x[4] == "en" for x in rows))
+            self.assertEqual(plan("de")[1:4], plan("en")[1:4])
+            self.assertEqual(plan("de")[3], str(len(rows)))
         finally:
             c.close()
 
@@ -2336,6 +2337,85 @@ class Adaptation(unittest.TestCase):
         out, _ = p.communicate(timeout=300)
         self.assertIn("erased meanwhile", out)
         self.assertFalse((self.env.store / "adaptation").exists())
+
+
+class AdaptationLayer(unittest.TestCase):
+    """The adaptation belongs to the base model (docs/recognizer.md, Adaptation): a model-7-like set
+    (the base model in en/, de/ a link to a directory with a character model only) adapts through
+    either language, from the samples of both, into adaptation/en/."""
+
+    ARGS = ["-f", "--min-train", "20", "--min-held", "5", "--epochs", "20", "--lr", "1e-2"]
+
+    def setUp(self):
+        self.env = Env(None)
+        self.addCleanup(self.env.close)
+        wide = ast_chars() + "äöüß"
+        subprocess.run([sys.executable, str(HERE / "mkmodel.py"), str(self.env.models / "en" / "recognizer.ghm"),
+                        "--charset", wide], check=True)
+        self.env.chars(["hello world"] * 20, charset=ast_chars())
+        shared = self.env.dir / "layers" / "de"
+        shared.mkdir(parents=True)
+        (self.env.models / "de").symlink_to(shared)
+        self.env.chars(["hallo welt"] * 20, lang="de", charset=wide)
+        self.rng = random.Random(4)
+
+    def teach(self, lang, n):
+        c = self.env.start("-i", "0")
+        c.ask("hello", "1", "org.example.keyboard")
+        for i in range(n):
+            ch = "olxz"[i % 4]
+            self.assertEqual(c.ask("begin", "s", lang, "normal", "device:10", "")[2], "ok")
+            for q in shapes(ch, self.rng):
+                c.ask("stroke", "s", q)
+            self.assertEqual(c.ask("confirm", "s", "picked", ch)[2], "ok")
+        c.close()
+
+    def plan(self, lang):
+        return self.env.run("adapt", "--plan", "-l", lang).stdout.split("\t")
+
+    def test_layer_adapts_the_base_model(self):
+        ad = self.env.store / "adaptation"
+        self.teach("de", 120)
+        self.assertEqual(self.plan("de")[1:3], self.plan("en")[1:3])
+        self.assertGreater(int(self.plan("de")[1]), 0)
+        out = self.env.run("adapt", "-l", "de", *self.ARGS).stdout
+        self.assertIn("kept", out)
+        self.assertTrue((ad / "en" / "current").exists())
+        self.assertFalse((ad / "de").exists())
+        show = self.env.run("adaptation", "show", "-l", "de").stdout
+        self.assertEqual(show, self.env.run("adaptation", "show").stdout)
+        self.assertTrue(show.startswith("current\t") and "none" not in show.splitlines()[0], show)
+        # progress runs say the same; nothing new on the second run, through either language
+        r = self.env.run("adapt", "-l", "de", "--progress", "--min-train", "20", "--min-held", "5")
+        self.assertIn("skip\tnothing-new", r.stdout)
+        self.assertIn("skip\tnothing-new", self.env.run("adapt", "-l", "en", "--progress", "--min-train", "20",
+                                                       "--min-held", "5").stdout)
+
+    def test_both_languages_learn_into_one_head(self):
+        self.teach("en", 60)
+        en_only = int(self.plan("en")[1])
+        self.teach("de", 60)
+        self.assertGreater(int(self.plan("en")[1]), en_only)
+        self.assertEqual(self.plan("en")[1:4], self.plan("de")[1:4])
+        self.assertIn("kept", self.env.run("adapt", "-l", "en", *self.ARGS).stdout)
+        cur = self.env.run("adaptation", "show").stdout.splitlines()[0].split("\t")
+        self.assertEqual(int(cur[2]) + int(cur[3]), int(self.plan("en")[1]) + int(self.plan("en")[2]))
+
+    def test_failures_say_why(self):
+        self.teach("de", 10)
+        # no base model reads a language without a character model: a reason, exit 1, also with --progress
+        for args in (("adapt", "-f", "-l", "fr"), ("adapt", "-f", "--progress", "-l", "fr")):
+            p = self.env.run(*args, check=False)
+            self.assertEqual(p.returncode, 1, args)
+            self.assertIn("no base model", p.stderr, args)
+        # a base model that can't write the layer's letters: German is no layer of it
+        narrow = self.env.dir / "narrow"
+        shutil.copytree(self.env.models, narrow, symlinks=True)
+        subprocess.run([sys.executable, str(HERE / "mkmodel.py"), str(narrow / "en" / "recognizer.ghm")], check=True)
+        self.env.env["GLASSINE_HANDWRITING_MODELS"] = str(narrow)
+        p = self.env.run("adapt", "-f", "--progress", "-l", "de", check=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("no base model", p.stderr)
 
 
 class ReferenceHeight(unittest.TestCase):

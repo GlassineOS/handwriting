@@ -114,6 +114,27 @@ struct hw_lang *hw_lang_get(const char *lang)
 	return l;
 }
 
+int hw_lang_base(const char *lang, char *out, size_t n)
+{
+	snprintf(out, n, "%s", lang);
+	if (hw_lang_get(lang)) return 0;
+	const struct hw_chars *ch = hw_chars_get(lang);
+	if (!ch) return -1;
+	char conf[256], name[36] = "";
+	hw_default_langs(conf, sizeof conf);
+	for (char *save = NULL, *p = strtok_r(conf, ", ", &save); p && !name[0]; p = strtok_r(NULL, ", ", &save)) {
+		char l[36];
+		snprintf(l, sizeof l, "%.*s", (int)strcspn(p, "-_"), p);
+		struct hw_lang *x = hw_lang_get(p) ? hw_lang_get(p) : hw_lang_get(l);
+		if (x) snprintf(name, sizeof name, "%s", x->lang);
+	}
+	if (!name[0] && hw_lang_get("en")) snprintf(name, sizeof name, "en");
+	struct hw_lang *ink = name[0] ? hw_lang_get(name) : NULL;
+	if (!ink || !hw_chars_letters_covered(ch, ink->model.charset, ink->model.cfg.nclass - 1)) return -1;
+	snprintf(out, n, "%s", name);
+	return 0;
+}
+
 int hw_lang_local(const char *lang)
 {
 	struct hw_resolved res;

@@ -5,6 +5,7 @@
 // One in five samples (by its id) is held back and never trained on; the new head is kept
 // only when it reads those better than the head in use, which then becomes the previous.
 #include <dirent.h>
+#include <errno.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -223,6 +224,39 @@ static int calibrate_current(const struct hw_lang *l, const char *rel, const cha
 
 struct adam { float *m, *v; long step; };
 
+/* a failure is never silent: its reason on stderr, whatever the options */
+static void fail(const char *lang, const char *fmt, ...)
+{
+	va_list ap;
+	fprintf(stderr, "glassine-handwriting: adapt %s: ", lang);
+	va_start(ap, fmt);
+	vfprintf(stderr, fmt, ap);
+	va_end(ap);
+	fputc('\n', stderr);
+}
+
+int hw_adapt_lang(const char *lang, char *out, size_t n) { return hw_lang_base(lang, out, n); }
+
+/* The adaptation belongs to the base model, so to its language `base`: it learns from the samples
+ * of every language that reads with that base model, its own and the layers over it (a layer
+ * reads with the base model of the default languages, hw_lang_base). mine[i] for sample i. */
+static void mark_mine(const char *base, const char *const *slang, size_t n, char *mine)
+{
+	char seen[8][36], res[8];
+	int ns = 0;
+	for (size_t i = 0; i < n; i++) {
+		int k, r;
+		for (k = 0; k < ns; k++) if (!strcmp(seen[k], slang[i])) break;
+		if (k < ns) r = res[k];
+		else {
+			char b[36];
+			r = !strcmp(slang[i], base) || (!hw_lang_base(slang[i], b, sizeof b) && !strcmp(b, base));
+			if (ns < 8) { snprintf(seen[ns], 36, "%s", slang[i]); res[ns++] = (char)r; }
+		}
+		mine[i] = (char)r;
+	}
+}
+
 static void train(struct hw_head *h, struct item *it, size_t n, const struct hw_adapt_opts *o, int *aborted)
 {
 	size_t D = h->dim, r = h->rank, P = h->nparam;
@@ -294,14 +328,14 @@ static void read_state(const char *lang, struct state *st)
 }
 
 /* samples stored after the newest one the last run saw (all, when there was none) */
-static long fresh_since(const struct hw_entry *es, size_t ne, const char *lang, const struct state *st)
+static long fresh_since(const struct hw_entry *es, size_t ne, const char *mine, const struct state *st)
 {
 	long k = 0;
 	size_t from = 0;
 	int found = 0;
 	for (size_t i = 0; st->id[0] && i < ne; i++) if (!strcmp(es[i].meta.id, st->id)) { from = i + 1; found = 1; }
 	for (size_t i = from; i < ne; i++)
-		k += !strcmp(es[i].meta.lang, lang) && (found || es[i].meta.time > st->time);
+		k += mine[i] && (found || es[i].meta.time > st->time);
 	return k;
 }
 
@@ -318,13 +352,20 @@ int hw_adapt_plan(const char *lang, long *train, long *held, long *fresh)
 	const struct hw_index_entry *ix;
 	size_t ne;
 	*train = *held = *fresh = 0;
-	if (hw_samples_index(&ix, &ne)) return -1;
+	char base[36];
+	if (hw_lang_base(lang, base, sizeof base)) snprintf(base, sizeof base, "%s", lang);   /* no model reads it: its own samples, a run says why not */
+	lang = base;
+	if (hw_samples_index(&ix, &ne)) { fail(lang, "the samples can't be read: %s", strerror(errno)); return -1; }
 	struct hw_entry *es = calloc(ne + 1, sizeof *es);
-	if (!es) return -1;
-	for (size_t i = 0; i < ne; i++) es[i].meta = ix[i].meta;
+	char *mine = calloc(ne + 1, 1);
+	const char **sl = calloc(ne + 1, sizeof *sl);
+	if (!es || !mine || !sl) { free(es); free(mine); free(sl); fail(lang, "out of memory"); return -1; }
+	for (size_t i = 0; i < ne; i++) { es[i].meta = ix[i].meta; sl[i] = es[i].meta.lang; }
+	mark_mine(lang, sl, ne, mine);
+	free(sl);
 	struct hw_lang *l = hw_lang_get(lang);
 	for (size_t i = 0; i < ne; i++) {
-		if (strcmp(es[i].meta.lang, lang) || (l && in_base(&l->model, &es[i]))) continue;
+		if (!mine[i] || (l && in_base(&l->model, &es[i]))) continue;
 		unsigned cp[HW_MAX_LABELS];
 		size_t nc = hw_utf8_decode(ix[i].text, cp, HW_MAX_LABELS);
 		int ok = nc && nc <= HW_MAX_LABELS;
@@ -334,8 +375,8 @@ int hw_adapt_plan(const char *lang, long *train, long *held, long *fresh)
 	}
 	struct state st;
 	read_state(lang, &st);
-	*fresh = fresh_since(es, ne, lang, &st);
-	free(es);
+	*fresh = fresh_since(es, ne, mine, &st);
+	free(es); free(mine);
 	return 0;
 }
 
@@ -351,8 +392,16 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		progress(o, "skip\tcharging");
 		return 2;
 	}
-	struct hw_lang *l = hw_lang_get(o->lang);
-	if (!l) { if (o->verbose) printf("adapt %s: no base model\n", o->lang); return -1; }
+	/* the adaptation is the base model's: a language reading with another's base model (a layer)
+	 * adapts that one, from the samples of every language reading with it */
+	char lang[36];
+	if (hw_lang_base(o->lang, lang, sizeof lang)) {
+		fail(o->lang, "no base model reads this language");
+		progress(o, "error\tno-model");
+		return -1;
+	}
+	struct hw_lang *l = hw_lang_get(lang);
+	if (!l) { fail(o->lang, "the base model of %s can't be loaded", lang); progress(o, "error\tno-model"); return -1; }
 	const struct hw_model *m = &l->model;
 	struct hw_entry *es;
 	size_t ne;
@@ -364,16 +413,23 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		struct hw_units u = { "em", 0, 0 };
 		struct hw_size_ref r0;
 		double b0;
-		hw_size_ref_for(o->lang, &u, NULL, NAN, &r0);
+		hw_size_ref_for(lang, &u, NULL, NAN, &r0);
 		hw_size_ref_height(&r0, NULL, 0, &b0);
 	}
-	if (hw_samples_load(&es, &ne, &gen)) return -1;
+	if (hw_samples_load(&es, &ne, &gen)) { fail(o->lang, "the samples can't be read: %s", strerror(errno)); progress(o, "error\tsamples"); return -1; }
 	struct item *tr = calloc(ne + 1, sizeof *tr), *he = calloc(ne + 1, sizeof *he);
+	char *mine = calloc(ne + 1, 1);
+	const char **sl = calloc(ne + 1, sizeof *sl);
 	size_t ntr = 0, nhe = 0, usable = 0;
 	int ret = -1;
-	if (!tr || !he) goto out;
+	if (!tr || !he || !mine || !sl) { fail(o->lang, "out of memory"); goto out; }
+	for (size_t i = 0; i < ne; i++) sl[i] = es[i].meta.lang;
+	mark_mine(lang, sl, ne, mine);
+	/* the languages looked up may have moved the models cached: the base model again */
+	if (!(l = hw_lang_get(lang))) { fail(o->lang, "the base model of %s can't be loaded", lang); goto out; }
+	m = &l->model;
 	for (size_t i = 0; i < ne; i++) {
-		if (strcmp(es[i].meta.lang, o->lang) || in_base(m, &es[i])) continue;
+		if (!mine[i] || in_base(m, &es[i])) continue;
 		struct hw_sample s;
 		char err[128];
 		if (hw_sample_parse(es[i].json, &s, err, sizeof err)) continue;
@@ -396,7 +452,7 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 				hw_sample_strokes(&s, st);
 				struct hw_size_ref ref;
 				double base = s.area.set && s.area.line > 0 ? s.area.box[1] + s.area.line * 2 / 3 : NAN, b;
-				hw_size_ref_for(o->lang, &s.units, &s.area, base, &ref);
+				hw_size_ref_for(lang, &s.units, &s.area, base, &ref);
 				double h = hw_size_ref_height(&ref, st, s.nstrokes, &b), tilt, mid, x0;
 				if (h > 0 || !hw_line_metrics(st, s.nstrokes, &tilt, &h, &mid, &x0))
 					rows = hw_features_ref(st, s.nstrokes, h, b, &feats, NULL);
@@ -416,39 +472,39 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 	}
 	/* nothing new since the last run: don't spend the battery's charge again */
 	char cur[4096], prev[4096], rel[160], buf[64];
-	hw_store_adaptation_path(cur, sizeof cur, o->lang, "current");
-	hw_store_adaptation_path(prev, sizeof prev, o->lang, "previous");
+	hw_store_adaptation_path(cur, sizeof cur, lang, "current");
+	hw_store_adaptation_path(prev, sizeof prev, lang, "previous");
 	struct state sta;
-	read_state(o->lang, &sta);
-	long fresh = fresh_since(es, ne, o->lang, &sta);
+	read_state(lang, &sta);
+	long fresh = fresh_since(es, ne, mine, &sta);
 	progress(o, "plan\t%zu\t%zu\t%ld", ntr, nhe, fresh);
 	if (!o->force && sta.usable == usable && sta.gen == gen && !fresh) {
 		/* a head from before calibration is calibrated on its held-back samples once */
 		int fd = nhe >= (size_t)o->min_held ? hw_store_lock() : -1;
 		if (fd >= 0) {
-			hw_store_adaptation_dir(rel, sizeof rel, o->lang);
+			hw_store_adaptation_dir(rel, sizeof rel, lang);
 			if (hw_store_generation() == gen && calibrate_current(l, rel, cur, he, nhe) > 0 && o->verbose)
-				printf("adapt %s: calibrated the adaptation in use\n", o->lang);
+				printf("adapt %s: calibrated the adaptation in use\n", lang);
 			hw_store_unlock(fd);
 		}
-		if (o->verbose) printf("adapt %s: nothing new (%zu samples)\n", o->lang, usable);
+		if (o->verbose) printf("adapt %s: nothing new (%zu samples)\n", lang, usable);
 		progress(o, "skip\tnothing-new");
 		ret = 2; goto out;
 	}
 	if ((int)ntr < o->min_train || (int)nhe < o->min_held) {
 		if (o->verbose) printf("adapt %s: too few samples (%zu to learn from, %zu held back; need %d and %d)\n",
-				       o->lang, ntr, nhe, o->min_train, o->min_held);
+				       lang, ntr, nhe, o->min_train, o->min_held);
 		progress(o, "skip\ttoo-few\t%d\t%d", o->min_train, o->min_held);
 		ret = 2; goto out;
 	}
 	const struct hw_head *inuse = hw_lang_head(l);
 	double before = cer(inuse, m, he, nhe);
 	struct hw_head cand;
-	if (hw_head_init(&cand, &m->base, (uint32_t)o->rank)) goto out;
+	if (hw_head_init(&cand, &m->base, (uint32_t)o->rank)) { fail(o->lang, "out of memory"); goto out; }
 	int aborted = 0;
 	train(&cand, tr, ntr, o, &aborted);
 	if (aborted) {
-		if (o->verbose) printf("adapt %s: stopped (unplugged)\n", o->lang);
+		if (o->verbose) printf("adapt %s: stopped (unplugged)\n", lang);
 		progress(o, "skip\tunplugged");
 		hw_head_free(&cand);
 		ret = 2; goto out;
@@ -460,24 +516,25 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 	info.temp = (float)fit_temp(&cand, he, nhe);
 	cand.temp = info.temp;
 	int fd = hw_store_lock();
-	if (fd < 0) { hw_head_free(&cand); goto out; }
-	hw_store_adaptation_dir(rel, sizeof rel, o->lang);
+	if (fd < 0) { fail(o->lang, "the sample store can't be locked: %s", strerror(errno)); hw_head_free(&cand); goto out; }
+	hw_store_adaptation_dir(rel, sizeof rel, lang);
 	if (hw_store_generation() != gen) {
 		/* erased while this ran: what it learned came from samples that are gone */
-		if (o->verbose) printf("adapt %s: samples erased meanwhile, dropped\n", o->lang);
+		if (o->verbose) printf("adapt %s: samples erased meanwhile, dropped\n", lang);
 		progress(o, "skip\terased");
 		ret = 0;
 	} else if (hw_store_mkdir(rel)) {
+		fail(o->lang, "can't make the adaptation directory: %s", strerror(errno));
 		ret = -1;
 	} else {
 		long long newest = -1;
 		const char *nid = "-";
 		for (size_t i = 0; i < ne; i++)
-			if (!strcmp(es[i].meta.lang, o->lang)) { if (es[i].meta.time > newest) newest = es[i].meta.time; nid = es[i].meta.id; }
+			if (mine[i]) { if (es[i].meta.time > newest) newest = es[i].meta.time; nid = es[i].meta.id; }
 		int n = snprintf(buf, sizeof buf, "%zu %lu %lld %s\n", usable, gen, newest, nid);
 		char srel[192];
 		snprintf(srel, sizeof srel, "%s/state", rel);
-		hw_store_replace(srel, buf, (size_t)n);
+		if (hw_store_replace(srel, buf, (size_t)n)) fail(o->lang, "can't write the run's state: %s", strerror(errno));
 		char line[256];
 		n = snprintf(line, sizeof line, "%lld %s %zu %zu %.4f %.4f\n", (long long)info.time,
 			     after < before ? "kept" : "rejected", ntr, nhe, before, after);
@@ -496,6 +553,7 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 			struct stat st;
 			if (!stat(cur, &st)) rename(cur, prev);
 			ret = bin && !hw_store_replace(crel, bin, len) ? 1 : -1;
+			if (ret < 0) fail(o->lang, "can't write the adaptation: %s", bin ? strerror(errno) : "out of memory");
 			free(bin);
 		} else {
 			ret = 0;
@@ -505,11 +563,12 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 			 before, after, ntr, nhe);
 		if (o->verbose)
 			printf("adapt %s: %s (held-back error %.1f%% -> %.1f%%, %zu learned from, %zu held back, temperature %.2f)\n",
-			       o->lang, ret == 1 ? "kept" : "not kept", 100 * before, 100 * after, ntr, nhe, info.temp);
+			       lang, ret == 1 ? "kept" : "not kept", 100 * before, 100 * after, ntr, nhe, info.temp);
 	}
 	hw_store_unlock(fd);
 	hw_head_free(&cand);
 out:
+	free(mine); free(sl);
 	items_free(tr, ntr); items_free(he, nhe);
 	hw_entries_free(es, ne);
 	return ret;

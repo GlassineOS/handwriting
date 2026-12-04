@@ -29,6 +29,10 @@ const char *hw_models_dir(void);
 /* The language's model (loaded on first use, adaptation re-read when its file changed);
  * NULL when there is no usable model for it. */
 struct hw_lang *hw_lang_get(const char *lang);
+/* The language whose base model reads lang's ink, copied to out: lang itself when it has a base
+ * model of its own; else, for a language with a character model the base model can write (a
+ * layer), the base model of the default languages, else English's. 0 found; -1 none (out is lang). */
+int hw_lang_base(const char *lang, char *out, size_t n);
 /* 1 when lang reads with the person's own recognizer (local.h) */
 int hw_lang_local(const char *lang);
 const struct hw_head *hw_lang_head(const struct hw_lang *l);
