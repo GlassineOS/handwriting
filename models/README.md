@@ -110,8 +110,7 @@ The recognizer wants a directory per language but not a model per language: a di
 only `chars.gclm` is a layer of the base model in use (`docs/recognizer.md`, Several languages),
 so the weights are in `en/` once and every other language of the model is a layer beside it. A
 language added later (French, Spanish) is one more such directory and needs no new weights.
-Reading German needs the layer (`recognizer` with languages as layers); a model read with no
-layer for the line's language reads as it would raw.
+Reading German needs a recognizer with languages as layers (0_git20261203 or later).
 
 ## A model the person installs themselves
 
