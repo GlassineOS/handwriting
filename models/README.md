@@ -67,6 +67,13 @@ pinned by sha256 in `charlm.py` (`SOURCES`), so the same commit gives the same
 directory beside `recognizer.ghm`; the `glassine-handwriting-model` package downloads both
 assets and installs them together.
 
+German's character model is counted from Tatoeba sentences, under a credit condition, by
+`charlm_de.py` (`glassine-train charlm --lang de --version N --tatoeba FILE`, tag `chars-de-N`; its
+alphabet is the 98 characters of the wide set, so only a base model that can write the German
+letters reads with it, spec 001 FR-007): its tarball also holds
+`CHARS-CONTRIBUTORS`, its `CHARS-LICENSE` is CC BY 2.0 FR with the credit, and its sources
+and terms are in `models/de/SOURCES.md`.
+
 ## Shipping a newer model
 
 The `glassine-handwriting-model` package (GlassineOS/packages,
