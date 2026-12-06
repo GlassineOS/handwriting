@@ -1632,14 +1632,19 @@ def char_name(c):
 KEY_GAP = 4
 
 
-def font_keys(cr, ui, hits, x, y, w, cols, kh, cov):
-    """the keyboard of the font's characters: plain when in it, shaded with a sample or two,
-    outlined with none; each opens its character -> the y below"""
+def font_keys(cr, ui, hits, x, y, w, cols, kh, cov, open_c=None):
+    """the keyboard of the alphabet's characters: plain when in the font, shaded with a sample or two,
+    outlined with none; each opens its character (open_c: the one open, marked) -> the y below"""
     k = ui.theme
     kw = (w - KEY_GAP * (cols - 1)) / cols
     for i, (c, n, ok) in enumerate(cov):
         cx, cy = x + (i % cols) * (kw + KEY_GAP), y + (i // cols) * (kh + KEY_GAP)
-        if ok:
+        if c == open_c:
+            st = k["segOn"]
+            PT.box(cr, cx, cy, kw, kh, k["cellR"], bg=st["bg"], shadow=st["sh"])
+            _, th = PT.measure(cr, c, k["row"])
+            PT.text(cr, c, k["row"], cx + kw / 2, cy + (kh - th) / 2, st["fg"], align=1)
+        elif ok:
             PT.box(cr, cx, cy, kw, kh, k["cellR"], bg=k.paper, shadow="inset 0 0 0 1px " + k.rule)
             _, th = PT.measure(cr, c, k["row"])
             PT.text(cr, c, k["row"], cx + kw / 2, cy + (kh - th) / 2, k.ink, align=1)
@@ -1692,7 +1697,7 @@ def preview_card(cr, ui, hits, x, y, w, mode, land=False):
         note_ = "You wrote more since"
     elif mode == "relearned":
         note_ = "Newer than your installed font"
-    elif any(not ok for _, _, ok in FV.coverage(f.get("model"), FV.PREVIEW.replace(" ", "").replace(".", ""))):
+    elif any(not ok for _, _, ok in FV.coverage(f.get("model"), "".join(dict.fromkeys(c for c in FV.along_shown(ui.along_text) if c.isalnum())))):
         note_ = "Plain letters are the base’s still"
     else:
         note_ = ""
@@ -1700,7 +1705,7 @@ def preview_card(cr, ui, hits, x, y, w, mode, land=False):
     show = bool(model) and mode != "learning"
     pv_h = 112 if land else 56
     if show:
-        xh = hand_fit(model, FV.PREVIEW, 22 if not land else 18, iw, pv_h)
+        xh = hand_fit(model, FV.along_shown(ui.along_text), 22 if not land else 18, iw, pv_h)
         body = pv_h
     else:
         t = ("The preview comes when this is done. You can go on using the tablet meanwhile." if mode == "learning"
@@ -1742,7 +1747,7 @@ def preview_card(cr, ui, hits, x, y, w, mode, land=False):
         cr.save()
         cr.rectangle(x, yy - 8, w, body + 16)
         cr.clip()
-        draw_hand(cr, k, model, FV.PREVIEW, x + 18, yy + xh * model["metrics"].get("ascender", 1.5), xh, iw,
+        draw_hand(cr, k, model, FV.along_shown(ui.along_text), x + 18, yy + xh * model["metrics"].get("ascender", 1.5), xh, iw,
                   style=ui.font_style if styles_shown(ui, mode) else "regular", nib=ui.nib_value())
         cr.restore()
     else:
@@ -1781,50 +1786,46 @@ def font_status_line(ui, mode):
             "under a name of your own." % inst[1])
 
 
+def font_stale(ui, mode):
+    """does the installed font lack what the letters have (Update is on)?"""
+    inst = ((ui.font or {}).get("status") or {}).get("font")
+    return not ui.font_busy and (not inst or mode in ("outdated", "relearned", "relearn") or ui.nib_changed())
+
+
 def font_name_block(cr, ui, hits, x, y, w, mode, stacked=False):
-    """the name, the install state and Export between two rules -> the y below"""
+    """the name, the install state, Export and Update between two rules -> the y below.
+    Autograph is always installed (FR-009): Update rebuilds it at once (FR-011), there is
+    nothing to remove"""
     k = ui.theme
     sep(cr, k, x, y, w)
     y += 12
     inst = ((ui.font or {}).get("status") or {}).get("font")
     rename = ui.export_font if inst and not ui.font_busy else None
+    update = ui.make_font if font_stale(ui, mode) else None
     tw, _ = lbl(cr, k, "Name", x, y + 6)
     nx = x + tw + 14 if stacked else x + 70
-    rw = btn_w(cr, k, "Export")
-    PT.text(cr, ui.font_shown_name(), k["row"], nx, y, k.ink, weight=600, maxw=w - (nx - x) - (0 if stacked else rw + 12))
+    rw, uw = btn_w(cr, k, "Export"), btn_w(cr, k, "Update")
+    PT.text(cr, ui.font_shown_name(), k["row"], nx, y, k.ink, weight=600,
+            maxw=w - (nx - x) - (0 if stacked else rw + uw + 22))
     line = font_status_line(ui, mode)
     if stacked:
         _, lh = PT.text(cr, line, k["sub"], x, y + 30, k.ink, maxw=w, wrap=True)
         btn(cr, k, hits, x, y + 30 + lh + 12, "Export", rename, w=rw)
+        btn(cr, k, hits, x + rw + 10, y + 30 + lh + 12, "Update", update, pri=True, w=uw)
         y += 30 + lh + 12 + BTN_H + 12
     else:
-        _, lh = PT.text(cr, line, k["sub"], nx, y + 26, k.ink, maxw=w - (nx - x) - rw - 12, wrap=True)
-        btn(cr, k, hits, x + w - rw, y + max(0, (26 + lh - BTN_H) / 2), "Export", rename, w=rw)
+        _, lh = PT.text(cr, line, k["sub"], nx, y + 26, k.ink, maxw=w - (nx - x) - rw - uw - 22, wrap=True)
+        by = y + max(0, (26 + lh - BTN_H) / 2)
+        btn(cr, k, hits, x + w - rw, by, "Export", rename, w=rw)
+        btn(cr, k, hits, x + w - rw - uw - 10, by, "Update", update, pri=True, w=uw)
         y += max(26 + lh, BTN_H) + 12
     sep(cr, k, x, y, w)
     return y
 
 
-def font_buttons(cr, ui, hits, w, by, mode, land):
-    k = ui.theme
-    st = (ui.font or {}).get("status") or {}
-    inst = st.get("font")
-    f = ui.font or {}
-    miss = FV.missing(f.get("model"), status=st)
-    x = PAD                     # no Back: the font page is the Autograph tab
-    if land and miss:
-        x += btn(cr, k, hits, x, by, "Write these now", ui.write_missing, icon_name="edit") + 10
-    busy = bool(ui.font_busy)
-    # Autograph is always installed (FR-009): Update rebuilds it at once (FR-011), there is
-    # nothing to remove
-    stale = not inst or mode in ("outdated", "relearned", "relearn") or ui.nib_changed()
-    right = btns_right(cr, k, hits, w - PAD, by, [("Update", ui.make_font if stale and not busy else None, True)])
-    if ui.font_style == "calligraphy" and styles_shown(ui, mode):
-        nib_stepper(cr, ui, hits, x, right - 10, by)
-
-
 def nib_stepper(cr, ui, hits, x0, x1, y):
-    """Calligraphy's nib angle (FR-034), centred between x0 and x1: Nib angle, −, the angle, +"""
+    """Calligraphy's nib angle (FR-034), centred between x0 and x1: Nib angle, −, the angle, +
+    (the label above them when the row is too narrow) -> the height"""
     k = ui.theme
     n = ui.nib_value()
     t = "%d°" % n
@@ -1832,9 +1833,15 @@ def nib_stepper(cr, ui, hits, x0, x1, y):
     tw, th = PT.measure(cr, t, k["row"])
     tw = max(tw, PT.measure(cr, "60°", k["row"])[0])
     total = lw_ + 12 + BTN_H + 14 + tw + 14 + BTN_H
+    stack = total > x1 - x0
+    if stack:
+        total -= lw_ + 12
+        PT.text(cr, "Nib angle", k["sub"], x0, y, k.soft)
+        y += lh + 6
     x = x0 + max(0, (x1 - x0 - total) / 2)
-    PT.text(cr, "Nib angle", k["sub"], x, y + (BTN_H - lh) / 2, k.soft)
-    x += lw_ + 12
+    if not stack:
+        PT.text(cr, "Nib angle", k["sub"], x, y + (BTN_H - lh) / 2, k.soft)
+        x += lw_ + 12
     for d, ic in ((-1, "remove"), (1, "add")):
         on = FV.NIB_MIN <= n + d * FV.NIB_STEP <= FV.NIB_MAX and not ui.font_busy
         btn(cr, k, hits, x, y, "", (lambda d=d: ui.nib_step(d)) if on else None, w=BTN_H)
@@ -1843,6 +1850,7 @@ def nib_stepper(cr, ui, hits, x0, x1, y):
             x += BTN_H + 14
             PT.text(cr, t, k["row"], x + tw / 2, y + (BTN_H - th) / 2, k.ink, align=1, weight=600)
             x += tw + 14
+    return BTN_H + (lh + 6 if stack else 0)
 
 
 # the rest of Autograph, as rows below the font's letters (spec 003 FR-042)
@@ -1851,94 +1859,230 @@ FONT_PARTS = (("draw", "Write it your best", "start_best"), ("compare", "Which o
 PART_H = 60
 
 
-def font_parts(cr, ui, hits, x, y, w):
-    """Write it your best, Which one is nicer? and Neaten my writing, side by side"""
+def font_parts(cr, ui, hits, x, y, w, stacked=False):
+    """Write it your best, Which one is nicer? and Neaten my writing, side by side (stacked: one
+    under another) -> the y below"""
     k = ui.theme
     gap = 10
-    cw = (w - gap * (len(FONT_PARTS) - 1)) / len(FONT_PARTS)
+    n = len(FONT_PARTS)
+    cw = w if stacked else (w - gap * (n - 1)) / n
     for i, (ic, label, fn) in enumerate(FONT_PARTS):
-        bx = x + i * (cw + gap)
-        PT.box(cr, bx, y, cw, PART_H, k["rowR"], bg=k.sheet)
-        icon(cr, ic, 22, bx + 24, y + PART_H / 2, k.ink)
+        bx, by = (x, y + i * (PART_H + gap)) if stacked else (x + i * (cw + gap), y)
+        PT.box(cr, bx, by, cw, PART_H, k["rowR"], bg=k.sheet)
+        icon(cr, ic, 22, bx + 24, by + PART_H / 2, k.ink)
         tw = cw - 46 - 34
         _, th = PT.measure(cr, label, k["row"], maxw=tw, wrap=True)
-        PT.text(cr, label, k["row"], bx + 46, y + (PART_H - th) / 2, k.ink, maxw=tw, wrap=True)
-        icon(cr, "chevron_right", 22, bx + cw - 20, y + PART_H / 2, k.ink)
-        hits.add(bx, y, cw, PART_H, getattr(ui, fn))
+        PT.text(cr, label, k["row"], bx + 46, by + (PART_H - th) / 2, k.ink, maxw=tw, wrap=True)
+        icon(cr, "chevron_right", 22, bx + cw - 20, by + PART_H / 2, k.ink)
+        hits.add(bx, by, cw, PART_H, getattr(ui, fn))
+    return y + (n * (PART_H + gap) - gap if stacked else PART_H)
 
 
 def best_font(cr, ui, hits, w, h):
-    """Autograph (spec 003 Scenario 3, the design's font.* boards): a preview in the font
-    with where the letter model stands, a key per character (each opens its sheet), the
-    name, install and update. The counts come from the samples, built model or not (FR-030)"""
-    k = ui.theme
-    if ui.sheet:
-        return char_sheet(cr, ui, hits, w, h)
-    y = chrome(cr, ui, hits, w)
+    """Autograph's font page as one widget: the export dialog, the alphabet, and (where the page
+    is not a writing page, as when it is only drawn) the page's two parts one above the other"""
     if ui.exporting:
+        y = chrome(cr, ui, hits, w)
         return export_dialog(cr, ui, hits, w, h, y)
-    land = w > h
-    y = PG.body(cr, y)
-    # the tab's own page: no eyebrow; turned, no head at all, so the keys keep their width
-    y = y + 18 if land else page_head(
-        cr, k, PAD, y + 18, w - 2 * PAD, None, "Your handwriting as a font",
-        "A character is in it once it has 3 good samples. Tap any key to see how you write it.", small=True)
-    cw = w - 2 * PAD
-    by = h - 20 - BTN_H
-    py = by - 14 - PART_H                     # the rows to the rest of Autograph
+    if ui.alpha:
+        return alphabet_page(cr, ui, hits, w, h)
+    th = along_top(cr, ui, hits, w)
+    cr.save()
+    cr.translate(0, th)
+    along_bottom(cr, ui, Moved(hits, 0, th), w, h - th, None)
+    cr.restore()
+
+
+def font_summary(ui):
+    """(characters in the person's hand, characters counted, groups) of the alphabet (spec 003
+    FR-048): the count leaves out More letters"""
     f = ui.font or {}
-    st, model = f.get("status") or {}, f.get("model")
-    if not ui.font:
-        PT.text(cr, "Counting your letters…", k["row"], PAD, y, k.soft, maxw=cw, wrap=True)
-        PG.foot(cr, py - 10)
-        font_parts(cr, ui, hits, PAD, py, cw)
-        return
+    st = f.get("status") or {}
+    groups = FV.alphabet(f.get("model"), st, f.get("preview"))
     mode = font_mode(ui)
-    cov = FV.coverage(model, status=st)
-    if mode == "learning" or not model:
+    chars = [c for g in groups if g[0] != FV.EXTRA for c in g[3]]
+    cov = FV.coverage(f.get("model"), chars, status=st)
+    if mode == "learning" or not f.get("model"):
         cov = [(c, n, n >= FV.MIN) for c, n, _ in cov]
-    have = sum(1 for c in cov if c[2])
-    miss = [c for c, _, ok in cov if not ok]
-    where = "with enough samples" if mode == "learning" or not model else "in your hand"
-    # turned, the styles take the count line's room: the label is shorter, the line drops the
-    # shaded keys' note
-    head = "Letters · %d of %d" % (have, len(cov)) + ("" if land else " " + where)
-    sub = ((where[0].upper() + where[1:] + "; " if land else "") + "%d still the base’s" % len(miss) +
-           ("" if land else "; shaded ones have a sample or two")) if miss else "Every one is in your hand."
-    if land:
-        lw_ = int(cw * 0.32)
-        rx, rw = PAD + lw_ + 24, cw - lw_ - 24
-        ph = preview_card(cr, ui, hits, PAD, y, lw_, mode, land=True)
-        font_name_block(cr, ui, hits, PAD, y + ph + 14, lw_, mode, stacked=True)
-        sh = styles_shown(ui, mode)
-        sw = min(STYLE_W, int(rw * 0.55))
-        lbl(cr, k, head, rx, y + (6 if sh else 0))
-        PT.text(cr, sub, k["sub"], rx, y + (26 if sh else 20), k.ink, maxw=rw - (sw + 12 if sh else 0))
-        if sh:
-            style_segs(cr, ui, hits, rx + rw - sw, y, sw)
-        ky = y + (BTN_H + 8 if sh else 48)
-        kh = max(32, min(44, int((py - 10 - ky) / ((len(cov) + 11) // 12)) - KEY_GAP))
-        font_keys(cr, ui, hits, rx, ky, rw, 12, kh, cov)
-    else:
-        ph = preview_card(cr, ui, hits, PAD, y, cw, mode)
-        y += ph + 14
-        bw = btn_w(cr, k, "Write these now", "edit")
-        lbl(cr, k, head, PAD, y + 4)
-        PT.text(cr, sub, k["sub"], PAD, y + 24, k.ink, maxw=cw - bw - 12)
-        if miss:
-            btn(cr, k, hits, PAD + cw - bw, y, "Write these now", ui.write_missing, icon_name="edit", w=bw)
-        y += max(BTN_H, 44) + 10
-        # keys as tall as the design's while the page has room (a short window: smaller)
-        rows = (len(cov) + 12) // 13
-        name_h = 12 + max(26 + 20, BTN_H) + 12 + 24
-        kh = max(34, min(46, int((py - 16 - name_h - y - 10) / rows) - KEY_GAP))
-        y = font_keys(cr, ui, hits, PAD, y, cw, 13, kh, cov) + 10
-        font_name_block(cr, ui, hits, PAD, y, cw, mode)
-    PG.foot(cr, py - 10 - (30 if ui.msg else 0))
-    font_parts(cr, ui, hits, PAD, py, cw)
-    font_buttons(cr, ui, hits, w, by, mode, land)
+    return sum(1 for c in cov if c[2]), len(cov), groups
+
+
+def along_top(cr, ui, hits, w, h=None, head=True):
+    """the font page's top: the preview, with the write-along field's label below it; the
+    writing area (the field) follows (spec 003 FR-047)"""
+    k = ui.theme
+    if h:
+        fill(cr, k, w, h)
+    y = PG.body(cr, chrome(cr, ui, hits, w) if head else 0)
+    cw = w - 2 * PAD
+    y = y + 18 if not head else page_head(
+        cr, k, PAD, y + 18, cw, None, "Your handwriting as a font",
+        "Your letters where you have written them, the base’s where you haven’t.", small=True)
+    if not ui.font:
+        _, th = PT.text(cr, "Counting your letters…", k["row"], PAD, y, k.soft, maxw=cw, wrap=True)
+        return y + th + 12
+    mode = font_mode(ui)
+    land = not head
+    y += preview_card(cr, ui, hits, PAD, y, cw, mode, land=land) + 14
+    if land and styles_shown(ui, mode):
+        style_segs(cr, ui, hits, PAD, y, cw)
+        y += BTN_H + 14
+    if ui.font_style == "calligraphy" and styles_shown(ui, mode):
+        y += nib_stepper(cr, ui, hits, PAD, PAD + cw, y) + 14
+    lbl(cr, k, "Write along", PAD, y)
+    return y + 22
+
+
+def along_bottom(cr, ui, hits, w, h, canvas):
+    """under the write-along field: what it does and Clear, the way to the alphabet, the name
+    and Export, the rest of Autograph, Update -> the height"""
+    k = ui.theme
+    fill(cr, k, w, h)
+    PG.body(cr, 0)
+    cw = w - 2 * PAD
+    narrow = cw < NARROW
+    has_ink = bool(canvas and canvas.strokes)
+    y = 12
+    clear_w = btn_w(cr, k, "Clear")
+    note = ("The preview shows what you wrote, in Autograph." if ui.along_text
+            else "Write anything: the preview shows it in Autograph.")
+    if ui.along_busy and has_ink:
+        note = "Reading…"
+    _, th = PT.text(cr, note, k["sub"], PAD, y + 4, k.soft, maxw=cw - clear_w - 12, wrap=True)
+    btn(cr, k, hits, PAD + cw - clear_w, y, "Clear", (lambda: canvas.clear()) if has_ink else None, w=clear_w)
+    y += max(th + 8, BTN_H) + 10
+    if not ui.font:
+        return y
+    mode = font_mode(ui)
+    have, total, groups = font_summary(ui)
+    miss = total - have
+    bw = min(btn_w(cr, k, "Write these now", "edit"), cw)
+    ax, aw = PAD, cw
+    if miss and not narrow:
+        aw = cw - bw - 10
+        btn(cr, k, hits, PAD + aw + 10, y, "Write these now", ui.write_missing, icon_name="edit", w=bw, h=ALPHA_H)
+    sub = ("Letters, German letters, digits and marks · %d still the base’s" % miss) if miss else "Every one is in your hand."
+    _, sh = PT.measure(cr, sub, k["sub"], maxw=aw - 90, wrap=True)
+    PT.box(cr, ax, y, aw, ALPHA_H, k["cardR"], bg=k.sheet)
+    icon(cr, "translate", 24, ax + 26, y + ALPHA_H / 2, k.ink)
+    PT.text(cr, "Alphabet · %d of %d in your hand" % (have, total), k["row"], ax + 50, y + 10, k.ink, weight=600, maxw=aw - 90)
+    PT.text(cr, sub, k["sub"], ax + 50, y + 36, k.soft, maxw=aw - 90, wrap=True)
+    icon(cr, "chevron_right", 22, ax + aw - 22, y + ALPHA_H / 2, k.ink)
+    hits.add(ax, y, aw, max(ALPHA_H, 36 + sh + 10), ui.open_alphabet)
+    y += max(ALPHA_H, 36 + sh + 10) + 10
+    if miss and narrow:
+        btn(cr, k, hits, PAD, y, "Write these now", ui.write_missing, icon_name="edit", w=bw, fit=True)
+        y += BTN_H + 10
+    y = font_name_block(cr, ui, hits, PAD, y, cw, mode, stacked=narrow) + 12
+    y = font_parts(cr, ui, hits, PAD, y, cw, stacked=narrow) + 12
     if ui.msg:
-        msg_line(cr, ui, by - 30, w)
+        _, th = PT.text(cr, ui.msg, k["sub"], PAD, y, k.ink, maxw=cw, wrap=True)
+        y += th + 8
+    return y + 16
+
+
+ALPHA_H = 68                    # the row that opens the alphabet
+NARROW = 560                    # a column this narrow stacks what sits side by side
+
+
+GROUP_ROWS = 4                  # rows of keys a page of More letters has
+
+
+def alphabet_page(cr, ui, hits, w, h):
+    """the alphabet (spec 003 FR-048, the design's alphabet.* boards): one group's keys at a
+    time, a tapped key opening the character's page as a panel inside this screen (turned:
+    beside the keys)"""
+    k = ui.theme
+    y = top = chrome(cr, ui, hits, w)
+    land = w > h
+    f = ui.font or {}
+    sh = ui.sheet
+    if sh and drilled(sh):              # a sample fills the screen until Back (spec 003 FR-048)
+        return char_sheet(cr, ui, hits, w, h)
+    if not ui.font:
+        y = PG.body(cr, y + 18)
+        PT.text(cr, "Counting your letters…", k["row"], PAD, y, k.soft, maxw=w - 2 * PAD, wrap=True)
+        PG.foot(cr, h - 20 - BTN_H - 10)
+        btn(cr, k, hits, PAD, h - 20 - BTN_H, "Autograph", ui.close_alphabet, icon_name="arrow_back")
+        return
+    have, total, groups = font_summary(ui)
+    gid = ui.alpha_group_id(groups)
+    g = next(g for g in groups if g[0] == gid)
+    lw_ = min(300, int(w * 0.3)) if land else w - 2 * PAD
+    x = PAD
+    y += 18
+    narrow = lw_ < NARROW
+    st = f.get("status") or {}
+    # the head: Back and the count; folded away while a character is open under the keys
+    if not sh or land:
+        bw = btn_w(cr, k, "Autograph", "arrow_back")
+        btn(cr, k, hits, x, y, "Autograph", ui.close_alphabet, icon_name="arrow_back", w=bw)
+        PT.text(cr, "Alphabet", k["row"], x + bw + 14, y, k.ink, weight=600, maxw=lw_ - bw - 14)
+        sub = "%d of %d in your hand" % (have, total)
+        PT.text(cr, sub, k["sub"], x + bw + 14, y + 26, k.soft, maxw=lw_ - bw - 14)
+        y += BTN_H + 12
+    # the groups
+    items = [(gid_, short, (lambda gid_=gid_: ui.set_alpha_group(gid_))) for gid_, _, short, _ in groups]
+    for row in ([items[:4], items[4:]] if narrow and len(items) > 4 else [items]):
+        segs(cr, k, hits, x, y, lw_, row, gid)
+        y += BTN_H + 6
+    y += 6
+    if ui.relearn:
+        PT.text(cr, "Learning %s again… %d%%" % (ui.relearn[0], round(100 * ui.relearn_progress())), k["sub"], x, y,
+                k.soft, maxw=lw_)
+        y += 26
+    cols = 7 if land else 13
+    kh = max(32, min(46 if land else 43, int(lw_ / cols) - KEY_GAP))
+    pages_n = 1
+    keys = g[3]
+    if gid == FV.EXTRA:
+        per = cols * GROUP_ROWS
+        pages_n = (len(keys) + per - 1) // per
+        ui.alpha_page = min(ui.alpha_page, pages_n - 1)
+        keys = keys[ui.alpha_page * per:(ui.alpha_page + 1) * per]
+    cov = FV.coverage(f.get("model"), keys, status=st)
+    if font_mode(ui) == "learning" or not f.get("model"):
+        cov = [(c, n, n >= FV.MIN) for c, n, _ in cov]
+    if not sh:
+        y = PG.body(cr, y)
+    if not sh or land:
+        lbl(cr, k, g[1], x, y)
+        y += 22
+        ghave = sum(1 for c in FV.coverage(f.get("model"), g[3], status=st) if c[1] >= FV.MIN)
+        PT.text(cr, "%d of %d in your hand%s" % (ghave, len(g[3]), " · ä ö ü ß and their capitals" if gid == "german" else
+                                                 " · the base’s letters of other languages" if gid == FV.EXTRA else ""),
+                k["sub"], x, y, k.soft, maxw=lw_, wrap=True)
+        y += 30
+    y = font_keys(cr, ui, hits, x, y, lw_, cols, kh, cov, open_c=sh["char"] if sh else None) + 10
+    if pages_n > 1:
+        PT.text(cr, "Page %d of %d" % (ui.alpha_page + 1, pages_n), k["sub"], x, y + 15, k.soft)
+        btns_right(cr, k, hits, x + lw_, y, [("Previous", (lambda: ui.alpha_turn(-1)) if ui.alpha_page else None, False),
+                                              ("Next", (lambda: ui.alpha_turn(1)) if ui.alpha_page < pages_n - 1 else None, False)])
+        y += BTN_H + 10
+    if sh:
+        if land:
+            px = x + lw_ + 16
+            char_sheet(cr, ui, hits, w, h, box=(px, top + SHEET_M, w - px - PAD, h - top - 2 * SHEET_M))
+        else:
+            char_sheet(cr, ui, hits, w, h, box=(SHEET_M, y, w - 2 * SHEET_M, h - y - SHEET_M))
+        return
+    miss = total - have
+    t = "Plain keys are in your hand; shaded ones have a sample or two, outlined ones none. Tap a key to see how you write it."
+    bw = min(btn_w(cr, k, "Write these now", "edit"), lw_)
+    if PG.tight():                      # no room for a foot: it follows the keys
+        _, th = PT.text(cr, t, k["sub"], x, y + 4, k.soft, maxw=lw_, wrap=True)
+        if miss:
+            btn(cr, k, hits, x, y + th + 14, "Write these now", ui.write_missing, icon_name="edit", w=bw)
+        return
+    by = h - 20 - BTN_H
+    PG.foot(cr, by - 10)
+    if miss and not narrow:
+        PT.text(cr, t, k["sub"], x, by + 2, k.soft, maxw=lw_ - bw - 14, wrap=True)
+        btn(cr, k, hits, x + lw_ - bw, by, "Write these now", ui.write_missing, icon_name="edit", w=bw)
+    else:
+        _, th = PT.text(cr, t, k["sub"], x, by - 4 - (BTN_H if miss else 0), k.soft, maxw=lw_, wrap=True)
+        if miss:
+            btn(cr, k, hits, x, by, "Write these now", ui.write_missing, icon_name="edit", w=bw)
 
 
 def export_dialog(cr, ui, hits, w, h, y):
@@ -2066,16 +2210,20 @@ def sheet_frame(cr, k, w, y, h, top=True, bottom=True):
     cr.restore()
 
 
-def char_sheet(cr, ui, hits, w, h):
-    """a character's sheet over the font page (the design's char.* boards): its versions,
-    its samples, Write more, Which one is nicer?"""
+def char_sheet(cr, ui, hits, w, h, box=None):
+    """a character's page (the design's char.* boards): its versions, its samples, Write more,
+    Which one is nicer? In the alphabet's screen, in box (x, y, w, h) (spec 003 FR-048); else the
+    sheet over the whole page"""
     k = ui.theme
-    y0 = chrome(cr, ui, hits, w)
-    hits.add(0, y0, w, h - y0, lambda: None)
-    y0 += SHEET_M
-    PT.box(cr, SHEET_M, y0, w - 2 * SHEET_M, h - y0 - SHEET_M, k["cardR"], bg=k.paper,
-           shadow="inset 0 0 0 1.5px " + k.ink)
-    x, cw = SHEET_M + 20, w - 2 * SHEET_M - 40
+    if box is None:
+        y0 = chrome(cr, ui, hits, w)
+        hits.add(0, y0, w, h - y0, lambda: None)
+        y0 += SHEET_M
+        box = (SHEET_M, y0, w - 2 * SHEET_M, h - y0 - SHEET_M)
+    bx, y0, bw, bh = box
+    bottom = y0 + bh
+    PT.box(cr, bx, y0, bw, bh, k["cardR"], bg=k.paper, shadow="inset 0 0 0 1.5px " + k.ink)
+    x, cw = bx + 20, bw - 40
     sh = ui.sheet
     y = sheet_head(cr, ui, hits, x, y0 + 16, cw, tabs=not drilled(sh))
     ft = PT.measure(cr, sheet_foot_text(ui), k["sub"], maxw=cw - 36, wrap=True)[1] + 28
@@ -2084,9 +2232,9 @@ def char_sheet(cr, ui, hits, w, h):
         y = PG.body(cr, y)
         sheet_foot(cr, ui, x, y, cw)
         y += ft + 12
-        fy = h - SHEET_M - 12
+        fy = bottom - 12
     else:
-        fy = h - SHEET_M - 12 - ft
+        fy = bottom - 12 - ft
         sheet_foot(cr, ui, x, fy, cw)
         y = PG.body(cr, y)
     if sh["open"]:

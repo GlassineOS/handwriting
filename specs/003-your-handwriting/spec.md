@@ -72,7 +72,15 @@ in the others.
 **Given** Autograph has grown, **When** the person writes more samples and asks again,
 **Then** it is rebuilt under the same name and apps that use it show the new version.
 
-**Given** the font page, **When** the person opens a character, **Then** they see each way
+**Given** the font page, **When** the person writes a few words in its write-along field,
+**Then** the preview shows those words in Autograph, in the style they picked, in place of the
+sample sentence; **When** they clear the field, **Then** the sample sentence is back.
+
+**Given** the font page, **When** the person opens the alphabet, **Then** they see every
+character Autograph can draw, in groups, each marked as in their hand or still the base's,
+with the German letters (ä ö ü Ä Ö Ü ß) and the punctuation and symbols among them.
+
+**Given** the alphabet, **When** the person opens a character, **Then** they see each way
 they write it, drawn large, with how often the font shows it ("6 in 10"), and its samples,
 each marked as counting or not with the reason in plain words. **When** they open a
 sample, **Then** they see the whole word it belongs to with this character picked out and
@@ -137,16 +145,18 @@ their letters in the person's style where there are any (spec 007 FR-015).
 
 - **FR-042**: Everything in this spec that makes or uses the font has a tab of its own in
   the samples app (spec 002 FR-026), **Autograph**, in the owner's session only. It opens on
-  the font page (Scenario 3: the preview, the styles and the nib, install, and each
-  character's page with its samples, FR-033, where a single character is also learned again,
-  FR-032). Below the font's letters, rows open "Write it your best" (Scenario 1), "Which one
-  is nicer?" (Scenario 2), "Which one did you write?" (spec 009, a measure of the generator
-  that teaches nothing) and Neaten my writing (the app's own page that draws through the
-  neat ink layer, Scenario 4); each leads back to the font page. The font's counts per
-  character (FR-030) are on the font page and the character's page, apart from the
-  recognizer's coverage beneath Learn. A guest's session has no Autograph tab: "Write it
-  your best" is a prompt set in its Write tab, and "Which one is nicer?" and "Which one did you write?" aren't offered
-  there (spec 002 FR-018).
+  the font page (Scenario 3: the preview and its write-along field, FR-047; the styles and the
+  nib; the row that opens the alphabet, FR-048; install). Below them, rows open "Write it your
+  best" (Scenario 1), "Which one is nicer?" (Scenario 2), "Which one did you write?" (spec 009,
+  a measure of the generator that teaches nothing) and Neaten my writing (the app's own page
+  that draws through the neat ink layer, Scenario 4); each leads back to the font page.
+  The alphabet is a screen of its own beneath the tab, and each character's page with its
+  samples (FR-033, where a single character is also learned again, FR-032) opens inside it
+  (FR-048). The font's counts per character (FR-030) are in the alphabet and in the character's
+  page, apart from the recognizer's coverage beneath Learn; the font page itself shows only
+  how many characters are in the person's hand. A guest's session has no Autograph tab:
+  "Write it your best" is a prompt set in its Write tab, and "Which one is nicer?" and
+  "Which one did you write?" aren't offered there (spec 002 FR-018).
 
 ### The letter model
 
@@ -314,6 +324,53 @@ their letters in the person's style where there are any (spec 007 FR-015).
   licence (Playwrite DE Grund), covering German's letters (ä, ö, ü, ß and their capitals), the
   other Latin-1 and Latin Extended-A letters and German quotation marks besides the English
   set.
+- **FR-047**: The font page has a **write-along field** under the preview: a single line the
+  person writes in with the pen, like any handwriting field (the neat ink layer reads it, spec
+  003 FR-025; the field's context is the font page's, so it is never a private field and its
+  ink is never a sample). Typing is only through the field's usual way: a tap opens the popup
+  whose Type opens the on-screen keyboard. While the field holds text the preview shows that text
+  in Autograph, in the picked style, replacing the sample sentence as the person writes (a
+  pause or a finished word updates it; the text is the reading's best candidate, and a
+  candidate the person picks replaces it). The text is set exactly as the font sets it (FR-010,
+  FR-038, FR-039, FR-044, the spacing and the kerning), with every character the font has; a
+  character the font lacks falls back as the preview does for a missing one (FR-009). A text
+  longer than the preview's room wraps at spaces and shows its first lines, with the count of the
+  rest. An empty field shows the sample sentence. The field has a clear control and is
+  forgotten when the page is left; nothing written in it is stored, exported or contributed.
+  Characters the field's text uses that are still the base's make the note under the preview
+  say so (as it does for the sample sentence).
+- **FR-048**: **The alphabet** is every character Autograph can draw: each character of the
+  base (FR-045), each character the letter model has, and each character with samples, once. It
+  has a screen of its own, opened from a row on the font page that says how many of them are in
+  the person's hand ("Alphabet · 57 of 117 in your hand"; the count leaves out More letters,
+  below, which has its own), with a way back to the font page. It shows one group at a time,
+  picked from a row of group names, with how many of its characters are in the person's hand.
+  The groups, in this order, are **Lowercase** (a–z), **Capitals** (A–Z), **German letters**
+  (ä ö ü Ä Ö Ü ß, shown whenever the base has them), **Digits** (0–9), **Punctuation** (the
+  marks that end, divide or quote text, including the German and other quotation marks, dashes
+  and the ellipsis), **Symbols** (@ # $ % & * + = < > ~ ^ ` | \ / § ° €, and the like) and
+  **More letters** (every other letter of the base: the accented Latin letters of other
+  languages; many, so its keys come in pages), a group appearing only when it has characters.
+  The keys are the font page's keys of before: a plain key when the character is in the person's
+  hand,
+  shaded with n/3 when it has a sample or two, outlined with n/3 when it has none; a character in
+  the person's style, not written yet, is marked as spec 007 FR-014 says. Which characters are
+  in the person's hand is the letter model's (FR-007). A character the person has samples of
+  that the base lacks is in its group all the same. An empty alphabet (no characters) never
+  shows: it falls back to the base's.
+  - **A character opens inside the alphabet.** Tapping a key opens that character's page
+    (Scenario 3, FR-033) in the same screen, as a panel under the group's keys: the key stays
+    marked as the one open, the screen's head folds away to give the panel the room (the group
+    row stays, so another group's keys can be picked with the character still open), and a
+    Close folds the panel back. The panel has the page's parts (its versions, samples, Write
+    more and Compare); a sample, or a way's samples, opened in it fill the screen under the tab
+    bar until Back. There is no separate character page apart from the alphabet. When the tablet
+    is turned, the panel sits beside the keys instead of under them.
+  - "Write these now" (the font page's) opens the alphabet on the first character that isn't
+    covered, on Write more.
+  - Nothing in the alphabet is cut off: when the groups and a panel don't fit, the screen splits
+    into pages (spec 002's paging), never scrolls.
+
 - **FR-034**: The font comes in three styles of one family, installed and updated together,
   that differ only in how wide the ink is along each stroke; the letters' shapes, their
   variants and how the font switches between them, the spacing and the kerning are the
@@ -672,6 +729,15 @@ Host level:
   the letter model and the rest from the base, with no character from a system fallback;
   erasing the samples returns it to the base; an export under a chosen name gives fonts
   with that name while the installed one stays Autograph;
+- the alphabet lists every character of the base, the letter model and the samples once, in
+  the groups of FR-048 and in that order, with ä ö ü Ä Ö Ü ß under German letters when the
+  base has them; a character with samples that the base lacks is listed; the counts in the
+  group lines and in the font page's row agree with the letter model's coverage; which
+  characters there are comes from the base, the model and the samples, not from a table in the
+  app (the app only knows the groups' names and order);
+- the write-along text is laid out by the same code as the preview sentence; an empty text
+  gives the sample sentence, a text with umlauts and punctuation gives their glyphs, and a
+  text beyond the preview's room is wrapped and counted;
 - word samples with a fixed gap for a pair give that pair that gap, a rare pair its side
   shapes' value and an unseen pair spacing from the profiles; with sentences that set a
   pair closer than single words do, the font sets it as in the sentences, and pairs seen
@@ -744,6 +810,15 @@ Product level: in the images acceptance suite, a new test user finds Autograph i
 settings app's font list; with a prepared sample store the user rebuilds it, and a text set
 in it renders with the covered letters in the person's hand; in the handwriting app's writing page with neatening on, written ink is replaced
 by its neatened version and the original comes back at strength 0.
+
+## Design boards
+
+In GlassineOS/ui `designs/handwriting`, each in portrait and turned, in all three voices: the
+font page with the write-along field empty (the sample sentence) and with writing in it (the
+preview in the person's words, umlauts included); the alphabet with every group (lowercase,
+capitals, German letters, digits, punctuation, symbols, more letters); the alphabet with a
+character open inside it (its versions, its samples, Write more, a sample opened) and with a
+German letter open that isn't covered yet.
 
 ## Out of scope
 

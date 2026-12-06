@@ -12,7 +12,9 @@ import sys
 
 STRENGTHS = ((0.25, "Light"), (0.5, "Medium"), (0.75, "Strong"), (1.0, "Neatest"))
 DEFAULT = 0.5
+ALONG_STRENGTH = 0.25           # the write-along field reads and straightens nothing it shows: Light
 SESSION = "neaten"
+ALONG_SESSION = "along"       # the write-along field on the font page reads in a session of its own
 PEN_PYTHON = "/usr/lib/glassine/python"     # where the handwriting package puts the binding
 
 
@@ -37,8 +39,8 @@ class Neat:
     strokes (as the writing area's payload gives them) and keeps per line what came back,
     so a line that didn't change isn't sent again"""
 
-    def __init__(self, rec, lang="en"):
-        self.rec, self.lang = rec, lang
+    def __init__(self, rec, lang="en", session=SESSION):
+        self.rec, self.lang, self.session = rec, lang, session
         self.done = {}              # line -> (key, {stroke index: [(x, y)]}, {stroke index: how}, text)
         self.open = False
 
@@ -51,11 +53,11 @@ class Neat:
             d = self.done.get(k)
             if not d or d[0] != key:
                 # one session, begun again for each line (a begin replaces it)
-                self.rec.write(SESSION, self.lang, units, area, [strokes[i] for i in idx])
+                self.rec.write(self.session, self.lang, units, area, [strokes[i] for i in idx])
                 self.open = True
-                text, res = self.rec.neaten(SESSION, strength)
+                text, res = self.rec.neaten(self.session, strength)
                 if strength >= 1 and text:
-                    text, res = self.rec.neaten(SESSION, strength, text)
+                    text, res = self.rec.neaten(self.session, strength, text)
                 d = (key, {idx[n]: parse_points(p) for n, _, p in res}, {idx[n]: h for n, h, _ in res}, text)
                 self.done[k] = d
             out.update(d[1])
@@ -69,7 +71,7 @@ class Neat:
     def close(self):
         """the page is left: its sessions end, nothing is kept"""
         if self.open:
-            self.rec.end(SESSION)
+            self.rec.end(self.session)
         self.open = False
         self.done.clear()
 
