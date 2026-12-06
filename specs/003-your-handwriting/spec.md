@@ -147,15 +147,16 @@ their letters in the person's style where there are any (spec 007 FR-015).
   the samples app (spec 002 FR-026), **Autograph**, in the owner's session only. It opens on
   the font page (Scenario 3: the preview and its write-along field, FR-047; the styles and the
   nib; the row that opens the alphabet, FR-048; install). Below them, rows open "Write it your
-  best" (Scenario 1), "Which one is nicer?" (Scenario 2) and Neaten my writing (the app's own
-  page that draws through the neat ink layer, Scenario 4); each leads back to the font page.
+  best" (Scenario 1), "Which one is nicer?" (Scenario 2), "Which one did you write?" (spec 009,
+  a measure of the generator that teaches nothing) and Neaten my writing (the app's own page
+  that draws through the neat ink layer, Scenario 4); each leads back to the font page.
   The alphabet is a screen of its own beneath the tab, and each character's page with its
   samples (FR-033, where a single character is also learned again, FR-032) opens inside it
   (FR-048). The font's counts per character (FR-030) are in the alphabet and in the character's
   page, apart from the recognizer's coverage beneath Learn; the font page itself shows only
   how many characters are in the person's hand. A guest's session has no Autograph tab:
-  "Write it your best" is a prompt set in its Write tab, and "Which one is nicer?" isn't
-  offered there (spec 002 FR-018).
+  "Write it your best" is a prompt set in its Write tab, and "Which one is nicer?" and
+  "Which one did you write?" aren't offered there (spec 002 FR-018).
 
 ### The letter model
 
