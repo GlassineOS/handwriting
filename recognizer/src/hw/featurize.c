@@ -375,3 +375,44 @@ out:
 	free(rot); free(rs); free(s); free(idx); free(ys);
 	return rows;
 }
+
+static int cmp_iv(const void *a, const void *b)
+{
+	double x = ((const double *)a)[0], y = ((const double *)b)[0];
+	return (x > y) - (x < y);
+}
+
+int hw_lone_ink(const struct hw_stroke *s, size_t ns, double h, double *bottom, double *height)
+{
+	if (!(h > 0) || !ns) return 0;
+	double (*iv)[2] = malloc(ns * sizeof *iv);
+	if (!iv) return 0;
+	size_t n = 0;
+	double ymin = INFINITY, ymax = -INFINITY;
+	for (size_t i = 0; i < ns; i++) {
+		if (!s[i].n) continue;
+		double a = INFINITY, b = -INFINITY;
+		for (size_t k = 0; k < s[i].n; k++) {
+			if (s[i].x[k] < a) a = s[i].x[k];
+			if (s[i].x[k] > b) b = s[i].x[k];
+			if (s[i].y[k] < ymin) ymin = s[i].y[k];
+			if (s[i].y[k] > ymax) ymax = s[i].y[k];
+		}
+		iv[n][0] = a; iv[n][1] = b; n++;
+	}
+	int glyphs = 0;
+	double xmin = INFINITY, xmax = -INFINITY, right = -INFINITY;
+	qsort(iv, n, sizeof *iv, cmp_iv);
+	for (size_t i = 0; i < n; i++) {
+		if (!glyphs || iv[i][0] > right + 0.2 * h) { glyphs++; right = iv[i][1]; }
+		else if (iv[i][1] > right) right = iv[i][1];
+		if (iv[i][0] < xmin) xmin = iv[i][0];
+		if (iv[i][1] > xmax) xmax = iv[i][1];
+	}
+	free(iv);
+	double ht = ymax - ymin;
+	if (glyphs != 1 || xmax - xmin > 2 * (ht > h ? ht : h)) return 0;
+	*bottom = ymax;
+	*height = ht;
+	return 1;
+}

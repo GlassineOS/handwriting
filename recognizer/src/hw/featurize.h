@@ -41,6 +41,12 @@ long hw_features(const struct hw_stroke *s, size_t ns, float **out, struct hw_or
 long hw_features_ref(const struct hw_stroke *s, size_t ns, double h, double base, float **out,
 		     struct hw_origin **origin);
 
+/* A lone character with no guide to put it on a line: the strokes make ONE glyph (they overlap
+ * horizontally within 0.2 h, also through other strokes) and are no wide line (no tilt would be
+ * taken: width at most twice the larger of the height and h). Returns 1 then, with *bottom the
+ * ink's lowest y and *height its height (both in the ink's units); 0 else. */
+int hw_lone_ink(const struct hw_stroke *s, size_t ns, double h, double *bottom, double *height);
+
 /* The tilt (radians), core height, centre and left edge features.py would use; for
  * gestures that need the writing's scale. Returns -1 when there is no ink. */
 int hw_line_metrics(const struct hw_stroke *s, size_t ns, double *tilt, double *core,

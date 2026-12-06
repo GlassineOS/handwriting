@@ -1683,7 +1683,14 @@ area's line (or of 1 em), or from a line of writing far smaller than that its ow
 Reference); the baseline the area's guide line whose line holds the median of the
 ink's y, each guide's line running from two thirds of a line above it to a third below, so a
 comma or a descender just under its guide stays on it (`BASE`; a stored sample's guides are at
-two thirds of each of its area's lines), else the median of its y. Without any reference the ink's own core height stands in. A version 1 model
+two thirds of each of its area's lines), else, for ink of several glyphs, the median of its y. A lone
+character (one glyph: strokes overlapping horizontally within 0.2 reference heights, no wider
+than twice its height) with no guide line is read with its ink's bottom as the baseline, as the
+models are trained; ink at least 1.5 reference heights high (room for a descender, g p q y j) is
+also read with the baseline 0.8 reference heights above its bottom, and the reading whose own
+text the model finds likelier is kept (a tie: the bottom). The size weights (Size) are not
+told of this baseline: without a guide they know no place against a line, so a lone p and P
+differ by size alone. Without any reference the ink's own core height stands in. A version 1 model
 reads as before; the recognizer reads both.
 
 **gclm, version 1** (the character model, little-endian), made by the trainer's

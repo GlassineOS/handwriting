@@ -79,7 +79,7 @@ class Env:
     """A model directory and a person's home of their own (ref: a random model reading the
     reference-height features, ghm version 2)."""
 
-    def __init__(self, model_dir=None, ref=False):
+    def __init__(self, model_dir=None, ref=False, scale=None):
         self.dir = Path(tempfile.mkdtemp(prefix="hw-test-"))
         self.models = self.dir / "models"
         (self.models / "en").mkdir(parents=True)
@@ -87,7 +87,7 @@ class Env:
             shutil.copy(Path(model_dir) / "en" / "recognizer.ghm", self.models / "en" / "recognizer.ghm")
         else:
             subprocess.run([sys.executable, str(HERE / "mkmodel.py"), str(self.models / "en" / "recognizer.ghm")]
-                           + (["--ref"] if ref else []), check=True)
+                           + (["--ref"] if ref else []) + (["--scale", str(scale)] if scale else []), check=True)
         (self.models / "en" / "prompts.txt").write_text("The quick brown fox jumps over the lazy dog.\n")
         (self.models / "en" / "prompts").mkdir()
         (self.models / "en" / "prompts" / "words.txt").write_text("hello\nwater\n")
@@ -2422,8 +2422,8 @@ class ReferenceHeight(unittest.TestCase):
     """a model that reads the ink scaled by a reference height (ghm version 2, FR-018): it
     reads, its readings follow the ink's size (a version 1 model's don't), and it adapts"""
 
-    def scores(self, ref, scale, area=None, size=None, units="em", prior=None, ink=None):
-        env = Env(ref=ref)
+    def scores(self, ref, scale, area=None, size=None, units="em", prior=None, ink=None, model_scale=None):
+        env = Env(ref=ref, scale=model_scale)
         try:
             if size:
                 env.env["GLASSINE_HANDWRITING_SIZE"] = size
@@ -2528,6 +2528,61 @@ class ReferenceHeight(unittest.TestCase):
             self.assertTrue((env.store / "adaptation" / "en" / "current").exists())
         finally:
             env.close()
+
+
+class LoneBaseline(unittest.TestCase):
+    """a lone character with no guide line (a version 2 model): its baseline is its ink's bottom
+    (the models are trained so), not the median of its ink; ink tall enough for a descender
+    letter is also read with the baseline 0.8 heights above its bottom and the likelier reading
+    stays; a ruled or guided area and writing of several glyphs are unchanged"""
+
+    H = 0.2     # em units without an area: the reference height
+
+    def ink(self, tall, n=1, gap=0.5):
+        """n circles (0.2 high; the first with a stem down to 0.4 when tall), y down, the
+        ink's bottom at 0.4 when tall else 0.2"""
+        out = []
+        for g in range(n):
+            x0 = g * gap
+            circle = [(x0 + 0.1 + 0.1 * math.cos(a * math.pi / 12), 0.1 + 0.1 * math.sin(a * math.pi / 12), a * 0.01) for a in range(25)]
+            out.append(dict(INK[0], strokes=[circle] + ([[(x0 + 0.2, 0.1 + 0.1 * i, 0.5 + 0.01 * i) for i in range(4)]] if tall and g == 0 else [])))
+        return out
+
+    def sc(self, ink, area=None):
+        return ReferenceHeight.scores(self, True, 1, area=area, ink=ink, model_scale=4)
+
+    def test_short_lone_sits_on_its_bottom(self):
+        ink = self.ink(False)
+        bottom, median = 0.2, 0.1
+        none = self.sc(ink)
+        # the bottom as a guide line gives the same run; the median (the old rule) does not
+        self.assertEqual(none, self.sc(ink, "-5,-5,10,10,0,0,%g" % bottom))
+        self.assertNotEqual(none, self.sc(ink, "-5,-5,10,10,0,0,%g" % median))
+
+    def test_tall_lone_takes_the_likelier_of_two(self):
+        ink = self.ink(True)
+        bottom, median = 0.4, 0.2
+        got = self.sc(ink)[0]
+        on_bottom = self.sc(ink, "-5,-5,10,10,0,0,%g" % bottom)[0]
+        dropped = self.sc(ink, "-5,-5,10,10,0,0,%g" % (bottom - 0.8 * self.H))[0]
+        self.assertNotEqual(on_bottom, dropped)
+        self.assertIn(got, (on_bottom, dropped))
+        self.assertEqual(got, max(on_bottom, dropped))
+        self.assertNotEqual(got, self.sc(ink, "-5,-5,10,10,0,0,%g" % median)[0])
+
+    def test_guided_and_several_glyphs_unchanged(self):
+        # a ruled line still decides (the lone rule is for no guide)
+        ink = self.ink(True)
+        self.assertNotEqual(self.sc(ink), self.sc(ink, "-5,-5,10,10,1,0,0.4"))
+        # two glyphs: the median of the ink, as before
+        two = self.ink(True, n=2)
+        ys = sorted(p[1] for i in two for q in i["strokes"] for p in q)
+        # (the two circles are one sample's strokes)
+        two = [dict(INK[0], strokes=[q for i in two for q in i["strokes"]])]
+        ys = sorted(p[1] for q in two[0]["strokes"] for p in q)
+        n = len(ys)
+        med = ys[n // 2] if n % 2 else (ys[n // 2 - 1] + ys[n // 2]) / 2
+        self.assertEqual(self.sc(two), self.sc(two, "-5,-5,10,10,0,0,%g" % med))
 
 
 class Serving(unittest.TestCase):

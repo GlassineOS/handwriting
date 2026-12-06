@@ -669,6 +669,59 @@ static void test_chars(const char *file)
 	json_object_put(v);
 }
 
+/* a lone character with no guide (hw_lone_ink), and its size weights without one: no line, so a
+ * p and a P are told apart by size alone, never by a place against a line */
+static void test_lone(void)
+{
+	struct hw_ink k[3];
+	struct hw_stroke s[3];
+	double bot = 0, ht = 0;
+	/* a "p": a bowl and a stem down, one glyph; the bottom is the stem's end */
+	stroke_at(&k[0], &s[0], 50, 50, 5, 0, 0);
+	stroke_at(&k[1], &s[1], 55, 50, 0, 55, 70);
+	CHECK(hw_lone_ink(s, 2, 10, &bot, &ht) && fabs(bot - 70) < 1e-9 && fabs(ht - 25) < 0.1, "a lone p: its bottom %g, height %g", bot, ht);
+	/* an "i": a stem and its dot overlap horizontally */
+	stroke_at(&k[0], &s[0], 50, 60, 0, 50, 70);
+	stroke_at(&k[1], &s[1], 50, 52, 1, 0, 0);
+	CHECK(hw_lone_ink(s, 2, 10, &bot, &ht) && fabs(bot - 70) < 1e-9, "an i is one glyph");
+	/* two letters apart: not lone */
+	stroke_at(&k[0], &s[0], 50, 50, 5, 0, 0);
+	stroke_at(&k[1], &s[1], 80, 50, 5, 0, 0);
+	CHECK(!hw_lone_ink(s, 2, 10, &bot, &ht), "two glyphs are not lone");
+	/* 0.2 h apart or closer is one glyph; further is two */
+	stroke_at(&k[1], &s[1], 56.5, 50, 5, 0, 0);
+	CHECK(hw_lone_ink(s, 2, 10, &bot, &ht), "touching strokes are one glyph");
+	/* a line much wider than high (a tilt would be taken) is not lone */
+	stroke_at(&k[0], &s[0], 0, 50, 0, 100, 51);
+	CHECK(!hw_lone_ink(s, 1, 10, &bot, &ht), "a wide line is not lone");
+	CHECK(!hw_lone_ink(s, 0, 10, &bot, &ht) && !hw_lone_ink(s, 1, 0, &bot, &ht), "no ink, no reference: not lone");
+
+	/* a lone big glyph of the size between a small p and a capital P, the person's letters, no guide */
+	struct hw_lang l;
+	memset(&l, 0, sizeof l);
+	const char *cs = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,;:!?'-() ";
+	for (int c = 0; cs[c]; c++) l.model.charset[c] = (unsigned char)cs[c];
+	l.model.cfg.nclass = (uint32_t)strlen(cs) + 1;
+	struct hw_size_ref ref = { 0 };
+	ref.kind = HW_SIZE_PERSON; ref.x = 10; ref.c = 25; ref.xs = 14; ref.cs = 35;
+	/* ink 22 high (the middle of the lone sizes: no size shift): hangs 12 below where a guide would be */
+	stroke_at(&k[0], &s[0], 50, 60, 0, 50, 82);
+	struct hw_run r;
+	memset(&r, 0, sizeof r);
+	run_of(&l, &r, 1, "pP", (const float[]){ -0.7f, -0.7f });
+	hw_size_weigh(&l, &r, s, 1, &ref);
+	int cp = hw_class_of(&l.model, 'p'), cP = hw_class_of(&l.model, 'P');
+	CHECK(fabs(r.logp[2 * r.C + cp] - r.logp[2 * r.C + cP]) < 1e-5,
+	      "no guide: a lone p and P stay level by position (%g, %g)", r.logp[2 * r.C + cp], r.logp[2 * r.C + cP]);
+	/* with the guide the glyph hangs from, the hanging form wins the pair (the position counts) */
+	ref.has_base = 1; ref.line = 40; ref.base = 60;
+	run_of(&l, &r, 1, "pP", (const float[]){ -0.7f, -0.7f });
+	hw_size_weigh(&l, &r, s, 1, &ref);
+	CHECK(r.logp[2 * r.C + cp] > r.logp[2 * r.C + cP] + 1, "with a guide the hanging p wins its pair (%g, %g)",
+	      r.logp[2 * r.C + cp], r.logp[2 * r.C + cP]);
+	hw_run_free(&r);
+}
+
 /* look-alike letters and digits (FR-019): a field's lean decides only where the ink is unsure */
 static void test_lookalike(void)
 {
@@ -1211,6 +1264,7 @@ int main(int argc, char **argv)
 	test_head_grad();
 	test_words(tmp);
 	test_size();
+	test_lone();
 	test_lookalike();
 	test_calib();
 	test_neaten_match();

@@ -176,8 +176,8 @@ void hw_run_free(struct hw_run *r)
 	memset(r, 0, sizeof *r);
 }
 
-static int run_engine(struct hw_lang *l, const struct hw_stroke *s, size_t ns, double h, double base,
-		      struct hw_run *r)
+static int run_one(struct hw_lang *l, const struct hw_stroke *s, size_t ns, double h, double base,
+		   struct hw_run *r)
 {
 	memset(r, 0, sizeof *r);
 	r->nstrokes = ns;
@@ -204,6 +204,42 @@ static int run_engine(struct hw_lang *l, const struct hw_stroke *s, size_t ns, d
 		hw_calib_apply(r->logp, r->dec, r->T, r->C, t);
 	}
 	return 0;
+}
+
+/* The log-likelihood of the run's own greedy text (the best a reading of it can say). */
+static double own_score(const struct hw_run *r)
+{
+	int lab[HW_MAX_LABELS];
+	int n = hw_ctc_greedy(r->logp, r->T, r->C, lab, HW_MAX_LABELS);
+	double nll = hw_ctc_loss(r->logp, r->T, r->C, lab, n, NULL, 0);
+	return isfinite(nll) ? -nll : -INFINITY;
+}
+
+/* A lone character with no guide line (base NAN): the models are trained with a lone
+ * character's ink bottom on the baseline, not the median of its ink (which puts every
+ * letter at descender height). So the baseline is the ink's bottom; ink tall enough for a
+ * descender letter (g p q y j, at least LONE_TALL reference heights) is also read with the
+ * baseline LONE_DROP reference heights above its bottom, and the reading whose own text
+ * the model finds likelier wins (a tie: the bottom). Both runs have the same frames, so the
+ * scores compare. Ruled areas (a finite base) and any ink of several glyphs are unchanged. */
+#define LONE_TALL 1.5
+#define LONE_DROP 0.8
+
+static int run_engine(struct hw_lang *l, const struct hw_stroke *s, size_t ns, double h, double base,
+		      struct hw_run *r)
+{
+	double bot, ht, href = h, tilt, mid, x0;
+	if (l->model.version == HW_GHM_VERSION_REF && !isfinite(base) &&
+	    (href > 0 || !hw_line_metrics(s, ns, &tilt, &href, &mid, &x0)) && hw_lone_ink(s, ns, href, &bot, &ht)) {
+		int ret = run_one(l, s, ns, h, bot, r);
+		if (ret || r->rows <= 0 || ht < LONE_TALL * href) return ret;
+		struct hw_run d;
+		if (run_one(l, s, ns, h, bot - LONE_DROP * href, &d) || d.rows <= 0) { hw_run_free(&d); return 0; }
+		if (own_score(&d) > own_score(r)) { hw_run_free(r); *r = d; }
+		else hw_run_free(&d);
+		return 0;
+	}
+	return run_one(l, s, ns, h, base, r);
 }
 
 /* the last run, for the next request on the same strokes: a client reads, checks and keeps
