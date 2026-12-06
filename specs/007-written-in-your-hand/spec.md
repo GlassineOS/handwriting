@@ -73,7 +73,7 @@ Terms used below:
 (at least 20 words) in the samples app, **When** their style is ready and they open the font page
 on the Autograph tab, **Then** the preview shows the whole sentence in their style: the letters
 they wrote at least 3 times from their own samples, the others in their style, none in the
-base's print. The list of characters says which are "written by you" and which are "in your
+base's print. The alphabet (spec 003 FR-048) says which characters are "written by you" and which are "in your
 style, not written yet", each with a way to write it now.
 
 **Given** that font page, **When** the person installs or rebuilds Autograph, **Then** apps that
@@ -243,11 +243,11 @@ reaches a contribution.
   the person's own learned joins (spec 003 FR-044); they never add ways of joining.
 - **FR-013**: Autograph draws letters in your style in all three styles (spec 003 FR-034); in
   Brush their width follows the pressure and speed the generator wrote. They take part in the
-  cycle and the preview with their ways in equal shares (FR-012), and have no context or
+  cycle, the preview and the write-along text (spec 003 FR-047) with their ways in equal shares (FR-012), and have no context or
   neighbour rules of their own. Making them never changes the person's
   own letters.
-- **FR-014**: The font page and a character's page (spec 003 Scenario 3, FR-030, FR-033) tell the
-  three sources apart: the characters list says "written by you", "in your style, not written
+- **FR-014**: The alphabet and a character's page inside it (spec 003 Scenario 3, FR-030, FR-033,
+  FR-048) tell the three sources apart, and the font page's row to the alphabet counts them; the alphabet's keys say "written by you", "in your style, not written
   yet" or "plain"; the note under the preview counts the letters in their style, and names the
   plain ones only when there are any; a character in their style opens on writing it, with its
   generated ways shown and marked as made, not written. Marks (spec 003 FR-031) apply to the
@@ -499,8 +499,8 @@ package removed, it shows the base's letters and the sentence of FR-005.
 ## Design boards
 
 Needed in GlassineOS/ui `designs/handwriting` before implementation, each in portrait and
-landscape: the font page with letters in your style (preview, the three sources in the characters
-list, the note's count); a character in your style, not written yet; the style being worked out
+landscape: the font page with letters in your style (preview, the write-along field in your style, the
+note's count) and the alphabet with the three sources among its keys; a character in your style, not written yet; the style being worked out
 and "write a few more prompts"; the generator row on the Autograph tab with its terms, installed
 and not installed (the sentence of FR-005 and the way to install); the export page's sentence on
 letters left out; the handwriting settings with "Typed words in my hand"; the writing page at
