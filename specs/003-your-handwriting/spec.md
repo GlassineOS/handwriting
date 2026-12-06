@@ -341,28 +341,30 @@ their letters in the person's style where there are any (spec 007 FR-015).
 - **FR-048**: **The alphabet** is every character Autograph can draw: each character of the
   base (FR-045), each character the letter model has, and each character with samples, once. It
   has a screen of its own, opened from a row on the font page that says how many of them are in
-  the person's hand ("Alphabet · 46 of 96 in your hand"), with a way back to the font page. It
-  is grouped, in this order, by what the characters are: **Lowercase** (a–z), **Capitals**
-  (A–Z), **German letters** (ä ö ü Ä Ö Ü ß, shown whenever the base has them), **Digits**
-  (0–9), **Punctuation** (the marks that end, divide or quote text, including the German and
-  other quotation marks, dashes and the ellipsis), **Symbols** (@ # $ % & * + = < > ~ ^ ` | \
-  / § ° €, and the like) and **More letters** (every other letter of the base: the accented
-  Latin letters of other languages), a group appearing only when it has characters. Each
-  group has a heading with how many of its characters are in the person's hand; the keys are
-  the font page's keys of before: a plain key when the character is in the person's hand,
+  the person's hand ("Alphabet · 57 of 117 in your hand"; the count leaves out More letters,
+  below, which has its own), with a way back to the font page. It shows one group at a time,
+  picked from a row of group names, with how many of its characters are in the person's hand.
+  The groups, in this order, are **Lowercase** (a–z), **Capitals** (A–Z), **German letters**
+  (ä ö ü Ä Ö Ü ß, shown whenever the base has them), **Digits** (0–9), **Punctuation** (the
+  marks that end, divide or quote text, including the German and other quotation marks, dashes
+  and the ellipsis), **Symbols** (@ # $ % & * + = < > ~ ^ ` | \ / § ° €, and the like) and
+  **More letters** (every other letter of the base: the accented Latin letters of other
+  languages; many, so its keys come in pages), a group appearing only when it has characters.
+  The keys are the font page's keys of before: a plain key when the character is in the person's
+  hand,
   shaded with n/3 when it has a sample or two, outlined with n/3 when it has none; a character in
   the person's style, not written yet, is marked as spec 007 FR-014 says. Which characters are
   in the person's hand is the letter model's (FR-007). A character the person has samples of
   that the base lacks is in its group all the same. An empty alphabet (no characters) never
   shows: it falls back to the base's.
   - **A character opens inside the alphabet.** Tapping a key opens that character's page
-    (Scenario 3, FR-033) in the same screen, as a panel that expands under the key's group: the
-    key stays shown as the one open, the other groups fold to their headings (a tap on a
-    heading opens that group's keys again and keeps the character open), and a Close folds
-    the panel back. The panel has the page's parts as before (its versions, samples, Write more
-    and Compare) and a sample opened in it replaces the panel's body, as it did in the
-    character's own sheet; there is no separate character page apart from the alphabet. When
-    the tablet is turned, the panel sits beside the keys instead of under them.
+    (Scenario 3, FR-033) in the same screen, as a panel under the group's keys: the key stays
+    marked as the one open, the screen's head folds away to give the panel the room (the group
+    row stays, so another group's keys can be picked with the character still open), and a
+    Close folds the panel back. The panel has the page's parts (its versions, samples, Write
+    more and Compare); a sample, or a way's samples, opened in it fill the screen under the tab
+    bar until Back. There is no separate character page apart from the alphabet. When the tablet
+    is turned, the panel sits beside the keys instead of under them.
   - "Write these now" (the font page's) opens the alphabet on the first character that isn't
     covered, on Write more.
   - Nothing in the alphabet is cut off: when the groups and a panel don't fit, the screen splits
@@ -729,8 +731,9 @@ Host level:
 - the alphabet lists every character of the base, the letter model and the samples once, in
   the groups of FR-048 and in that order, with ä ö ü Ä Ö Ü ß under German letters when the
   base has them; a character with samples that the base lacks is listed; the counts in the
-  group headings and in the font page's row agree with the letter model's coverage; the
-  character list never comes from a fixed table of the app;
+  group lines and in the font page's row agree with the letter model's coverage; which
+  characters there are comes from the base, the model and the samples, not from a table in the
+  app (the app only knows the groups' names and order);
 - the write-along text is laid out by the same code as the preview sentence; an empty text
   gives the sample sentence, a text with umlauts and punctuation gives their glyphs, and a
   text beyond the preview's room is wrapped and counted;
