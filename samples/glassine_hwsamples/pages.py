@@ -1897,12 +1897,16 @@ def style_segs(cr, ui, hits, x, y, w):
 def preview_card(cr, ui, hits, x, y, w, mode, land=False):
     """the preview of the font with where the letter model stands -> its height. Upright, the
     styles take the head row's middle (an Update letters moves into it, its note under the
-    preview); turned, they sit above the keys (best_font)"""
+    preview); turned, they sit above the keys (best_font) and Update letters is alone in the
+    head row"""
     k = ui.theme
     f = ui.font or {}
     model = preview_model(ui)
     st_card = styles_shown(ui, mode) and not land
-    act_head = st_card and mode == "outdated"
+    # Update letters takes the head row's right end: upright with the styles in the middle, turned
+    # alone (the turned column's pages are short: a row of its own would push the name block off
+    # its first page)
+    act_head = mode == "outdated" and (st_card or land)
     rel = ui.relearn[0] if ui.relearn else ""
     if mode == "learning":
         note_ = "Learning your letters… %d%%" % round(100 * ui.letters_progress())
@@ -1919,6 +1923,8 @@ def preview_card(cr, ui, hits, x, y, w, mode, land=False):
     iw = w - 36
     show = bool(model) and mode != "learning"
     pv_h = 112 if land else 56
+    if land and ui.font_style == "calligraphy" and styles_shown(ui, mode):
+        pv_h = 84                       # the nib angle's row is under the styles: the turned column's first page keeps its room
     if show:
         xh = hand_fit(model, FV.along_shown(ui.along_text), 22 if not land else 18, iw, pv_h)
         body = pv_h
@@ -1934,12 +1940,10 @@ def preview_card(cr, ui, hits, x, y, w, mode, land=False):
     tail = ""
     if mode == "relearn":
         tail = "The preview shows the new %s when this is done." % rel
-        if land and (f.get("status") or {}).get("font"):
-            tail += " Your installed font stays as it is until you update it."
-    elif act_head:
+    elif act_head and not land:
         tail = "You wrote more since. Update letters, or it does this on its own while the tablet charges."
     th_ = PT.measure(cr, tail, k["sub"], maxw=iw, wrap=True)[1] + 8 if tail else 0
-    hh = BTN_H if st_card else 22
+    hh = BTN_H if st_card or act_head else 22
     ph = 14 + hh + 10 + body + (12 + extra if extra else 0) + th_ + 16
     soft_box(cr, k, x, y, w, ph)
     lw, _ = lbl(cr, k, "Preview", x + 18, y + 16 + (hh - 22) / 2)
@@ -1982,23 +1986,31 @@ def preview_card(cr, ui, hits, x, y, w, mode, land=False):
     return ph
 
 
-def font_status_line(ui, mode):
+def font_status_parts(ui, mode):
+    """what the font's state says as (the short head, what joins it to the rest, the rest): the head
+    alone is what the turned page's first page has room for (font_name_block)"""
     st = (ui.font or {}).get("status") or {}
     inst = st.get("font")
     if ui.font_busy == "making":
-        return "Updating Autograph… The tablet stays usable meanwhile."
+        return "Updating Autograph…", " ", "The tablet stays usable meanwhile."
     if ui.font_busy == "waiting":
-        return "Autograph is updated once %s is learned again." % (ui.relearn[0] if ui.relearn else "the letter")
+        return "Autograph is updated once %s is learned again." % (ui.relearn[0] if ui.relearn else "the letter"), "", ""
     # the three styles go in together, under one name (FR-034); it updates itself while the
     # tablet charges (FR-011)
     if not inst:
-        return "Not installed yet: it installs itself in a moment. Only you have it; it is never contributed."
+        return "Not installed yet", ": ", "it installs itself in a moment. Only you have it; it is never contributed."
+    head = "Version %d" % inst[1]
     if mode in ("outdated", "relearn", "relearned"):
-        return "Version %d. It takes your new letters while the tablet charges, or now with Update." % inst[1]
+        return head, ". ", "It takes your new letters while the tablet charges, or now with Update."
     if ui.nib_changed():
-        return "Version %d. Update puts the new nib angle in it." % inst[1]
-    return ("Version %d. Apps list it as Autograph, in all three styles. Only you have it; Export gives you a copy "
-            "under a name of your own." % inst[1])
+        return head, ". ", "Update puts the new nib angle in it."
+    return head, ". ", ("Apps list it as Autograph, in all three styles. Only you have it; Export gives you a copy "
+                        "under a name of your own.")
+
+
+def font_status_line(ui, mode):
+    head, join, rest = font_status_parts(ui, mode)
+    return head + (join + rest if rest else "")
 
 
 def font_stale(ui, mode):
@@ -2023,7 +2035,19 @@ def font_name_block(cr, ui, hits, x, y, w, mode, stacked=False):
     PT.text(cr, ui.font_shown_name(), k["row"], nx, y, k.ink, weight=600,
             maxw=w - (nx - x) - (0 if stacked else rw + uw + 22))
     line = font_status_line(ui, mode)
-    if stacked:
+    if stacked and LAND[0]:
+        # the turned column: its first page holds the name, the version, Export and Update; what
+        # the version says further comes under them (the pages' cut falls between the two)
+        head, join, rest = font_status_parts(ui, mode)
+        _, lh = PT.text(cr, head, k["sub"], x, y + 30, k.ink, maxw=w, wrap=True)
+        by = y + 30 + lh + 10
+        btn(cr, k, hits, x, by, "Export", rename, w=rw)
+        btn(cr, k, hits, x + rw + 10, by, "Update", update, pri=True, w=uw)
+        y = by + BTN_H + 12
+        if rest:
+            _, th = PT.text(cr, rest[:1].upper() + rest[1:], k["sub"], x, y, k.soft, maxw=w, wrap=True)
+            y += th + 12
+    elif stacked:
         _, lh = PT.text(cr, line, k["sub"], x, y + 30, k.ink, maxw=w, wrap=True)
         btn(cr, k, hits, x, y + 30 + lh + 12, "Export", rename, w=rw)
         btn(cr, k, hits, x + rw + 10, y + 30 + lh + 12, "Update", update, pri=True, w=uw)
@@ -2151,14 +2175,17 @@ def along_top(cr, ui, hits, w, h=None, head=True):
 
 def along_bottom(cr, ui, hits, w, h, canvas):
     """under the write-along field: what it does and Clear, the way to the alphabet, the name
-    and Export, the rest of Autograph, Update -> the height"""
+    and Export, the rest of Autograph, Update -> the height. In the turned column (a few
+    hundred pixels a page) the name, the version, Export and Update come first, so that the
+    column's first page holds them, and the rest follows on the next pages"""
     k = ui.theme
     fill(cr, k, w, h)
     PG.body(cr, 0)
     cw = w - 2 * PAD
     narrow = cw < NARROW
     has_ink = bool(canvas and canvas.strokes)
-    y = 12
+    first = bool(LAND[0] and narrow and ui.font)
+    y = font_name_block(cr, ui, hits, PAD, 0, cw, font_mode(ui), stacked=True) + 12 if first else 12
     clear_w = btn_w(cr, k, "Clear")
     note = ("The preview shows what you wrote, in Autograph." if ui.along_text
             else "Write anything: the preview shows it in Autograph.")
@@ -2189,7 +2216,8 @@ def along_bottom(cr, ui, hits, w, h, canvas):
     if miss and narrow:
         btn(cr, k, hits, PAD, y, "Write these now", ui.write_missing, icon_name="edit", w=bw, fit=True)
         y += BTN_H + 10
-    y = font_name_block(cr, ui, hits, PAD, y, cw, mode, stacked=narrow) + 12
+    if not first:
+        y = font_name_block(cr, ui, hits, PAD, y, cw, mode, stacked=narrow) + 12
     y = font_parts(cr, ui, hits, PAD, y, cw, stacked=narrow) + 12
     if ui.msg:
         _, th = PT.text(cr, ui.msg, k["sub"], PAD, y, k.ink, maxw=cw, wrap=True)

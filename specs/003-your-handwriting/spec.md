@@ -150,6 +150,11 @@ their letters in the person's style where there are any (spec 007 FR-015).
   best" (Scenario 1), "Which one is nicer?" (Scenario 2), "Which one did you write?" (spec 009,
   a measure of the generator that teaches nothing) and Neaten my writing (the app's own page
   that draws through the neat ink layer, Scenario 4); each leads back to the font page.
+  With the tablet turned, the page's column is split in pages (spec 002 FR-026) and its first
+  page holds what the person acts on: the preview (with Update letters where the letters are
+  behind) above, and below it the font's name, its version, Export and Update; the write-along
+  field's note and Clear, the row that opens the alphabet and the rest of Autograph follow on the
+  next pages.
   The alphabet is a screen of its own beneath the tab, and each character's page with its
   samples (FR-033, where a single character is also learned again, FR-032) opens inside it
   (FR-048). The font's counts per character (FR-030) are in the alphabet and in the character's

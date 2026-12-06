@@ -3498,6 +3498,40 @@ class Split(unittest.TestCase):
                             self.assertGreater(end, h + self.PG.SLACK, (voice, px, s, name))
                     restore()
 
+    def test_font_page_turned_update_on_first_page(self):
+        """the font page turned, at Default: the name, the version, Export and Update are in the column's
+        first page (a tap target there, not behind the pager), and Update letters is in the preview's, in
+        each look and in every state of the font page"""
+        U, S = self.U, self.S
+        fac = S.factor(self.PANEL, 100)
+        for voice in ("white", "editorial", "stationery"):
+            for px in ((1872, 1300), (2496, 1404)):
+                W, H = px[0] / fac, px[1] / fac
+                for s in ("font.current", "font.installed", "font.outdated", "font.relearn", "font.style-calligraphy",
+                          "font.style-brush", "font.along"):
+                    with self.subTest(voice=voice, size=px, screen=s):
+                        u = U.demo(s, voice)
+                        S.set_voice_metrics(self.V.voice(u.theme.name), S.mm_per_px(fac, self.PANEL), 1.0)
+                        first = {}
+                        for name, key, w, h, draw in self.regions(u, W, H, U.Drawn(None)):
+                            if not name.startswith("side"):
+                                continue
+                            u.flow.pop(key, None)
+                            self.ink(draw)
+                            _, hits = self.ink(draw)         # the first page
+                            first[name] = {fn for *_, fn in hits.boxes}
+                            for x, y, bw, bh, fn in hits.boxes:
+                                self.assertTrue(-0.5 <= x and x + bw <= w + 0.5 and -0.5 <= y and y + bh <= h + 0.5,
+                                                (name, x, y, bw, bh, w, h))
+                        both = first["side top"] | first["side bottom"]
+                        self.assertIn(u.export_font, first["side bottom"])
+                        if s in ("font.outdated", "font.relearn"):          # Update is on only where the font is behind
+                            self.assertIn(u.make_font, first["side bottom"])
+                        if s == "font.outdated":
+                            self.assertIn(u.build_letters, first["side top"])
+                        self.assertNotIn(u.open_alphabet, first["side top"])
+                        self.assertTrue(both)
+
     def test_page_shown_starts_again(self):
         """the page shown of a split is kept while the screen stays, and starts at the first
         when another page or view is opened"""
