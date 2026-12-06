@@ -284,7 +284,7 @@ export them as one file in the sample format; nothing leaves the device otherwis
   "Your samples", the sample view of their own samples (Scenario 6): look at one, delete it,
   erase all and export, with no import. Counts are today's and the total. Not offered: the
   Autograph and Learn tabs, so neither Coverage, Adapt and the learning progress, nor the
-  font, "Which one is nicer?" and Neaten my writing; and no own word list. A font is
+  font, "Which one is nicer?", "Which one did you write?" (spec 009) and Neaten my writing; and no own word list. A font is
   installed for the whole account and neatening works on the account's pen ink, so either
   would put the guest's hand into the owner's apps; an adaptation or a letter model of a
   guest's samples would serve no one on this device and cost power; the own word list is a
