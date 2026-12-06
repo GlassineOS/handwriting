@@ -2380,6 +2380,21 @@ def gtk_rect(r, z):
     return (x0, y0, x1 - x0, y1 - y0)
 
 
+def first_size():
+    """The window's size before sway has configured it: the output's logical size (the compositor's
+    configure wins as soon as it arrives), the design size W0 x H0 only with no monitor known.
+    A fixed design size here made the first frame the wrong size on any output not at scale 2."""
+    try:
+        d = Gdk.Display.get_default()
+        m = d.get_primary_monitor() or d.get_monitor(0)
+        g = m.get_geometry()
+        if g.width > 0 and g.height > 0:
+            return g.width, g.height
+    except Exception:
+        pass
+    return W0, H0
+
+
 class Window(Gtk.ApplicationWindow):
     """a writing page is its parts (layout()) around the writing area, each its own widget;
     every other page is one self-drawn widget"""
@@ -2389,7 +2404,7 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, app, ui):
         super().__init__(application=app, title="Handwriting")
         self.ui = ui
-        self.set_default_size(W0, H0)
+        self.set_default_size(*first_size())
         self.stack = Gtk.Stack()
         overlay = Gtk.Overlay()
         overlay.add(self.stack)
