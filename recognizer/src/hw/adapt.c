@@ -454,8 +454,12 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 				double base = s.area.set && s.area.line > 0 ? s.area.box[1] + s.area.line * 2 / 3 : NAN, b;
 				hw_size_ref_for(lang, &s.units, &s.area, base, &ref);
 				double h = hw_size_ref_height(&ref, st, s.nstrokes, &b), tilt, mid, x0;
-				if (h > 0 || !hw_line_metrics(st, s.nstrokes, &tilt, &h, &mid, &x0))
+				if (h > 0 || !hw_line_metrics(st, s.nstrokes, &tilt, &h, &mid, &x0)) {
+					/* a lone character with no guide: its bottom is the baseline, as when it is read (recog.c) */
+					double bot, ht;
+					if (!isfinite(b) && hw_lone_ink(st, s.nstrokes, h, &bot, &ht)) b = bot;
 					rows = hw_features_ref(st, s.nstrokes, h, b, &feats, NULL);
+				}
 			} else if (st)
 				rows = (hw_sample_strokes(&s, st), hw_features(st, s.nstrokes, &feats, NULL));
 			free(st);

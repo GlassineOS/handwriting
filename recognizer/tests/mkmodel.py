@@ -3,12 +3,13 @@
 """A random-weight base model (.ghm) for tests: no training, no blob in git.
 
     mkmodel.py OUT.ghm [--seed N] [--conv C] [--hidden H] [--strided S] [--ref] [--kind K] [--aligner]
-                       [--charset CHARS] [--bias C]
+                       [--charset CHARS] [--bias C] [--scale S]
 
 --ref: version 2, a model reading the reference-height features (6 per row).
 --kind: the kind recorded in the header (recognizer, aligner; none: not recorded, as files
 from before it was). --aligner: a point aligner's shape (one strided convolution, no space,
-kind aligner). --charset: another character set. --bias C: the output layer leans to C.
+kind aligner). --scale: the weights S times larger (a model that reacts more to its input).
+--charset: another character set. --bias C: the output layer leans to C.
 
 The character set is the English one of the trainer (kept in step by test-train-sync).
 """
@@ -32,6 +33,7 @@ def main():
     ap.add_argument("--aligner", action="store_true")
     ap.add_argument("--charset")
     ap.add_argument("--bias")
+    ap.add_argument("--scale", type=float, default=1.0)
     a = ap.parse_args()
     chars = CHARS
     if a.aligner:
@@ -43,7 +45,7 @@ def main():
     k, c1, conv, H, nclass = 5, a.conv // 2, a.conv, a.hidden, len(chars) + 1
 
     def w(n, fan_in):
-        b = (3.0 / fan_in) ** 0.5
+        b = a.scale * (3.0 / fan_in) ** 0.5
         return [rng.uniform(-b, b) for _ in range(n)]
 
     data = [10.0, 10.0, 1.0, 1.0, 1.0] + [1.0] * (nfeat - 5)
