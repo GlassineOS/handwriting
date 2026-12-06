@@ -50,7 +50,7 @@ from glassine_ui import paint as PT  # noqa: E402
 from glassine_ui import size as S  # noqa: E402
 from glassine_ui import voices  # noqa: E402
 
-from . import APP_ID, client, flow, fontview, models as M, neat as N, pages, paging as PG, prompts as P, writers as WR  # noqa: E402
+from . import APP_ID, client, flow, fontview, models as M, neat as N, pages, paging as PG, prompts as P, spot as SP, writers as WR  # noqa: E402
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
 
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
@@ -251,6 +251,7 @@ class UI:
         self.letters_loading = 0        # letters status reads running (off the worker)
         self.letters_then = []          # what waits for the build running now
         self.pick = None                # {"a": (id, strokes, k), "b": ..., "chosen": i}
+        self.spot = None                # Which one did you write? (spec 009): {"phase": load|none|round|result, ...}
         # the character sheet over the font page (spec 003 FR-031, FR-033): new_sheet()
         self.sheet = None
         self.relearn = None             # (char, done, total) while one character is learned again
@@ -296,6 +297,7 @@ class UI:
         self.picking_licence, self.licence_pick, self.saved = False, None, None
         self.earlier, self.earlier_out, self.reviewing, self.ep = [], set(), False, 0
         self.confirm, self.sets_open, self.best, self.pick, self.pick_loading = None, False, None, None, False
+        self.spot = None
         self.lang_open = False
         self.sample_lang, self.lang_counts, self.total_all = {}, {}, 0
         self.msg, self.loaded, self.cov_loaded = "", False, False
@@ -616,6 +618,7 @@ class UI:
         self.exporting = None
         self.best = "font" if page == "font" else None
         self.pick = None
+        self.spot = None
         if page != "write" and not self.demo:
             self.refresh()
         if page == "font":
@@ -930,6 +933,8 @@ class UI:
                 "Contribute.")
         if not self.guest:
             text += " What it has already learned stays until it learns again. Other writers’ samples are kept."
+            if SP.read_answers()[1]:
+                text += " Your answers in Which one did you write? go too; pair sets are kept."
         self.confirm = ("Erase all %d samples?" % n, text, "Erase all", self.erase_all)
         self.redraw()
 
@@ -937,9 +942,14 @@ class UI:
         self.confirm = None
         cli, wr = self.cli, self.writer
 
+        owner = not self.guest
+        self.spot = None
+
         def go():
             n = cli.erase()
             wr.forgotten()
+            if owner:                   # the answers of Which one did you write? go with the samples (spec 009 FR-016)
+                SP.erase_answers()
             return n
         self.inks.clear()
         self.run(go, lambda n: (setattr(self, "msg", "%d samples erased." % n), self.refresh()))
@@ -1833,6 +1843,121 @@ class UI:
 
     def picks_today(self):
         return self.state.picks.get(flow.today(), 0)
+
+    # ---------------------------------------------------------- Which one did you write? (spec 009)
+
+    def start_spot(self):
+        """the row on the Autograph tab, the owner's session only (FR-001); the pair sets are
+        looked for again each time the page opens"""
+        if self.guest:
+            return
+        self.go("font")
+        self.best = "spot"
+        self.spot = {"phase": "load"}
+        self.redraw()
+        if self.demo:
+            return
+
+        def get():
+            use, found = SP.scan()
+            return use, found, SP.read_answers()
+        self.run(get, self.spot_found)
+
+    def spot_found(self, r):
+        use, found, (_, answers) = r
+        if self.best != "spot":
+            return
+        if use is None:
+            self.spot = {"phase": "none", "unused": [f for f in found if not f["ok"]], "found": bool(found)}
+            return
+        items = SP.make_round(use, SP.answered_ids(answers, use["id"]))
+        self.spot = {"phase": "round", "set": use, "round": SP.Round(use, items)}
+
+    def spot_answer(self, choice):
+        """a tap on a side or on Can't tell: one answer, on disk before the next pair is drawn; nothing
+        on the screen says whether it was right (FR-010)"""
+        sp = self.spot
+        if not sp or sp.get("phase") != "round":
+            return
+        rd = sp["round"]
+        if not SP.set_exists(rd.set):       # the set was removed while the round ran (edge case): as Stop
+            return self.spot_stop()
+        try:
+            rd.answer(choice)
+        except OSError as e:
+            self.msg = "Couldn’t keep that answer: %s" % e
+            return self.redraw()
+        if rd.done:
+            self.spot_result()
+        else:
+            self.redraw()
+
+    def spot_answer_left(self):
+        self.spot_answer("left")
+
+    def spot_answer_right(self):
+        self.spot_answer("right")
+
+    def spot_cant(self):
+        self.spot_answer("cant")
+
+    def spot_undo(self):
+        sp = self.spot
+        if sp and sp.get("phase") == "round" and sp["round"].undo():
+            self.redraw()
+
+    def spot_stop(self):
+        """ends the round with what has been answered; with nothing answered, back to Autograph (or the
+        no-set page when the set is gone)"""
+        sp = self.spot
+        if not sp or sp.get("phase") != "round":
+            return
+        rd = sp["round"]
+        rd.stopped = True
+        if rd.made:
+            return self.spot_result()
+        if SP.set_exists(rd.set):
+            return self.open_best()
+        self.start_spot()
+
+    def spot_result(self):
+        sp = self.spot
+        rd = sp["round"]
+        sp.update(phase="result", counts=rd.counts(), totals=SP.totals(SP.read_answers(rd.path)[1], rd.set["id"]))
+        self.msg = ""
+        self.redraw()
+
+    def spot_again(self):
+        self.start_spot()
+
+    def spot_export(self):
+        """Export the counts: numbers only (FR-015), saved the way an export of samples is, in Documents"""
+        meta, answers = SP.read_answers()
+        sets = [self.spot["set"]] if self.spot and self.spot.get("set") else []
+        path = free_name(os.path.join(documents_dir(), "Handwriting"), "handwriting-spot-counts", ".json")
+        try:
+            SP.write_counts(path, SP.count_file(answers, meta, sets))
+        except OSError as e:
+            self.msg = "Couldn’t save the counts: %s" % e
+        else:
+            self.msg = "Saved in Documents › Handwriting as " + os.path.basename(path)
+        self.redraw()
+
+    def ask_erase_spot(self):
+        self.confirm = ("Erase these answers?", "The answers to this pair set are removed from this tablet for "
+                        "good. The pair set itself is kept.", "Erase answers", self.erase_spot)
+        self.redraw()
+
+    def erase_spot(self):
+        self.confirm = None
+        sp = self.spot
+        if sp and sp.get("set"):
+            SP.erase_set_answers(SP.answers_path(), sp["set"]["id"])
+            if sp.get("round"):
+                sp["round"].made = []
+            sp.update(counts=SP.tally([]), totals=SP.tally([]))
+            self.msg = "The answers to this pair set are erased."
+        self.redraw()
 
     # ---------------------------------------------------------- donation
 
@@ -2753,7 +2878,8 @@ SCREENS = ("wizard.welcome", "wizard.try", "wizard.try-done", "wizard.samples", 
            "wizard.licence", "wizard.ready", "write.prompt", "write.ink", "write.kept", "write.check", "write.sentence",
            "write.sets", "samples.list", "samples.detail", "samples.delete", "coverage", "learn.few", "learn.waiting",
            "learn.running", "learn.better", "learn.kept", "best.write", "best.quick", "best.careful",
-           "best.pick", "font.none", "font.learning", "font.current", "font.installed", "font.outdated",
+           "best.pick", "best.spot", "best.spot-char", "best.spot-sentence", "best.spot-result", "best.spot-none",
+           "best.spot-unused", "font.none", "font.learning", "font.current", "font.installed", "font.outdated",
            "font.rename", "font.relearn", "font.style-calligraphy", "font.style-brush", "font.along",
            "alphabet.lower", "alphabet.german", "alphabet.punct", "alphabet.more", "char.versions", "char.samples", "char.write", "char.pick", "char.missing",
            "char.sample", "char.redo", "char.delete", "char.version-samples",
@@ -2870,6 +2996,39 @@ DEMO_OCC = (("t", 0, "usable", 0), ("that", 0, "usable", 0), ("water", 2, "usabl
             ("tree", 0, "usable", 0), ("sit", 2, "usable", 0), ("its", 1, "usable", 1), ("left", 3, "usable", 0),
             ("cat", 2, "usable", 2), ("top", 0, "usable", 0))
 DEMO_READ = {"little": "litle", "street": "stveet"}
+
+
+def demo_spot(ui, sub):
+    """Which one did you write?: made-up inks of a made-up set (no one's real writing)"""
+    import datetime
+    text = {"spot-char": ("g", "char"), "spot-sentence": ("pack my box with five dozen jugs", "sentence")}.get(
+        sub, ("quiet", "word"))
+    clean = lambda ink: [[(p[0], p[1]) for p in st] for st in ink]
+    s = {"id": "0" * 32, "name": "Garden pairs", "generator": "2", "made": datetime.datetime(2026, 11, 29),
+         "made_text": "2026-11-29", "pairs": [], "skipped": {}, "path": os.devnull}
+    items = [{"pair": "p%d" % i, "kind": text[1], "own_left": bool(i % 2), "left": clean(demo_ink(text[0], 3 + i)[0]),
+              "right": clean(demo_ink(text[0], 11 + i)[0])} for i in range(12)]
+    rd = SP.Round(s, items, os.devnull)
+    if sub == "spot-none" or sub == "spot-unused":
+        ui.spot = {"phase": "none", "found": sub == "spot-unused", "unused": [] if sub == "spot-none" else [
+            {"label": "Autumn pairs", "reason": SP.NEWER}, {"label": "Test pairs", "reason": SP.HELD_BACK},
+            {"label": "Short pairs", "reason": SP.small(4)}]}
+        return
+    if sub == "spot-result":
+        def rec(kind, own, choice, first=True):
+            return ({"set": s["id"], "pair": "x", "kind": kind, "own": own, "choice": choice, "day": "2026-12-01"}, first)
+        made = ([rec("char", "left", "left")] * 3 + [rec("char", "left", "right")] + [rec("word", "left", "left")] * 2 +
+                [rec("word", "left", "right")] * 2 + [rec("sentence", "left", "left")] * 2 +
+                [rec("sentence", "left", "right")] + [rec("char", "left", "cant")])
+        rd.made = made
+        tot = SP.tally([rec("char", "left", "left")] * 14 + [rec("char", "left", "right")] * 6 +
+                       [rec("word", "left", "left")] * 9 + [rec("word", "left", "right")] * 9 +
+                       [rec("sentence", "left", "left")] * 8 + [rec("sentence", "left", "right")] * 8 +
+                       [rec("word", "left", "cant", False)] * 2 + [rec("word", "left", "cant")] * 3)
+        ui.spot = {"phase": "result", "set": s, "round": rd, "counts": rd.counts(), "totals": tot}
+        return
+    rd.made = [None] * 2        # "3 of 12"
+    ui.spot = {"phase": "round", "set": s, "round": rd}
 
 
 def demo(screen, voice="white"):
@@ -3006,6 +3165,10 @@ def demo(screen, voice="white"):
             ui.fresh, ui.result = 0, ("result", ["kept", "0.182", "0.121", "120", "28"])
         elif sub == "kept":
             ui.fresh, ui.result = 0, ("result", ["rejected", "0.121", "0.127", "120", "28"])
+    elif sec == "best" and sub.startswith("spot"):
+        ui.page = ui.tab = "font"
+        ui.best = "spot"
+        demo_spot(ui, sub)
     elif sec == "best":
         if sub == "pick":
             ui.page = ui.tab = "font"

@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-from glassine_hwsamples import APP_ID, client, flow, prompts as P  # noqa: E402
+from glassine_hwsamples import APP_ID, client, flow, prompts as P, spot as SP  # noqa: E402
 
 BIN = str(Path(os.environ.get("HW_BIN") or ROOT.parent / "recognizer" / "glassine-handwriting").resolve())
 MKMODEL = ROOT.parent / "recognizer" / "tests" / "mkmodel.py"
@@ -1122,9 +1122,8 @@ class Alphabet(Case):
             self.assertEqual(u.alpha_group_id(), gid)
 
 
-class Pages(Case):
-    """the UI object on a real recognizer (no window): the first start, Your best, Which one
-    is nicer?, deleting from the samples and the donation (needs GTK and glassine_ui)"""
+class PagesBase(Case):
+    """the UI object on a real recognizer (no window; needs GTK and glassine_ui)"""
 
     def setUp(self):
         Case.setUp(self)
@@ -1168,6 +1167,11 @@ class Pages(Case):
         u.submit(ink(self.rng, n=max(3, len(p.text))), "device:6.2", (0, 0, 702, 300, 96, 0), p)
         self.settle(u)
         return u.writer.shown
+
+
+class Pages(PagesBase):
+    """the UI object on a real recognizer (no window): the first start, Your best, Which one
+    is nicer?, deleting from the samples and the donation (needs GTK and glassine_ui)"""
 
     def test_first_start_and_decline(self):
         u = self.make()
@@ -2480,6 +2484,620 @@ class Window(Case):
                                 ("again", 0, True, "font"), ("private", True, True, True), ("added", "Rose", False, ""),
                                 ("guest", "wizard", "g-hello"), ("wrote", "kept"), ("finished", False, "Rose", 1, True)])
         self.assertEqual(self.e.cli.samples(), [])          # the guest's sample is in their store alone
+
+
+# ---------------------------------------------------------------- Which one did you write? (spec 009)
+
+
+def spot_doc(per_kind=8, sid="a1b2c3d4e5f60718", made="2026-11-29", name="Garden pairs", gen="gen-2.1",
+             base=100000.0, sizes=None):
+    """a hand-made pair set of stand-in strokes. Every coordinate and time is a distinct number
+    far above any count, every text and pair id a distinct string, so a search for them can't hit
+    a count by chance"""
+    sizes = sizes or {k: per_kind for k in SP.KINDS}
+    pairs, n = [], 0
+    for kind, count in sizes.items():
+        for i in range(count):
+            n += 1
+
+            def ink(off):
+                return {"strokes": [[[base + n * 10 + off + j * 0.125, base + n * 7 + off, base + 5000 + n * 10 + j]
+                                     for j in range(4)]]}
+            pairs.append({"id": "pairid-%04d" % n, "kind": kind, "text": "stand-in text %d zq" % n, "held_back": True,
+                          "own": "ab"[n % 2], "a": ink(0.5), "b": ink(3.5)})
+    return {"id": sid, "format": 1, "name": name, "made": made, "generator": gen, "pairs": pairs}
+
+
+def put_set(folder, doc, raw=None):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "set.json").write_text(raw if raw is not None else json.dumps(doc))
+    return folder
+
+
+def secrets_of(doc):
+    """every string and number of the set's text and ink"""
+    out = set()
+    for p in doc["pairs"]:
+        out |= {p["id"], p["text"]}
+        for side in ("a", "b"):
+            for st in p[side]["strokes"]:
+                for pt in st:
+                    out |= {repr(v) for v in pt}
+    return out
+
+
+def water(sizes, n):
+    """the kinds' shares of n pairs as even as the set allows, worked out the plain way"""
+    got = [0] * len(sizes)
+    for _ in range(min(n, sum(sizes))):
+        i = min((j for j in range(len(sizes)) if got[j] < sizes[j]), key=lambda j: got[j])
+        got[i] += 1
+    return sorted(got)
+
+
+class Spot(unittest.TestCase):
+    """spec 009: pair sets, rounds, answers and the counts that may leave (toolkit-free)"""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="hw-spot-test-"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.root = self.dir / "pairs"
+        self.ans = str(self.dir / "spot" / "answers.jsonl")
+
+    def scan(self):
+        return SP.scan(str(self.root))
+
+    def test_no_set(self):
+        self.assertEqual(self.scan(), (None, []))               # no place at all
+        self.root.mkdir()
+        self.assertEqual(self.scan(), (None, []))
+        (self.root / "a-file").write_text("{}")                 # only folders are read
+        self.assertEqual(self.scan(), (None, []))
+
+    def test_unusable_sets_have_a_reason(self):
+        good = spot_doc(2)                                      # 6 pairs: usable
+        put_set(self.root / "good", good)
+        put_set(self.root / "damaged-garbage", None, "{not json")
+        put_set(self.root / "damaged-empty", None, "")
+        put_set(self.root / "damaged-list", None, "[1, 2]")
+        (self.root / "damaged-nofile").mkdir()
+        bad = spot_doc(3)
+        del bad["pairs"][0]["kind"]
+        put_set(self.root / "damaged-pair", bad)
+        dup = spot_doc(3)
+        dup["pairs"][1]["id"] = dup["pairs"][0]["id"]
+        put_set(self.root / "damaged-dup", dup)
+        for k, v in (("id", 5), ("name", ""), ("made", "yesterday"), ("generator", None), ("pairs", {}), ("format", "1")):
+            d = spot_doc(2)
+            d[k] = v
+            put_set(self.root / ("damaged-" + k), d)
+        newer = spot_doc(3)
+        newer["format"] = 2
+        put_set(self.root / "newer", newer)
+        small = spot_doc(1, sizes={"char": 5})
+        put_set(self.root / "small", small)
+        nohb = spot_doc(3)
+        nohb["pairs"][4]["held_back"] = False
+        put_set(self.root / "nohb", nohb)
+        missing = spot_doc(3)
+        del missing["pairs"][2]["held_back"]
+        put_set(self.root / "nohb-missing", missing)
+        use, found = self.scan()
+        self.assertEqual(use["id"], good["id"])
+        by = {r["folder"]: r for r in found}
+        self.assertTrue(by["good"]["ok"])
+        for n, r in by.items():
+            if n.startswith("damaged"):
+                self.assertEqual((n, r["ok"], r["key"], r["reason"]), (n, False, "damaged", SP.DAMAGED))
+        self.assertEqual((by["newer"]["key"], by["newer"]["reason"]), ("newer", SP.NEWER))
+        self.assertEqual((by["small"]["key"], by["small"]["reason"]), ("small", SP.small(5)))
+        for n in ("nohb", "nohb-missing"):
+            self.assertEqual((by[n]["key"], by[n]["reason"]), ("held-back", SP.HELD_BACK))
+        # with nothing else installed none is used, and each is listed with its reason
+        shutil.rmtree(self.root / "good")
+        use, found = self.scan()
+        self.assertIsNone(use)
+        self.assertTrue(found and all(not r["ok"] and r["reason"] for r in found))
+        # a set named in the reason's list is called by the name it gives itself when it can be read
+        self.assertEqual({r["folder"]: r["label"] for r in found}["newer"], "Garden pairs")
+        self.assertEqual({r["folder"]: r["label"] for r in found}["damaged-garbage"], "damaged-garbage")
+
+    def test_pairs_dropped_or_skipped(self):
+        d = spot_doc(3)                                         # 9 pairs
+        d["pairs"][0]["b"] = d["pairs"][0]["a"]                 # the imitation reproduced the strokes
+        d["pairs"][1]["a"] = {"strokes": []}                    # empty
+        d["pairs"][2]["b"] = {"strokes": [[]]}                  # an empty stroke
+        d["pairs"][3]["a"]["strokes"][0][1] = [1e9, 2.0, 3.0]   # out of range
+        d["pairs"][4]["b"]["strokes"][0][0] = ["x", 2.0]        # not a number
+        put_set(self.root / "s", d)
+        use, found = self.scan()
+        self.assertIsNone(use)                                  # 4 left: too small, and it says what was skipped
+        self.assertEqual(found[0]["key"], "small")
+        self.assertIn("5 skipped", found[0]["reason"])
+        d = spot_doc(4)                                         # 12 pairs: 2 skipped leave 10
+        d["pairs"][0]["b"] = d["pairs"][0]["a"]
+        d["pairs"][1]["a"] = {"strokes": []}
+        put_set(self.root / "s", d)
+        use, _ = self.scan()
+        self.assertEqual(len(use["pairs"]), 10)
+        self.assertEqual(use["skipped"], {"undrawable": 1, "identical": 1})
+        self.assertNotIn(d["pairs"][0]["id"], [p["id"] for p in use["pairs"]])
+        # exactly six usable pairs are enough
+        put_set(self.root / "s", spot_doc(2))
+        self.assertEqual(len(self.scan()[0]["pairs"]), 6)
+
+    def test_newest_set_is_used(self):
+        put_set(self.root / "old", spot_doc(3, sid="old-set-0001", made="2026-01-05"))
+        put_set(self.root / "new", spot_doc(3, sid="new-set-0002", made="2026-11-29T08:00:00Z"))
+        put_set(self.root / "mid", spot_doc(3, sid="mid-set-0003", made="2026-06-01"))
+        newer = spot_doc(3, sid="fut-set-0004", made="2027-01-01")
+        newer["format"] = 9                                     # newer by date, but unreadable: not used
+        put_set(self.root / "fut", newer)
+        use, found = self.scan()
+        self.assertEqual(use["id"], "new-set-0002")
+        self.assertEqual(sorted(r["folder"] for r in found if r["ok"]), ["mid", "new", "old"])
+
+    def test_rounds(self):
+        rng = random.Random(2009)
+        cases = [spot_doc(8), spot_doc(0, sizes={"char": 3, "word": 2, "sentence": 2}),
+                 spot_doc(0, sizes={"char": 10, "word": 3, "sentence": 2}), spot_doc(0, sizes={"word": 14}),
+                 spot_doc(0, sizes={"char": 6, "sentence": 6}), spot_doc(0, sizes={"char": 4, "word": 4, "sentence": 5})]
+        for i, c in enumerate(cases):
+            put_set(self.root / ("s%d" % i), c)
+        use, found = self.scan()
+        sets = [r["set"] for r in found]
+        self.assertEqual(len(sets), len(cases))
+        for _ in range(1000):
+            s = rng.choice(sets)
+            ids = [p["id"] for p in s["pairs"]]
+            answered = set(rng.sample(ids, rng.randrange(len(ids) + 1)))
+            r = SP.make_round(s, answered, random.Random(rng.random()))
+            n = min(12, len(ids))
+            self.assertEqual(len(r), n)
+            self.assertEqual(len({x["pair"] for x in r}), n)                       # each pair once
+            kinds = {}
+            for p in s["pairs"]:
+                kinds.setdefault(p["kind"], []).append(p["id"])
+            got = {k: sum(1 for x in r if x["kind"] == k) for k in kinds}
+            self.assertEqual(sorted(got.values()), water([len(v) for v in kinds.values()], n))
+            for k, v in kinds.items():                                             # unanswered first, within a kind
+                fresh = [i for i in v if i not in answered]
+                self.assertEqual(sum(1 for x in r if x["kind"] == k and x["pair"] in answered),
+                                 max(0, got[k] - len(fresh)))
+            left = sum(1 for x in r if x["own_left"])
+            self.assertLessEqual(abs(left - (n - left)), 1)
+            for x in r:                                                            # the ink is the pair's, on the side said
+                p = next(q for q in s["pairs"] if q["id"] == x["pair"])
+                self.assertEqual((x["left"], x["right"]), (p["own"], p["imitation"]) if x["own_left"]
+                                 else (p["imitation"], p["own"]))
+        # the order and the sides are random: rounds from different seeds differ
+        orders = {tuple(x["pair"] for x in SP.make_round(sets[0], set(), random.Random(i))) for i in range(20)}
+        self.assertGreater(len(orders), 10)
+        sides = {tuple(x["own_left"] for x in SP.make_round(sets[2], set(), random.Random(i))) for i in range(20)}
+        self.assertGreater(len(sides), 10)
+        # once every pair has an answer, pairs come again (a round is still full)
+        s = sets[0]
+        self.assertEqual(len(SP.make_round(s, {p["id"] for p in s["pairs"]}, random.Random(1))), 12)
+
+    def play(self, s, rng, choose, day="2026-12-01"):
+        """a whole round, choose(item) -> left|right|cant -> the round"""
+        answered = SP.answered_ids(SP.read_answers(self.ans)[1], s["id"])
+        rd = SP.Round(s, SP.make_round(s, answered, rng), self.ans)
+        while rd.current():
+            rd.answer(choose(rd.current()), day)
+        return rd
+
+    def test_answers_rate_cant_tell_repeats(self):
+        put_set(self.root / "s", spot_doc(8))
+        s = self.scan()[0]
+        rng = random.Random(5)
+        own = lambda it: "left" if it["own_left"] else "right"
+        imi = lambda it: "right" if it["own_left"] else "left"
+        pat = []
+
+        def choose(it):
+            c = [own, own, imi, lambda it: "cant"][len(pat) % 4](it)
+            pat.append(c)
+            return c
+        r1 = self.play(s, rng, choose)
+        self.assertTrue(r1.done)
+        # 12 first answers: pattern own, own, imitation, can't tell x3 -> 6 own, 3 imitation, 3 can't tell
+        c = SP.total(r1.counts())
+        self.assertEqual((c["shown"], c["own"], c["imitation"], c["cant"], c["repeats"]), (12, 6, 3, 3, 0))
+        self.assertEqual(SP.rate(c), 67)
+        # the second round holds the 12 pairs not answered yet (unanswered first), and fills the rest
+        r2 = self.play(s, rng, lambda it: own(it))
+        self.assertEqual({x["pair"] for x in r1.items} & {x["pair"] for x in r2.items}, set())
+        tot = SP.total(SP.totals(SP.read_answers(self.ans)[1], s["id"]))
+        self.assertEqual((tot["shown"], tot["own"], tot["imitation"], tot["cant"], tot["repeats"]), (24, 18, 3, 3, 0))
+        # a third round answers pairs again: repeats, kept apart, never in the rate
+        r3 = self.play(s, rng, lambda it: imi(it))
+        c3 = SP.total(r3.counts())
+        self.assertEqual((c3["shown"], c3["own"], c3["imitation"], c3["repeats"]), (0, 0, 0, 12))
+        tot = SP.total(SP.totals(SP.read_answers(self.ans)[1], s["id"]))
+        self.assertEqual((tot["shown"], tot["own"], tot["imitation"], tot["cant"], tot["repeats"]), (24, 18, 3, 3, 12))
+        self.assertEqual(SP.rate(tot), round(100 * 18 / 21))
+        # per kind: each of the three has its share of the first answers
+        by = SP.totals(SP.read_answers(self.ans)[1], s["id"])
+        self.assertEqual([by[k]["shown"] for k in SP.KINDS], [8, 8, 8])
+        # an answer holds the set, pair, side of the own ink, choice and day; nothing else of the pair
+        rec = SP.read_answers(self.ans)[1][0]
+        self.assertEqual(sorted(rec), ["choice", "day", "kind", "own", "pair", "set"])
+        self.assertEqual(rec["day"], "2026-12-01")
+
+    def test_cant_tell_is_neither_right_nor_wrong(self):
+        put_set(self.root / "s", spot_doc(2))
+        s = self.scan()[0]
+        rd = self.play(s, random.Random(1), lambda it: "cant")
+        c = SP.total(rd.counts())
+        self.assertEqual((c["shown"], c["cant"], c["own"], c["imitation"]), (6, 6, 0, 0))
+        self.assertIsNone(SP.rate(c))                           # no pair decided: no share
+
+    def test_durable_private_and_undo(self):
+        put_set(self.root / "s", spot_doc(8))
+        s = self.scan()[0]
+        rd = SP.Round(s, SP.make_round(s, set(), random.Random(3)), self.ans)
+        self.assertFalse(rd.undo())                             # nothing to take back
+        seen = []
+        for i in range(4):
+            rd.answer("left" if i % 2 else "right", "2026-12-02")
+            seen.append(Path(self.ans).read_bytes())            # on disk before anything else happens
+            self.assertEqual(len(SP.read_answers(self.ans)[1]), i + 1)
+        self.assertEqual(rd.at, 5)
+        self.assertEqual(oct(os.stat(self.ans).st_mode & 0o777), "0o600")
+        self.assertEqual(oct(os.stat(os.path.dirname(self.ans)).st_mode & 0o777), "0o700")
+        # Undo: exactly the last one, and the pair is shown again
+        shown = rd.items[3]["pair"]
+        self.assertTrue(rd.undo())
+        self.assertEqual(Path(self.ans).read_bytes(), seen[2])
+        self.assertEqual((rd.at, rd.current()["pair"]), (4, shown))
+        self.assertTrue(rd.undo())
+        self.assertEqual(Path(self.ans).read_bytes(), seen[1])
+        # an answer of an earlier round is not touched by Undo
+        rd2 = SP.Round(s, SP.make_round(s, set(), random.Random(4)), self.ans)
+        before = Path(self.ans).read_bytes()
+        self.assertFalse(rd2.undo())
+        self.assertEqual(Path(self.ans).read_bytes(), before)
+        # Stop: pairs not answered are not recorded
+        rd2.answer("left")
+        rd2.stopped = True
+        self.assertTrue(rd2.done)
+        self.assertEqual(len(SP.read_answers(self.ans)[1]), 3)
+
+    def test_erase(self):
+        put_set(self.root / "s1", spot_doc(2, sid="set-one-0001"))
+        put_set(self.root / "s2", spot_doc(2, sid="set-two-0002", made="2026-12-01"))
+        for sid in ("set-one-0001", "set-two-0002"):
+            s = next(r["set"] for r in self.scan()[1] if r["set"]["id"] == sid)
+            self.play(s, random.Random(1), lambda it: "left")
+        self.assertEqual(len(SP.read_answers(self.ans)[1]), 12)
+        self.assertEqual(SP.erase_set_answers(self.ans, "set-one-0001"), 7)       # 6 answers and its name line
+        meta, answers = SP.read_answers(self.ans)
+        self.assertEqual({a["set"] for a in answers}, {"set-two-0002"})
+        self.assertEqual(list(meta), ["set-two-0002"])
+        self.assertEqual(SP.erase_answers(self.ans), 6)
+        self.assertFalse(os.path.exists(self.ans))
+        self.assertEqual(SP.erase_answers(self.ans), 0)
+        self.assertEqual(len(self.scan()[1]), 2)                # the sets themselves are untouched
+
+    def test_counts_file_holds_numbers_only(self):
+        doc = spot_doc(8)
+        put_set(self.root / "s", doc)
+        s = self.scan()[0]
+        rng = random.Random(8)
+        for i in range(3):                                      # 24 first answers, then 12 repeats
+            self.play(s, rng, lambda it: ("left", "right", "cant", "left")[rng.randrange(4)])
+        meta, answers = SP.read_answers(self.ans)
+        out = self.dir / "counts.json"
+        SP.write_counts(str(out), SP.count_file(answers, meta, [s]))
+        text = out.read_text()
+        d = json.loads(text)
+        self.assertEqual((d["format"], d["version"]), ("glassine-handwriting-spot-counts", 1))
+        self.assertEqual(sorted(d), ["format", "sets", "version"])
+        (one,) = d["sets"]
+        self.assertEqual(sorted(one), ["generator", "id", "kinds", "name"])
+        self.assertEqual((one["id"], one["name"], one["generator"]), (doc["id"], "Garden pairs", "gen-2.1"))
+        self.assertEqual(sorted(one["kinds"]), sorted(SP.KINDS))
+        for c in one["kinds"].values():
+            self.assertEqual(sorted(c), ["cant", "imitation", "own", "repeats", "shown"])
+            for v in c.values():
+                self.assertTrue(v == "under 5" or (isinstance(v, int) and v >= 5), v)
+        self.assertEqual(sum(c["shown"] for c in one["kinds"].values()), 24)
+        # no string and no number of the set's text or ink is anywhere in the file; the day is not either
+        for needle in secrets_of(doc) | {"2026-12-01", "pairid", "stand-in", SP.today()}:
+            self.assertNotIn(needle, text, needle)
+        # the numbers that are there are counts (small); the ink's are all far beyond
+        nums = [v for c in one["kinds"].values() for v in c.values() if isinstance(v, int)]
+        self.assertTrue(nums and max(nums) < 100000)
+
+    def test_counts_under_five_and_removed_sets(self):
+        put_set(self.root / "s", spot_doc(2))
+        s = self.scan()[0]
+        self.play(s, random.Random(1), lambda it: "left")
+        meta, answers = SP.read_answers(self.ans)
+        shutil.rmtree(self.root / "s")                          # the set is gone: its answers are kept and counted
+        d = SP.count_file(answers, meta, [])
+        self.assertEqual((d["sets"][0]["name"], d["sets"][0]["generator"]), ("Garden pairs", "gen-2.1"))
+        for c in d["sets"][0]["kinds"].values():
+            self.assertEqual(set(c.values()), {"under 5"})      # 2 of each kind: under 5, zero too
+        self.assertEqual(SP.under(5), 5)
+        self.assertEqual(SP.under(4), "under 5")
+        self.assertEqual(SP.under(0), "under 5")
+        # the answers come back on the result when the set is installed again
+        put_set(self.root / "s", spot_doc(2))
+        s = self.scan()[0]
+        self.assertEqual(SP.total(SP.totals(SP.read_answers(self.ans)[1], s["id"]))["shown"], 6)
+
+    def test_layout_fits_and_treats_inks_alike(self):
+        words = [[(0.0, 0.0), (400.0, 30.0)], [(500.0, 5.0), (900.0, 60.0)], [(1000.0, 0.0), (1500.0, 40.0)],
+                 [(1600.0, 10.0), (2000.0, 50.0)]]
+        for kind in SP.KINDS:
+            for w, h in ((300, 500), (500, 300), (100, 100)):
+                lay = SP.layout_ink(words, kind, w, h)
+                pts = [p for st in lay for p in st]
+                self.assertTrue(all(-1e-6 <= x <= w + 1e-6 and -1e-6 <= y <= h + 1e-6 for x, y in pts), (kind, w, h))
+        self.assertEqual(len(SP.layout_ink(words, "word", 300, 500)), 4)
+        # a sentence wraps (more than one line: the strokes' y positions fall in separate bands)
+        ys = sorted({round(st[0][1]) for st in SP.layout_ink(words, "sentence", 300, 500)})
+        self.assertGreater(len(ys), 1)
+
+    def test_no_network_no_samples_store(self):
+        src = (ROOT / "glassine_hwsamples" / "spot.py").read_text()
+        for bad in ("socket", "urllib", "http", "subprocess", "import client", "from . import client", "flow"):
+            self.assertNotIn(bad, src.replace("handwriting-spot", ""), bad)
+
+
+class SpotIsolation(Case):
+    """the set, the answers and the counts reach no sample export, contribution or erase (spec 009
+    FR-007, FR-016; the repository rule that a change touching samples has a test of them)"""
+
+    def test_not_in_exports_or_contribution(self):
+        doc = spot_doc(8)
+        root = Path(os.environ["XDG_DATA_HOME"]) / "glassine" / "handwriting-pairs"
+        put_set(root / "s", doc)
+        use, _ = SP.scan()
+        st = flow.State()
+        st.set = "words"
+        w = self.e.writer(st)
+        self.e.cli.donation_start("CC-BY-4.0")
+        w.state.donating = True
+        sh, _ = self.write(w)
+        self.assertTrue(sh.sample_id and sh.donated_id)
+        rd = SP.Round(use, SP.make_round(use, set(), random.Random(1)))
+        while rd.current():
+            rd.answer("left")
+        meta, answers = SP.read_answers()
+        counts = self.e.dir / "counts.json"
+        SP.write_counts(str(counts), SP.count_file(answers, meta, [use]))
+        export, contribution = self.e.dir / "export.jsonl", self.e.dir / "donation.jsonl"
+        self.e.cli.export(str(export))
+        self.e.cli.donation_write(str(contribution))
+        needles = secrets_of(doc) | {doc["id"], "Garden pairs", "gen-2.1", "handwriting-pairs", "handwriting-spot"}
+        for f in (export, contribution):
+            text = f.read_text()
+            self.assertIn(sh.prompt.text, text)
+            for n in needles:
+                self.assertNotIn(n, text, (f.name, n))
+        # the samples listing and the counts of the store know nothing of them
+        self.assertEqual([r[0] for r in self.e.cli.samples()], [sh.sample_id])
+        # erasing the samples (the store's own erase) leaves the sets alone; the answers go with the UI's Erase all
+        self.e.cli.erase()
+        self.assertTrue((root / "s" / "set.json").exists())
+        self.assertTrue(os.path.exists(SP.answers_path()))
+        # the answers and the sets live beside the store, not in it
+        data = Path(os.environ["XDG_DATA_HOME"]) / "glassine"
+        self.assertEqual(Path(SP.sets_dir()).parent, data)
+        self.assertEqual(Path(SP.answers_path()).parent.parent, data)
+        self.assertFalse(counts.read_text() == "")
+
+
+class SpotPages(PagesBase):
+    """the screens and what the person does on them (needs GTK and glassine_ui)"""
+
+    def sets_in(self, *docs):
+        root = Path(SP.sets_dir())
+        for i, d in enumerate(docs):
+            put_set(root / ("set%d" % i), d)
+
+    def open_spot(self, u):
+        u.wizard_done()
+        u.start_spot()
+        self.settle(u, lambda: u.spot and u.spot["phase"] != "load")
+
+    def paint(self, u, size=(702, 936)):
+        import cairo
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)
+        hits = self.U.paint(cairo.Context(surf), u, *size)
+        surf.flush()
+        return bytes(surf.get_data()), hits
+
+    def test_no_set_page(self):
+        from glassine_hwsamples import pages
+        u = self.make()
+        self.open_spot(u)
+        self.assertEqual(u.spot["phase"], "none")
+        self.assertEqual((u.page, u.best), ("font", "spot"))
+        for size in ((702, 936), (1248, 702)):
+            _, hits = self.paint(u, size)
+            below = [b for b in hits.boxes if b[1] > 140]
+            self.assertEqual(len(below), 1, size)                # nothing to tap but the way back
+            below[0][4]()
+            self.assertEqual(u.best, "font")                     # ... to the font page
+            u.start_spot()
+            self.settle(u, lambda: u.spot and u.spot["phase"] != "load")
+        # damaged, newer, too small, no held-back declaration: the same page, each with its reason
+        bad = spot_doc(3)
+        bad["format"] = 3
+        small = spot_doc(1, sizes={"word": 4}, sid="small-set-01")
+        nohb = spot_doc(3, sid="nohb-set-001")
+        nohb["pairs"][0]["held_back"] = False
+        self.sets_in(bad, small, nohb)
+        put_set(Path(SP.sets_dir()) / "broken", None, "{")
+        u.start_spot()
+        self.settle(u, lambda: u.spot and u.spot["phase"] != "load")
+        self.assertEqual(u.spot["phase"], "none")
+        self.assertEqual(sorted(x["reason"] for x in u.spot["unused"]),
+                         sorted([SP.NEWER, SP.small(4), SP.HELD_BACK, SP.DAMAGED]))
+        self.assertEqual(len([b for b in self.paint(u)[1].boxes if b[1] > 140]), 1)
+
+    def test_round_screen_gives_no_feedback(self):
+        from glassine_hwsamples import pages
+        self.sets_in(spot_doc(8))
+        u = self.make()
+        self.open_spot(u)
+        rd = u.spot["round"]
+        self.assertEqual((u.spot["phase"], rd.n), ("round", 12))
+        self.assertEqual(pages.spot_controls(u), ["Left", "Right", "Can’t tell", "Undo", "Stop"])
+        for size in ((702, 936), (1248, 702)):
+            _, hits = self.paint(u, size)
+            below = [b for b in hits.boxes if b[1] > 140]
+            self.assertEqual(len(below), 4 if not rd.made else 5, size)   # two cards, Can't tell, Stop (and Undo)
+            self.assertTrue(all(b[3] >= 48 for b in below), size)
+        # a tap shows nothing but the next pair: left or right or can't tell, one repaint, same picture
+        calls = []
+        u.redraw = lambda: calls.append(1)
+        pics = []
+        for choice in ("left", "right", "cant"):
+            u2 = self.make()
+            u2.wizard_done()
+            u2.redraw = lambda: None
+            u2.best, u2.page, u2.tab = "spot", "font", "font"
+            r2 = SP.Round(rd.set, [dict(x) for x in rd.items], rd.path)
+            r2.answer("left")
+            u2.spot = {"phase": "round", "set": rd.set, "round": r2}
+            u2.redraw = lambda: calls.append(1)
+            before = self.paint(u2)[0]
+            n = len(calls)
+            u2.spot_answer(choice)
+            self.assertEqual(len(calls) - n, 1)                  # one repaint
+            pics.append(self.paint(u2)[0])
+            self.assertNotEqual(pics[-1], before)                # the next pair
+            self.assertEqual(u2.msg, "")
+            SP.erase_answers()
+        self.assertEqual(pics[0], pics[1])                       # whatever was answered, the screen is the same
+        self.assertEqual(pics[1], pics[2])
+
+    def test_which_ink_is_which_is_not_drawn(self):
+        """a round whose own inks are on the other sides draws the same screen"""
+        self.sets_in(spot_doc(8))
+        u = self.make()
+        self.open_spot(u)
+        rd = u.spot["round"]
+        a = self.paint(u)
+        flipped = [dict(x, own_left=not x["own_left"]) for x in rd.items]
+        u.spot["round"] = SP.Round(rd.set, flipped, rd.path)
+        b = self.paint(u)
+        self.assertEqual(a[0], b[0])
+        self.assertEqual([x[:4] for x in a[1].boxes], [x[:4] for x in b[1].boxes])
+        self.assertNotEqual(a[0], self.paint(self.make())[0])    # (the pictures do show something)
+
+    def run_round(self, u, answers):
+        for c in answers:
+            u.spot_answer(c)
+
+    def test_round_result_export_erase(self):
+        doc = spot_doc(8)
+        self.sets_in(doc)
+        u = self.make()
+        self.open_spot(u)
+        rd = u.spot["round"]
+        items = list(rd.items)
+        # answer 11 pairs, undo the last answer, answer it again differently, then Stop after the 11th
+        for i, it in enumerate(items[:11]):
+            u.spot_answer("left" if it["own_left"] else "right" if i % 3 else "cant")
+        u.spot_undo()
+        self.assertEqual(rd.at, 11)
+        self.assertEqual(len(SP.read_answers()[1]), 10)
+        it = items[10]
+        u.spot_answer("left" if it["own_left"] else "right")
+        u.spot_stop()
+        self.assertEqual(u.spot["phase"], "result")
+        self.assertEqual(len(SP.read_answers()[1]), 11)
+        c = SP.total(u.spot["counts"])
+        self.assertEqual(c["shown"], 11)
+        for size in ((702, 936), (1248, 702)):
+            _, hits = self.paint(u, size)
+            self.assertTrue(all(0 <= x and x + w <= size[0] + 1 and 0 <= y and y + h <= size[1] + 1
+                                for x, y, w, h, _ in hits.boxes), size)
+        # Export the counts: a file of numbers in Documents › Handwriting, away from the samples' export names
+        docs = Path(os.environ["HOME"]) / "Documents"
+        with mock.patch.object(self.U, "documents_dir", return_value=str(docs)):
+            u.spot_export()
+        f = docs / "Handwriting" / "handwriting-spot-counts-1.json"
+        self.assertTrue(f.exists())
+        text = f.read_text()
+        for n in secrets_of(doc):
+            self.assertNotIn(n, text)
+        self.assertFalse(f.name.startswith("handwriting-samples-"))
+        # Erase these answers: asked once, then only this set's answers go
+        other = SP.Round(dict(rd.set, id="other-set-0009"), [], rd.path)
+        SP.append_answer(rd.path, {"set": "other-set-0009", "pair": "p", "kind": "word", "own": "left", "choice": "left",
+                                   "day": "2026-12-01"}, {"id": "other-set-0009", "name": "Other", "generator": "1"})
+        u.ask_erase_spot()
+        self.assertEqual(u.confirm[0], "Erase these answers?")
+        u.confirm[3]()
+        self.assertEqual({a["set"] for a in SP.read_answers()[1]}, {"other-set-0009"})
+        self.assertIsNone(u.confirm)
+
+    def test_erase_all_erases_answers(self):
+        self.sets_in(spot_doc(8))
+        u = self.make()
+        self.open_spot(u)
+        u.spot_answer("left")
+        self.assertEqual(len(SP.read_answers()[1]), 1)
+        u.refresh()
+        self.settle(u)
+        u.erase_all()
+        self.settle(u)
+        self.assertEqual(SP.read_answers()[1], [])
+        self.assertTrue((Path(SP.sets_dir()) / "set0" / "set.json").exists())     # the sets stay
+
+    def test_removed_set_ends_the_round(self):
+        self.sets_in(spot_doc(8))
+        u = self.make()
+        self.open_spot(u)
+        u.spot_answer("left")
+        shutil.rmtree(Path(SP.sets_dir()) / "set0")
+        u.spot_answer("left")                                   # the set is gone: as Stop, with what was answered
+        self.assertEqual(u.spot["phase"], "result")
+        self.assertEqual(len(SP.read_answers()[1]), 1)
+        # none answered and the set removed: the no-set page
+        SP.erase_answers()
+        self.sets_in(spot_doc(8))
+        u.start_spot()
+        self.settle(u, lambda: u.spot and u.spot["phase"] == "round")
+        shutil.rmtree(Path(SP.sets_dir()) / "set0")
+        u.spot_stop()
+        self.settle(u, lambda: u.spot and u.spot["phase"] != "load")
+        self.assertEqual(u.spot["phase"], "none")
+
+    def test_guest_has_no_row(self):
+        from glassine_hwsamples import look
+        u = self.U.demo("guest.write")
+        self.assertTrue(u.guest)
+        u.start_spot()
+        self.assertIsNone(u.spot)
+        self.assertNotEqual(u.best, "spot")
+        self.assertNotIn("font", [t[0] for t in look.GUEST_TABS])        # no Autograph tab, so no row on it
+        # the owner's font page has the row
+        o = self.U.demo("font.current")
+        _, hits = self.paint(o)
+        self.assertIn(o.start_spot.__func__, [getattr(f, "__func__", None) for *_, f in hits.boxes])
+
+    def test_screens_in_each_voice_fit(self):
+        import cairo
+        for voice in ("white", "editorial", "stationery"):
+            for size in ((702, 936), (1248, 702)):
+                for s in [x for x in self.U.SCREENS if x.startswith("best.spot")]:
+                    u = self.U.demo(s, voice)
+                    hits = self.U.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)), u, *size)
+                    below = [b for b in hits.boxes if b[1] > 100]
+                    self.assertTrue(below, (voice, size, s))
+                    for x, y, w, h, _ in below:
+                        self.assertTrue(0 <= x and x + w <= size[0] + 1 and 0 <= y and y + h <= size[1] + 1,
+                                        (voice, size, s, x, y, w, h))
+
 
 
 class Drawn(unittest.TestCase):
