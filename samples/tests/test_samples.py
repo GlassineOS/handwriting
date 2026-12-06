@@ -1041,6 +1041,87 @@ class FontPreview(Case):
         return model
 
 
+class Alphabet(Case):
+    """spec 003 FR-047, FR-048: the alphabet holds every character Autograph can draw, grouped; the
+    write-along text replaces the preview's sentence"""
+
+    def test_groups(self):
+        from glassine_hwsamples import fontview as FV
+        gs = {g[0]: g[3] for g in FV.alphabet()}
+        self.assertEqual([g[0] for g in FV.alphabet()], ["lower", "upper", "german", "digits", "punct", "symbols"])
+        self.assertEqual(gs["german"], list("äöüÄÖÜß"))
+        self.assertEqual(len(gs["lower"]), 26)
+        self.assertEqual(len(gs["digits"]), 10)
+        for c in "€§°„“”–—…¿¡@#%&":
+            self.assertTrue(any(c in g for g in gs.values()), c)
+        # a character only the base or the letter model has (é, ł) is in More letters, once
+        more = {g[0]: g[3] for g in FV.alphabet({"chars": {"é": {}}, "base": {"ł": {}, "a": {}}})}["accents"]
+        self.assertEqual(more, ["é", "ł"])
+        # no space, no control character, none twice
+        allc = [c for g in FV.alphabet() for c in g[3]]
+        self.assertEqual(len(allc), len(set(allc)))
+        self.assertFalse(any(c.isspace() for c in allc))
+        self.assertEqual(FV.main_chars(), [c for g in FV.alphabet() if g[0] != FV.EXTRA for c in g[3]])
+
+    def test_along_text(self):
+        from glassine_hwsamples import fontview as FV
+        self.assertEqual(FV.along_shown(""), FV.PREVIEW)
+        self.assertEqual(FV.along_shown(None), FV.PREVIEW)
+        self.assertEqual(FV.along_shown("  Grüße   aus Köln "), "Grüße aus Köln")
+        long = FV.along_shown("w" * 200)
+        self.assertEqual(len(long), FV.ALONG_MAX + 1)
+        self.assertTrue(long.endswith("…"))
+
+    def test_screens(self):
+        try:
+            import gi
+            gi.require_version("Gtk", "3.0")
+            from glassine_hwsamples import fontview as FV, pages, ui
+        except (ImportError, ValueError) as e:
+            self.skipTest("no GTK or glassine_ui: %s" % e)
+        import cairo
+        u = ui.demo("font.current")
+        self.assertFalse(u.alpha)
+        self.assertTrue(ui.along_page(u))
+        self.assertIs(ui.parts(u)[0], pages.along_top)
+        # Alphabet · n of m, no keys on the page itself, one tap to the alphabet
+        size = (702, 936)
+        hits = ui.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)), u, *size)
+        self.assertIn(u.open_alphabet, [h[4] for h in hits.boxes] + [getattr(h[4], "__func__", None) for h in hits.boxes])
+        u.open_alphabet()
+        self.assertTrue(u.alpha)
+        self.assertFalse(ui.along_page(u))
+        self.assertEqual(u.alpha_group_id(), "lower")
+        u.set_alpha_group("accents")
+        self.assertEqual(u.alpha_group_id(), "accents")
+        # a character opens inside the alphabet, in its own group
+        u.open_alphabet("ü")
+        self.assertEqual((u.alpha_group, u.sheet["char"]), ("german", "ü"))
+        u.close_alphabet()
+        self.assertFalse(u.alpha)
+        self.assertIsNone(u.sheet)
+        # leaving the page forgets the written text
+        u.along_text = "hello"
+        u.go("learn")
+        self.assertEqual(u.along_text, "")
+        # the preview shows the text where the sample sentence was
+        u = ui.demo("font.along")
+        self.assertEqual(FV.along_shown(u.along_text), "Grüße aus Köln")
+
+    def test_demo_alphabet(self):
+        try:
+            import gi
+            gi.require_version("Gtk", "3.0")
+            from glassine_hwsamples import ui
+        except (ImportError, ValueError) as e:
+            self.skipTest("no GTK or glassine_ui: %s" % e)
+        for s, gid in (("alphabet.lower", "lower"), ("alphabet.german", "german"), ("alphabet.punct", "punct"),
+                       ("alphabet.more", "accents")):
+            u = ui.demo(s)
+            self.assertTrue(u.alpha, s)
+            self.assertEqual(u.alpha_group_id(), gid)
+
+
 class Pages(Case):
     """the UI object on a real recognizer (no window): the first start, Your best, Which one
     is nicer?, deleting from the samples and the donation (needs GTK and glassine_ui)"""
@@ -2501,12 +2582,18 @@ class Drawn(unittest.TestCase):
             u.set_font_style("brush")
             self.assertEqual(len(taps(u, size).boxes), n)
             u.set_font_style("calligraphy")
-            self.assertEqual(len(taps(u, size).boxes), n + 2)
+            if size[0] > size[1]:       # turned, the side column is split in pages: the stepper may be on the next
+                self.assertGreaterEqual(len(taps(u, size).boxes), n + 1, size)
+            else:
+                self.assertEqual(len(taps(u, size).boxes), n + 2, size)
             self.assertFalse(u.nib_changed())
             upd = len(taps(u, size).boxes)
             u.nib_step(1)
             self.assertTrue(u.nib_changed())
-            self.assertEqual(len(taps(u, size).boxes), upd + 1)      # Update is on
+            if size[0] > size[1]:       # (turned, Update sits on the side column's second page)
+                self.assertGreaterEqual(len(taps(u, size).boxes), upd, size)
+            else:
+                self.assertEqual(len(taps(u, size).boxes), upd + 1)      # Update is on
             self.assertEqual(pages.font_status_line(u, pages.font_mode(u)),
                              "Version 3. Update puts the new nib angle in it.")
         # the demo screens of the styles

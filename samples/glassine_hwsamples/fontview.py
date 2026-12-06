@@ -9,11 +9,80 @@ Toolkit-free; pages.py draws the result."""
 import json
 import math
 import sys
+import unicodedata
 
 TARGET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 MIN = 3                                  # usable samples for a character to be in the font
 NAME = "Autograph"                       # the installed font's name (FR-011)
 PREVIEW = "The quick brown fox jumps over the lazy dog."
+ALONG_MAX = 90                           # the write-along text's length the preview takes (spec 003 FR-047)
+
+# the alphabet's groups (spec 003 FR-048), in the order they are shown: id, name, short name
+GROUPS = (("lower", "Lowercase", "Lowercase"), ("upper", "Capitals", "Capitals"), ("german", "German letters", "German"),
+          ("digits", "Digits", "Digits"), ("punct", "Punctuation", "Punctuation"), ("symbols", "Symbols", "Symbols"),
+          ("accents", "More letters", "More"))
+GERMAN = "äöüÄÖÜß"
+PUNCT = ".,:;!?'\"„“”‚‘’«»()[]{}-–—…/\\_¿¡"
+SYMBOLS = "@#$%&*+=<>~^`|§°€"
+EXTRA = "accents"                        # the group the count of "in your hand" leaves out
+# the characters of the alphabet before a base or a model is known: the base's own set
+FALLBACK = TARGET + GERMAN + PUNCT + SYMBOLS
+
+
+def group_of(c):
+    """the alphabet group of a character"""
+    if "a" <= c <= "z":
+        return "lower"
+    if "A" <= c <= "Z":
+        return "upper"
+    if c in GERMAN:
+        return "german"
+    if "0" <= c <= "9":
+        return "digits"
+    if c in PUNCT:
+        return "punct"
+    if unicodedata.category(c).startswith("L"):
+        return "accents"
+    return "symbols"
+
+
+def alphabet_chars(model=None, status=None, preview=None):
+    """every character Autograph can draw: the base's, the letter model's and those with samples,
+    once (spec 003 FR-048), always with the base's usual set"""
+    seen = set(FALLBACK)
+    for m in (preview, model):
+        if m:
+            seen.update(m.get("base") or {})
+            seen.update(m.get("chars") or {})
+    seen.update((status or {}).get("chars") or {})
+    seen = {c for c in seen if len(c) == 1 and not c.isspace() and unicodedata.category(c)[0] != "C"}
+    return sorted(seen, key=ord)
+
+
+def alphabet(model=None, status=None, preview=None):
+    """[(id, name, short name, [characters])] of the groups that have characters, each in its
+    order (a-z, A-Z, ä ö ü Ä Ö Ü ß, 0-9, the marks as listed, the rest by code)"""
+    by = {g[0]: [] for g in GROUPS}
+    for c in alphabet_chars(model, status, preview):
+        by[group_of(c)].append(c)
+    order = {"german": GERMAN, "punct": PUNCT, "symbols": SYMBOLS}
+    for gid, chars in order.items():
+        by[gid].sort(key=lambda c: (chars.index(c) if c in chars else len(chars), ord(c)))
+    return [(gid, name, short, by[gid]) for gid, name, short in GROUPS if by[gid]]
+
+
+def main_chars(model=None, status=None, preview=None):
+    """the alphabet's characters that count towards "in your hand" (all but More letters)"""
+    return [c for g in alphabet(model, status, preview) if g[0] != EXTRA for c in g[3]]
+
+
+def along_shown(text):
+    """what the write-along field's text shows in the preview: one line of words, its first
+    ALONG_MAX characters (then …); empty: the sample sentence"""
+    t = " ".join((text or "").split())
+    if not t:
+        return PREVIEW
+    return t if len(t) <= ALONG_MAX else t[:ALONG_MAX].rstrip() + "…"
 
 
 def _chars(s, n):

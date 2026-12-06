@@ -59,6 +59,7 @@ THEME_FILE = RUN + "/glassine-shell.theme"
 ROTATION_FILE = "/run/glassine-rotation"
 LINE = float(os.environ.get("GLASSINE_HANDWRITING_LINE", "150"))   # the writing paper's line height
 NEAT_PAUSE_MS = 900                 # Neaten my writing: a pause this long neatens the page
+ALONG_PAUSE_MS = 1100               # the write-along field: a pause this long reads it into the preview
 PAUSE_MS = {"word": 1500, "character": 1200, "sentence": 2500, "pangram": 2500}
 LOG = os.environ.get("GLASSINE_HWSAMPLES_LOG") == "1"      # input and flow events on stderr
 
@@ -258,6 +259,14 @@ class UI:
         self.entry_text = None          # the window's text field, read when the name is used
         self.export_rect = None         # where the dialog's field is (pages.export_dialog)
         self.pick_loading = False
+        self.alpha = False              # the alphabet's screen is open (beneath the font page, spec 003 FR-048)
+        self.alpha_group = None         # the group of characters it shows (fontview.GROUPS id; None: the first)
+        self.alpha_page = 0             # More letters' page
+        self.along = None               # the write-along field: a neat.Neat reading it while the font page is open
+        self.along_text = ""            # what it holds, read (spec 003 FR-047)
+        self.along_gen = 0              # counts its clears: a reading of ink cleared since is dropped
+        self.along_busy = False
+        self.along_again = None         # the payload to read once the running call is done
         self.neat = None                # Neaten my writing: a neat.Neat while the page is open
         self.neat_strength = N.DEFAULT
         self.neat_orig = False          # the original shown instead
@@ -587,6 +596,8 @@ class UI:
                 and self.writer.best is not None and not self.demo):
             self.run(self.writer.stop_best)     # Write it your best is left
         self.close_neat()
+        self.close_along()
+        self.alpha = False
         self.page = page
         self.tab = {"samples": "donate" if self.guest else "learn", "coverage": "learn", "models": "learn",
                     "neat": "font"}.get(page, page)
@@ -1229,10 +1240,11 @@ class UI:
     def write_missing(self):
         """Write these now: the sheet of the first character the font lacks, on Write more"""
         f = self.font or {}
-        miss = fontview.missing(f.get("model"), status=f.get("status"))
+        miss = fontview.missing(f.get("model"), fontview.main_chars(f.get("model"), f.get("status"), f.get("preview")),
+                                status=f.get("status"))
         if not miss:
             return
-        self.open_char(miss[0])
+        self.open_alphabet(miss[0])
 
     # ---------------------------------------------------------- the character sheet
 
@@ -1246,9 +1258,10 @@ class UI:
         return n, d, bool(fd and fd.get("covered") and fd.get("variants"))
 
     def open_char(self, c):
-        """a key of the font page: the sheet of that character, on its versions, or on Write
+        """a key of the alphabet: the page of that character, in its screen, on its versions, or on Write
         more while it has fewer than 3 samples"""
         n, d, _ = self.char_info(c)
+        self.alpha = True
         seg = "versions" if d and d.get("variants") else "write" if n < fontview.MIN else "samples"
         self.sheet = new_sheet(c)
         self.sheet_seg(seg)
@@ -1615,6 +1628,94 @@ class UI:
         return sum(1 for ch, _, cc, _ in self.prefs if cc is not None and ch in text and cc < len(text[ch])
                    and text[ch][cc] == c)
 
+    # ---------------------------------------------------------- the alphabet and the write-along field (spec 003 FR-047, FR-048)
+
+    def open_alphabet(self, char=None):
+        """the alphabet's screen, beneath the font page; char: its character open in it"""
+        if self.guest:
+            return
+        self.alpha = True
+        self.alpha_page = 0
+        self.alpha_group = fontview.group_of(char) if char else self.alpha_group
+        self.msg = ""
+        self.load_font()
+        if char:
+            self.open_char(char)
+        self.redraw()
+
+    def close_alphabet(self):
+        """Back to the font page: an open character closes first (it is learned again if it changed)"""
+        if self.sheet:
+            self.close_char()
+        self.alpha = False
+        self.redraw()
+
+    def alpha_groups(self):
+        f = self.font or {}
+        return fontview.alphabet(f.get("model"), f.get("status"), f.get("preview"))
+
+    def alpha_group_id(self, groups=None):
+        """the group shown: the one picked, else the first with characters"""
+        groups = groups or self.alpha_groups()
+        ids = [g[0] for g in groups]
+        return self.alpha_group if self.alpha_group in ids else ids[0]
+
+    def set_alpha_group(self, gid):
+        self.alpha_group = gid
+        self.alpha_page = 0
+        self.redraw()
+
+    def alpha_turn(self, d):
+        self.alpha_page = max(0, self.alpha_page + d)
+        self.redraw()
+
+    def along_read(self, payload):
+        """the write-along field's ink read as text, after a pause (spec 003 FR-047): the preview
+        shows it; only the newest ink goes, a call while one runs waits for it"""
+        if self.demo or self.guest:
+            return
+        if self.along is None:
+            self.along = N.Neat(self.rec, "en" if self.unread() else self.state.lang, N.ALONG_SESSION)
+        if self.along_busy:
+            self.along_again = payload
+            return
+        self.along_busy = True
+        nt, gen = self.along, self.along_gen
+        strokes, units, area = payload
+
+        def go():
+            return nt.run(strokes, units, area, N.ALONG_STRENGTH, LINE, area[6])
+
+        def fin(r, err):
+            self.along_busy = False
+            if err:
+                print("glassine-handwriting-samples: write along: %s" % err, file=sys.stderr, flush=True)
+                self.msg = "Couldn’t read it: %s" % err
+            elif gen == self.along_gen and nt is self.along:
+                self.along_text = " ".join(v for _, v in sorted(r[2].items()) if v)
+                self.msg = ""
+            again, self.along_again = self.along_again, None
+            if again and gen == self.along_gen and nt is self.along:
+                self.along_read(again)
+            self.redraw()
+        self.work.do(go, fin)
+
+    def along_cleared(self):
+        """the field is emptied: the sample sentence is back"""
+        self.along_gen += 1
+        self.along_text, self.along_again = "", None
+        if self.along:
+            self.work.do(self.along.done.clear)
+        self.redraw()
+
+    def close_along(self):
+        """the font page is left: the field is forgotten, nothing of it is kept (spec 003 FR-047)"""
+        self.along_gen += 1
+        self.along_text, self.along_again = "", None
+        n, self.along = self.along, None
+        if n and self.work:
+            self.work.do(n.close)
+
     # ---------------------------------------------------------- Neaten my writing
 
     def open_neat(self):
@@ -1909,7 +2010,8 @@ class Canvas(Gtk.DrawingArea):
     def __init__(self, ui, on_change):
         super().__init__()
         self.ui, self.on_change = ui, on_change
-        self.inks = {"write": [], "neat": []}   # Write's ink and Neaten my writing's, each kept apart
+        self.inks = {"write": [], "neat": [], "along": []}   # Write's ink, Neaten my writing's and the write-along field's, each kept apart
+        self.along_gen = 0                      # the ui's along_gen the field's ink was cleared at
         self.cur = None
         self.timer = None
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
@@ -1984,11 +2086,14 @@ class Canvas(Gtk.DrawingArea):
         self.on_change()
 
     def slot(self):
-        """whose ink: Neaten my writing's, Write it again's, or Write's"""
-        return "neat" if self.ui.page == "neat" else "redo" if redoing(self.ui) else "write"
+        """whose ink: Neaten my writing's, the write-along field's, Write it again's, or Write's"""
+        return "neat" if self.ui.page == "neat" else "along" if along_page(self.ui) else "redo" if redoing(self.ui) else "write"
 
     @property
     def strokes(self):
+        if self.along_gen != self.ui.along_gen:      # the font page was left, or the field cleared
+            self.along_gen = self.ui.along_gen
+            self.inks["along"] = []
         return self.inks.setdefault(self.slot(), [])
 
     @strokes.setter
@@ -2052,6 +2157,9 @@ class Canvas(Gtk.DrawingArea):
         if self.ui.page == "neat":
             self.timer = GLib.timeout_add(NEAT_PAUSE_MS, self.paused)
             return True
+        if along_page(self.ui):
+            self.timer = GLib.timeout_add(ALONG_PAUSE_MS, self.paused)
+            return True
         if redoing(self.ui):              # Write it again waits for Done (never the Write page's prompt)
             return True
         p = self.ui.writer.prompt if self.ui.writer else None
@@ -2071,6 +2179,9 @@ class Canvas(Gtk.DrawingArea):
             return False
         if self.ui.page == "neat":        # a pause on Neaten my writing: the ink comes back neater
             self.ui.neaten(self.payload())
+            return False
+        if along_page(self.ui):           # a pause in the write-along field: the preview shows what it read
+            self.ui.along_read(self.payload())
             return False
         if self.ui.busy:                  # look again once the recognizer is free
             self.timer = GLib.timeout_add(500, self.paused)
@@ -2096,6 +2207,9 @@ class Canvas(Gtk.DrawingArea):
             self.ui.pen_ink.clear()
         if self.ui.page == "neat":
             self.ui.neat_cleared()
+        if along_page(self.ui):
+            self.ui.along_cleared()
+            self.along_gen = self.ui.along_gen
         self.queue_draw()
         self.on_change()
 
@@ -2222,7 +2336,14 @@ def writing(ui):
     if ui.confirm or not ui.loaded:
         return False
     return ((ui.page == "write" and not ui.sets_open and not ui.lang_open) or (ui.page == "wizard" and ui.wstep == "w-try") or
-            ui.page == "neat" or sheet_writing(ui))
+            ui.page == "neat" or sheet_writing(ui) or along_page(ui))
+
+
+def along_page(ui):
+    """the font page, whose write-along field is a writing area between the preview and the rest
+    (spec 003 FR-047)"""
+    return bool(ui.page == "font" and ui.best == "font" and not ui.alpha and not ui.sheet and not ui.exporting and not ui.guest
+                and ui.loaded and not ui.confirm)
 
 
 def sheet_writing(ui):
@@ -2243,6 +2364,8 @@ def parts(ui):
         return pages.try_top, pages.try_bottom
     if ui.page == "neat":
         return pages.neat_top, pages.neat_bottom
+    if along_page(ui):
+        return pages.along_top, pages.along_bottom
     if redoing(ui):
         return pages.sheet_redo_top, pages.sheet_redo_bottom
     if sheet_writing(ui):
@@ -2631,7 +2754,8 @@ SCREENS = ("wizard.welcome", "wizard.try", "wizard.try-done", "wizard.samples", 
            "write.sets", "samples.list", "samples.detail", "samples.delete", "coverage", "learn.few", "learn.waiting",
            "learn.running", "learn.better", "learn.kept", "best.write", "best.quick", "best.careful",
            "best.pick", "font.none", "font.learning", "font.current", "font.installed", "font.outdated",
-           "font.rename", "font.relearn", "font.style-calligraphy", "font.style-brush", "char.versions", "char.samples", "char.write", "char.pick", "char.missing",
+           "font.rename", "font.relearn", "font.style-calligraphy", "font.style-brush", "font.along",
+           "alphabet.lower", "alphabet.german", "alphabet.punct", "alphabet.more", "char.versions", "char.samples", "char.write", "char.pick", "char.missing",
            "char.sample", "char.redo", "char.delete", "char.version-samples",
            "neat.write", "neat.original", "neat.unlearned", "donate.off", "donate.licence", "donate.earlier", "donate.on", "donate.saved",
            "others.list", "others.empty", "others.add", "others.rename", "others.taken", "others.long", "others.remove",
@@ -2683,8 +2807,8 @@ def demo_font(installed, state="current"):
     rnd = random.Random(4)
     chars = {}
     few = {"q": 2, "x": 1, "z": 0, "F": 2, "G": 1, "J": 0, "K": 1, "Q": 1, "U": 2, "V": 0, "X": 0, "Y": 1, "Z": 0,
-           "7": 2, "8": 1}
-    for c in fontview.TARGET:
+           "7": 2, "8": 1, "ü": 1, "Ä": 0, "Ö": 0, "Ü": 0}
+    for c in fontview.TARGET + fontview.GERMAN:
         n = few.get(c, 24 if c == "t" else 5)
         tall = c.isupper() or c in "bdfhklt0123456789"
         vs = []
@@ -2722,7 +2846,7 @@ def demo_font(installed, state="current"):
     # the preview's model: the letters over a made-up base (plain loops, no one's writing)
     view = fontview.font_view(model) if model else None
     base = {}
-    for c in fontview.TARGET + ".,'":
+    for c in fontview.FALLBACK + "àâçéèêëîïñôùû":
         d = (view or {}).get("chars", {}).get(c) or {}
         if d.get("covered") and d.get("variants"):
             continue
@@ -2903,15 +3027,26 @@ def demo(screen, voice="white"):
         ui.font = demo_font(True, {"none": "fresh", "learning": "outdated", "outdated": "outdated"}.get(sub, "current"))
         if sub.startswith("style-"):
             ui.font_style = sub[6:]
+        if sub == "along":
+            ui.along_text = "Grüße aus Köln"
         if sub == "learning":
             ui.letters_job = (36, 60)
         elif sub == "relearn":
             ui.relearn = ("t", 24, 60)
         elif sub == "rename":
             ui.exporting = {"text": "Garden letters"}
+    elif sec == "alphabet":
+        ui.page = ui.tab = "font"
+        ui.best = "font"
+        ui.alpha = True
+        ui.font = demo_font(True)
+        ui.alpha_group = {"lower": "lower", "german": "german", "punct": "punct", "more": "accents"}[sub.split(".")[0]]
+        if sub.startswith("german"):
+            ui.open_char("ä")
     elif sec == "char":
         ui.page = ui.tab = "font"
         ui.best = "font"
+        ui.alpha = True
         ui.font = demo_font(True)
         c = "Q" if sub == "missing" else "t"
         ui.sheet = new_sheet(c)
