@@ -83,3 +83,46 @@ its preference lines are the same.)
  "spans": [[0, 1], [2, 3]], "fonts": ["kalam", "kalam"],
  "provenance": {"kalam": {"name": "Kalam", "license": "OFL-1.1", "source": "...", "upstream": "...", "commit": "..."}}}
 ```
+
+## Pair sets, answers and counts (spec 009)
+
+"Which one did you write?" in the samples app shows two inks of one text and asks which is the
+person's own. None of what follows is a sample: it is never listed in Samples or Coverage, counted
+in a sample count, exported, contributed, or read by the recognizer, the letter model, the style, the
+generator or a preference.
+
+**Pair set, format version 1.** A folder, one per set, in `$XDG_DATA_HOME/glassine/handwriting-pairs/`
+(`~/.local/share/glassine/handwriting-pairs/`; beside the samples store, never inside it; directories
+0700 when the app makes them). The person copies it there; the app never changes it. It holds a file
+`set.json` (UTF-8 JSON):
+
+| Field | Meaning |
+|---|---|
+| `format` | integer, `1`; a larger one is "made for a newer version" and not used |
+| `id` | the set's random identifier, 8 to 64 characters of `A-Za-z0-9_.-` |
+| `name` | the name the person gave it |
+| `made` | when it was made, ISO 8601 (`2026-11-29` or with a time); the newest usable set by this is used |
+| `generator` | the generator version (spec 007), a string |
+| `pairs` | list of pairs |
+
+A pair: `{"id": "p1", "kind": "char" | "word" | "sentence", "text": "...", "held_back": true,
+"own": "a" | "b", "a": {"strokes": [...]}, "b": {"strokes": [...]}}`. `strokes` is a list of strokes, each a
+list of points `[x, y, ...]` as in a sample (same coordinate system and unit for both inks; only `x` and
+`y` are read, for both alike). `own` says which ink is the person's; `held_back: true` says that ink was
+held back from the style (spec 007 FR-009): a set where any pair lacks it is not used.
+A set is usable when it is intact, its format is readable, and at least 6 pairs remain after a pair
+with an empty or out-of-range ink is skipped and a pair whose two inks are equal is dropped. Sets that
+are not usable are listed on the page with the reason.
+
+**Answers** (an additive minor bump of the store: a place of its own beside it,
+`$XDG_DATA_HOME/glassine/handwriting-spot/answers.jsonl`, files 0600, directory 0700). JSON lines, each
+appended and fsynced when the person taps. An answer: `set`, `pair`, `kind`, `own` (the side, `left` or
+`right`, of the person's ink), `choice` (`left`, `right`, `cant`), `day` (`YYYY-MM-DD`). A line
+`{"t": "set", "set": ..., "name": ..., "generator": ..., "v": 1}` is written before a set's first answer so
+the counts can name a set that was removed. The first answer to a pair counts; later ones are repeats.
+Undo removes the last answer of the round; Erase all and "Erase these answers" remove them.
+
+**Counts export, version 1.** `handwriting-spot-counts-N.json` in Documents › Handwriting:
+`{"format": "glassine-handwriting-spot-counts", "version": 1, "sets": [{"id", "name", "generator",
+"kinds": {"char" | "word" | "sentence": {"shown", "own", "imitation", "cant", "repeats"}}}]}`. Numbers
+only: no text, ink, pair identifier or day; a count under 5 is the string `"under 5"`.

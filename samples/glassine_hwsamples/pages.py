@@ -10,7 +10,7 @@ import time
 import cairo
 from glassine_ui import paint as PT
 
-from . import fontview as FV, models as M, neat as N, paging as PG, prompts as P
+from . import fontview as FV, models as M, neat as N, paging as PG, prompts as P, spot as SP
 from .look import (BTN_H, GUEST_TABS, LAND, PAD, TABS, bar, btn, btn_rows, btn_w, btns_right, card, checkbox, chevron_h, chevron_row, dialog, draw_ink,
                    footer, header, icon, icon_rows, ink_bounds, lbl, note, page_head, radio, sep, soft_box, tabs)
 
@@ -18,7 +18,7 @@ SUB = "Teach the tablet your hand"
 SET_NAMES = {P.AUTO: "What needs practice", "words": "Words", "sentences": "Sentences", "pangrams": "Pangrams",
              "letters": "Single letters", "digits": "Digits and punctuation", "symbols": "Symbols",
              P.OWN: "My own words"}
-SET_NAMES.update({"best": "Write it your best", "pick": "Which one is nicer?"})
+SET_NAMES.update({"best": "Write it your best", "pick": "Which one is nicer?", "spot": "Which one did you write?"})
 SETS = ((P.AUTO, "A mix, weighted towards what it knows least about your hand", "auto_awesome"),
         ("words", "Common words, one at a time", "short_text"), ("sentences", "Short everyday sentences", "notes"),
         ("pangrams", "Sentences that use every letter", "abc"), ("letters", "Each letter, small and capital",
@@ -1368,6 +1368,8 @@ def font_page(cr, ui, hits, w, h):
     fill(cr, ui.theme, w, h)
     if ui.best == "pick":
         return best_pick(cr, ui, hits, w, h)
+    if ui.best == "spot":
+        return best_spot(cr, ui, hits, w, h)
     return best_font(cr, ui, hits, w, h)
 
 
@@ -1412,6 +1414,219 @@ def best_pick(cr, ui, hits, w, h):
     n = ui.picks_today()
     PT.text(cr, "%d pick%s today" % (n, "" if n == 1 else "s"), k["sub"], PAD, by + 15, k.soft)
     btns_right(cr, k, hits, w - PAD, by, [("Both fine", ui.next_pick, False), ("Skip", ui.next_pick, False)])
+
+
+# ---------------------------------------------------------------- Which one did you write? (spec 009)
+
+SPOT_INK = 4.0                  # the pen's width in both cards (3 for a sentence): one rule for both inks
+SPOT_LEAD = "One is yours, one is the tablet’s imitation of your writing. Tap the one you wrote."
+SPOT_NONE = ("A pair set is a folder of pairs: each pair is one text written twice, once by you and once as the "
+             "tablet’s imitation of your hand. It is made on a computer, from your own writing, and copied onto this "
+             "tablet. Without one there is nothing to show here.")
+SPOT_MEANING = ("About half means the imitation can’t be told from your own hand; nearly all means it can. Twelve "
+                "pairs are only a hint; many rounds are a measure. Nothing here teaches the tablet anything.")
+
+
+def spot_controls(ui):
+    """the labels of the pair screen's controls in the order they are read: nothing in them says which
+    ink is the person's (FR-019)"""
+    sp = ui.spot or {}
+    if sp.get("phase") != "round":
+        return []
+    return ["Left", "Right", "Can’t tell", "Undo", "Stop"]
+
+
+def spot_card(cr, k, x, y, w, h, strokes, kind):
+    """one ink on its card: the same box, the same guide, the same pen for either (FR-004)"""
+    PT.box(cr, x, y, w, h, k["cardR"], bg=k.paper, shadow=k["cardFlat"])
+    if kind != "sentence":
+        baseline(cr, k, x + 16, x + w - 16, y + h * 0.6)
+    pad = 24
+    if kind == "sentence":
+        top, bh = y + pad, h - 2 * pad
+    else:                       # on the guide line, as Which one is nicer? places a character
+        bh = h * 0.5
+        top = y + h * 0.6 - bh * 0.8
+    lay = SP.layout_ink(strokes, kind, w - 2 * pad, bh)
+    cr.save()
+    cr.set_source_rgba(*PT.color(k.pen))
+    cr.set_line_width(3.0 if kind == "sentence" else SPOT_INK)
+    cr.set_line_cap(1)
+    cr.set_line_join(1)
+    for st in lay:
+        cr.move_to(x + pad + st[0][0], top + st[0][1])
+        for px, py in st[1:]:
+            cr.line_to(x + pad + px, top + py)
+        if len(st) == 1:
+            cr.rel_line_to(0.1, 0)
+        cr.stroke()
+    cr.restore()
+
+
+def spot_made(t):
+    """2026-11-29 -> 29 November"""
+    try:
+        d = time.strptime(t, "%Y-%m-%d")
+    except ValueError:
+        return t
+    return "%d %s" % (d.tm_mday, time.strftime("%B", d))
+
+
+def spot_home(path):
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if path.startswith(home + os.sep) else path
+
+
+def spot_note(cr, k, x, y, w, ic, title, text):
+    """a calm card with an icon, a title and a text -> its height"""
+    tw = w - 40 - 52
+    _, h1 = PT.measure(cr, title, k["row"], maxw=tw, wrap=True)
+    _, h2 = PT.measure(cr, text, k["row"], maxw=tw, wrap=True)
+    nh = 18 + h1 + 8 + h2 + 18
+    note(cr, k, x, y, w, nh)
+    icon(cr, ic, 30, x + 20 + 15, y + 18 + 15, k.ink)
+    PT.text(cr, title, k["row"], x + 72, y + 18, k.ink, weight=600, maxw=tw, wrap=True)
+    PT.text(cr, text, k["row"], x + 72, y + 18 + h1 + 8, k.ink, maxw=tw, wrap=True)
+    return nh
+
+
+def spot_info(cr, k, x, y, w, text):
+    """a shaded line with the info icon -> its height"""
+    tw = w - 32 - 36
+    _, th = PT.measure(cr, text, k["sub"], maxw=tw, wrap=True)
+    nh = 12 + th + 12
+    soft_box(cr, k, x, y, w, nh)
+    icon(cr, "info", 22, x + 16 + 11, y + 12 + 11, k.ink)
+    PT.text(cr, text, k["sub"], x + 16 + 36, y + 12, k.ink, maxw=tw, wrap=True)
+    return nh
+
+
+def best_spot(cr, ui, hits, w, h):
+    """Which one did you write?: the pair, the result of a round, or the page with no usable set"""
+    k = ui.theme
+    sp = ui.spot or {"phase": "load"}
+    ph = sp["phase"]
+    y = PG.body(cr, chrome(cr, ui, hits, w))
+    y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "Autograph", "Your round" if ph == "result" else
+                  "Which one did you write?", SPOT_LEAD if ph == "round" else None, small=True)
+    by = h - 20 - BTN_H
+    cw = w - 2 * PAD
+    if ph == "round":
+        return spot_pair(cr, ui, hits, w, h, y, by, sp)
+    if ph == "result":
+        return spot_result(cr, ui, hits, w, h, y, by, sp)
+    if ph == "load":
+        PT.text(cr, "Looking for pair sets…", k["row"], PAD, y, k.soft, maxw=cw, wrap=True)
+        PG.foot(cr, by - 10)
+        btn(cr, k, hits, PAD, by, "Back", ui.open_best, icon_name="arrow_back")
+        return
+    y += spot_note(cr, k, PAD, y, cw, "folder", "No pair set on this tablet", SPOT_NONE) + 16
+    for u in sp.get("unused") or []:
+        sep(cr, k, PAD, y, cw)
+        icon(cr, "info", 22, PAD + 13, y + 28, k.ink)
+        PT.text(cr, u["label"], k["row"], PAD + 40, y + 8, k.ink, maxw=cw - 40)
+        _, th = PT.text(cr, "Not used: " + u["reason"], k["sub"], PAD + 40, y + 34, k.soft, maxw=cw - 40, wrap=True)
+        y += max(56, 34 + th + 8)
+    if sp.get("unused"):
+        sep(cr, k, PAD, y, cw)
+        y += 16
+    spot_info(cr, k, PAD, y, cw, "Put the folder in the samples app’s place for pair sets, %s. It is looked for again "
+              "each time you open this page. Nothing in it leaves the tablet." % spot_home(SP.sets_dir()))
+    PG.foot(cr, by - 10)
+    btn(cr, k, hits, w - PAD - btn_w(cr, k, "Back", "arrow_back"), by, "Back", ui.open_best, icon_name="arrow_back")
+
+
+def spot_pair(cr, ui, hits, w, h, y, by, sp):
+    """the two inks side by side on cards, Left and Right; below them how far the round is and Undo,
+    Stop and Can’t tell. Only the inks are drawn, never which one is the person's (FR-010)"""
+    k = ui.theme
+    rd = sp["round"]
+    it = rd.current()
+    gap = 20
+    tw = (w - 2 * PAD - gap) / 2
+    th = by - 20 - y
+    if it:
+        for i, side in enumerate(("left", "right")):
+            x = PAD + i * (tw + gap)
+            spot_card(cr, k, x, y, tw, th, it[side], it["kind"])
+            hits.add(x, y, tw, th, getattr(ui, "spot_answer_" + side))
+    PG.foot(cr, by - 10)
+    PT.text(cr, "%d of %d" % (min(rd.at, rd.n), rd.n), k["sub"], PAD, by + 15, k.soft)
+    btns_right(cr, k, hits, w - PAD, by, [("Undo", ui.spot_undo if rd.made else None, False), ("Stop", ui.spot_stop, False),
+                                          ("Can’t tell", ui.spot_cant, False)])
+    msg_line(cr, ui, by - 60, w)
+
+
+def spot_kind_line(c):
+    d = c["own"] + c["imitation"]
+    t = "%d of %d own" % (c["own"], d) if d else "none decided"
+    return t + (" · %d couldn’t tell" % c["cant"] if c["cant"] else "")
+
+
+def spot_result(cr, ui, hits, w, h, y, by, sp):
+    """counts of the round, per kind, all rounds with the set, what the numbers mean; never a pair (FR-010, FR-013)"""
+    k = ui.theme
+    cw = w - 2 * PAD
+    s = sp["set"]
+    rc, tc = sp["counts"], SP.total(sp["totals"])
+    r = SP.total(rc)
+    d = r["own"] + r["imitation"]
+    stats = [("%d of %d" % (r["own"], d), "you picked your own"), ("%d of %d" % (r["imitation"], d),
+                                                                  "you picked the imitation"),
+             (str(r["cant"]), "you couldn’t tell")]
+    sep(cr, k, PAD, y, cw, True)
+    sw = cw / 3
+    sh = 0
+    for i, (n, label) in enumerate(stats):
+        x = PAD + i * sw
+        _, nh = PT.text(cr, n, k["num"], x + 14, y + 12, k.ink)
+        _, lh = PT.text(cr, label, k["sub"], x + 14, y + 12 + nh + 4, k.soft, maxw=sw - 22, wrap=True)
+        sh = max(sh, 12 + nh + 4 + lh + 12)
+    for i in (1, 2):
+        cr.save()
+        cr.set_source_rgba(*PT.color(k.ink))
+        cr.set_line_width(1.5)
+        cr.move_to(PAD + i * sw, y)
+        cr.line_to(PAD + i * sw, y + sh)
+        cr.stroke()
+        cr.restore()
+    y += sh
+    sep(cr, k, PAD, y, cw, True)
+    y += 8
+    kinds = [kd for kd in SP.KINDS if rc[kd]["shown"]]
+    cols = 3 if LAND[0] and len(kinds) > 1 else 1
+    rh = 52 if cols == 1 else 64
+    colw = (cw - 24 * (cols - 1)) / cols
+    sep(cr, k, PAD, y, cw)
+    for i, kd in enumerate(kinds):
+        x, ry = PAD + (i % cols) * (colw + 24), y + (i // cols) * rh
+        if cols == 1:
+            PT.text(cr, SP.KIND_NAMES[kd], k["row"], x, ry + (rh - 24) / 2, k.ink)
+            PT.text(cr, spot_kind_line(rc[kd]), k["sub"], x + colw, ry + (rh - 20) / 2 + 2, k.soft, align=2)
+        else:
+            PT.text(cr, SP.KIND_NAMES[kd], k["row"], x, ry + 8, k.ink)
+            PT.text(cr, spot_kind_line(rc[kd]), k["sub"], x, ry + 36, k.soft, maxw=colw)
+        sep(cr, k, x, ry + rh - 1, colw)
+    y += ((len(kinds) + cols - 1) // cols) * rh + 12
+    td = tc["own"] + tc["imitation"]
+    if td:
+        all_ = "All rounds with this set: your own one in %d of %d (%d %%)." % (tc["own"], td, SP.rate(tc))
+    else:
+        all_ = "All rounds with this set: nothing decided yet."
+    all_ += " Only first answers to a pair count" + ("; %d repeat%s kept apart." % (tc["repeats"], " is" if tc["repeats"] == 1
+                                                                                  else "s are") if tc["repeats"] else ".")
+    _, th = PT.text(cr, all_, k["row"], PAD, y, k.ink, maxw=cw, wrap=True)
+    y += th + 6
+    _, th = PT.text(cr, "Pair set “%s”, made %s, generator %s" % (s["name"], spot_made(s["made_text"]), s["generator"]),
+                    k["sub"], PAD, y, k.soft, maxw=cw, wrap=True)
+    y += th + 12
+    spot_info(cr, k, PAD, y, cw, SPOT_MEANING)
+    PG.foot(cr, by - (40 if ui.msg else 10) - 30)
+    PT.text(cr, "Nothing leaves the tablet unless you export the counts.", k["sub"], PAD, by - 30, k.soft, maxw=cw)
+    msg_line(cr, ui, by - 60, w)
+    btns_right(cr, k, hits, w - PAD, by, [("Done", ui.open_best, False), ("Erase these answers", ui.ask_erase_spot, False),
+                                         ("Export the counts", ui.spot_export, False), ("New round", ui.spot_again, True)],
+               room=cw)
 
 
 def hand_lines(model, text, xh, maxw):
@@ -1853,21 +2068,21 @@ def nib_stepper(cr, ui, hits, x0, x1, y):
     return BTN_H + (lh + 6 if stack else 0)
 
 
-# the rest of Autograph, as rows below the font's letters (spec 003 FR-042)
+# the rest of Autograph, as rows below the font's letters (spec 003 FR-042, spec 009 FR-001)
 FONT_PARTS = (("draw", "Write it your best", "start_best"), ("compare", "Which one is nicer?", "start_pick"),
-              ("edit_note", "Neaten my writing", "open_neat"))
+              ("help", "Which one did you write?", "start_spot"), ("edit_note", "Neaten my writing", "open_neat"))
 PART_H = 60
 
 
 def font_parts(cr, ui, hits, x, y, w, stacked=False):
-    """Write it your best, Which one is nicer? and Neaten my writing, side by side (stacked: one
-    under another) -> the y below"""
+    """the parts of Autograph as rows: one under another (stacked: a narrow column), else two across -> the y below"""
     k = ui.theme
     gap = 10
     n = len(FONT_PARTS)
-    cw = w if stacked else (w - gap * (n - 1)) / n
+    cols = 1 if stacked else 2
+    cw = (w - gap * (cols - 1)) / cols
     for i, (ic, label, fn) in enumerate(FONT_PARTS):
-        bx, by = (x, y + i * (PART_H + gap)) if stacked else (x + i * (cw + gap), y)
+        bx, by = x + (i % cols) * (cw + gap), y + (i // cols) * (PART_H + gap)
         PT.box(cr, bx, by, cw, PART_H, k["rowR"], bg=k.sheet)
         icon(cr, ic, 22, bx + 24, by + PART_H / 2, k.ink)
         tw = cw - 46 - 34
@@ -1875,7 +2090,8 @@ def font_parts(cr, ui, hits, x, y, w, stacked=False):
         PT.text(cr, label, k["row"], bx + 46, by + (PART_H - th) / 2, k.ink, maxw=tw, wrap=True)
         icon(cr, "chevron_right", 22, bx + cw - 20, by + PART_H / 2, k.ink)
         hits.add(bx, by, cw, PART_H, getattr(ui, fn))
-    return y + (n * (PART_H + gap) - gap if stacked else PART_H)
+    rows = (n + cols - 1) // cols
+    return y + rows * (PART_H + gap) - gap
 
 
 def best_font(cr, ui, hits, w, h):
