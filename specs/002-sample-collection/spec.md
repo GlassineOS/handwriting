@@ -245,6 +245,13 @@ export them as one file in the sample format; nothing leaves the device otherwis
     chosen language and counts that language's samples only; a character written without a
     reading shows its number of samples and no error rate. Prompt choice (FR-004) weighs
     that language's coverage alone.
+- **FR-028**: A language may ship a list of wanted characters beside its prompt sets (the
+  characters no public handwriting dataset holds, such as German ß and the quotation marks
+  „ “ ‚ ‘ » «). Prompt choice raises the need of a wanted character until the person has
+  written a target of 30 samples of it, falling to no raise at 30; the raise is large enough
+  that a wanted character beats the ordinary weak letters while few samples exist. A language
+  without a list is chosen for by coverage and error alone. The list adds no screen, chip or
+  text.
 
 ### Other writers
 
