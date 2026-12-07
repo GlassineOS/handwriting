@@ -303,6 +303,36 @@ class PromptsGerman(unittest.TestCase):
                     uses[run[i:i + 2]] = uses.get(run[i:i + 2], 0) + 1
         self.assertEqual([p for p in DE_PAIRS if uses.get(p, 0) < 3], [])
 
+    def test_wanted_characters_asked_for_first(self):
+        """FR-028: with the list, the first German prompt contains ß; at 30 samples the raise is gone"""
+        want = P.wanted("de", root=str(self.dir))
+        self.assertEqual(want, frozenset("ß„“‚‘»«"))
+        cov = P.Coverage(want)
+        self.assertIn("ß", P.choose(self.sets, P.AUTO, cov, {}).text)
+        self.assertGreater(cov.need("ß"), cov.need("a") + 0.9)
+        for _ in range(29):
+            cov.add("ß", "ß")
+        self.assertGreater(cov.bonus("ß"), 0)
+        cov.add("ß", "ß")
+        self.assertEqual(cov.bonus("ß"), 0.0)
+        self.assertEqual(cov.need("ß"), 1 / 31 + cov.error("ß"))
+        cov.add("ß", "ß")
+        self.assertEqual(cov.bonus("ß"), 0.0)
+
+    def test_no_list_chooses_as_before(self):
+        """a language without WANTED (and an unlisted character) is chosen for by coverage alone"""
+        self.assertEqual(P.wanted("en"), frozenset())
+        self.assertEqual(P.wanted("xx", root=str(self.dir)), frozenset())
+        a, b = P.Coverage(), P.Coverage(P.wanted("en"))
+        for c in (a, b):
+            c.add("Straße", "Strasse")
+            c.add("Weiß", "Weiss")
+        for set_ in (P.AUTO, "words", "letters", "sentences"):
+            self.assertEqual(P.choose(self.sets, set_, a, {}), P.choose(self.sets, set_, b, {}))
+        for ch in "aßz":
+            self.assertEqual(a.need(ch), b.need(ch))
+        self.assertEqual(P.Coverage().need("ß"), 1 / 1 + 0.25)
+
     def test_choice_by_coverage_uses_german_prompts(self):
         cov = P.Coverage()
         cov.add("Straße", "Strasse")

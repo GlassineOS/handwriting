@@ -125,6 +125,22 @@ def load(lang, root=None, own_path=None):
     return sets
 
 
+WANTED_TARGET = 30      # samples of a wanted character the person writes before it stops being asked for
+
+
+@functools.lru_cache(maxsize=16)
+def _wanted(lang, root):
+    return frozenset(x.strip() for x in read_lines(os.path.join(root, lang, "prompts", "WANTED"))
+                     if x.strip() and not x.startswith("#"))
+
+
+def wanted(lang, root=None):
+    """the characters of a language the shipped prompts keep asking for until the person has
+    written WANTED_TARGET samples of each (spec 002 FR-028): LANG/prompts/WANTED, one character
+    per line, # comments; none when the language has no such file"""
+    return _wanted(lang, root or models_dir())
+
+
 def save_own(words, own_path=None, lang="en"):
     path = own_path or own_words_path(lang)
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
@@ -176,7 +192,8 @@ class Coverage:
     """samples and error per character and letter pair, from the person's samples (their
     text and what the recognizer read when they were written)"""
 
-    def __init__(self):
+    def __init__(self, wanted=()):
+        self.wanted = frozenset(wanted)     # characters asked for until WANTED_TARGET samples
         self.chars = {}         # char -> [samples, wrong]
         self.pairs = {}         # pair -> samples
 
@@ -208,8 +225,17 @@ class Coverage:
         n, w = self.chars.get(c, (0, 0))
         return (w + 0.5) / (n + 2)     # a little prior: an unseen character is half wrong
 
+    def bonus(self, c):
+        """a wanted character's extra need: 1.0 with no sample, falling linearly to 0 at
+        WANTED_TARGET samples. An unseen ordinary letter's need is 1.25, so a wanted one (2.25)
+        beats every ordinary weak letter at first, and by about 15 samples (need ~0.6 + 0.5) it is
+        level with the rest."""
+        if c not in self.wanted:
+            return 0.0
+        return max(0.0, 1.0 - self.count(c) / WANTED_TARGET)
+
     def need(self, c):
-        return 1 / (1 + self.count(c)) + self.error(c)
+        return 1 / (1 + self.count(c)) + self.error(c) + self.bonus(c)
 
     def pair_need(self, p):
         return 1 / (1 + self.pairs.get(p, 0))

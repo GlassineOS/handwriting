@@ -120,7 +120,7 @@ class Writer:
             if langs and P.base_lang(state.lang) not in langs:
                 state.lang = langs[0]
         self.sets = sets if sets is not None else self._load()
-        self.cov = coverage or P.Coverage()
+        self.cov = coverage or P.Coverage(P.wanted(state.lang))
         self.shown = None
         self.prompt = None
         self.kept_now = 0
@@ -251,7 +251,7 @@ class Writer:
             self.state.save()
             self.shown = self.checks[0] if self.checks else None
             self.sets = self._load()
-            self.cov, self.counted = P.Coverage(), {}
+            self.cov, self.counted = P.Coverage(P.wanted(self.state.lang)), {}
             self.prompt = self._restore() or self.next_prompt()
             return self.prompt
 
