@@ -9,7 +9,7 @@ PREFIX ?= /usr
 # -ffp-contract=fast: fused multiply-add in the engine (-std=c11 would turn it off)
 XCFLAGS = -std=c11 -ffp-contract=fast -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE $(shell pkg-config --cflags json-c)
 LIBS = $(shell pkg-config --libs json-c) -lm -pthread
-HW = model gen gencli ctc sample recog store adapt gesture words chars letters spacing ttf base size neaten lookalike calib cut aligner setword local
+HW = model gen genq gencli ctc sample recog store adapt gesture words chars letters spacing ttf base size neaten lookalike calib cut aligner setword local
 OBJ = $(OUT)/featurize.o $(HW:%=$(OUT)/%.o)
 HDR = $(wildcard src/hw/*.h)
 PY ?= python3
@@ -18,6 +18,10 @@ all: $(OUT)/glassine-handwriting
 
 # the features must round exactly like features.py: no fused multiply-add there
 $(OUT)/featurize.o: src/hw/featurize.c $(HDR)
+	$(CC) $(CFLAGS) $(XCFLAGS) -ffp-contract=off -c -o $@ $<
+
+# the quality steps must give the recipe's numbers: no fused multiply-add
+$(OUT)/genq.o: src/hw/genq.c $(HDR)
 	$(CC) $(CFLAGS) $(XCFLAGS) -ffp-contract=off -c -o $@ $<
 
 $(OUT)/%.o: src/hw/%.c $(HDR)
@@ -29,16 +33,22 @@ $(OUT)/glassine-handwriting: src/glassine-handwriting.c $(OBJ) $(HDR)
 $(OUT)/test-engine: tests/test-engine.c $(OBJ) $(HDR)
 	$(CC) $(CFLAGS) $(XCFLAGS) -o $@ tests/test-engine.c $(OBJ) $(LIBS)
 
+$(OUT)/test-genq: tests/test-genq.c $(OBJ) $(HDR)
+	$(CC) $(CFLAGS) $(XCFLAGS) -o $@ tests/test-genq.c $(OBJ) $(LIBS)
+
 $(OUT)/test-gen: tests/test-gen.c $(OBJ) $(HDR)
 	$(CC) $(CFLAGS) $(XCFLAGS) -o $@ tests/test-gen.c $(OBJ) $(LIBS)
 
 # unit tests, the trainer's features and characters as they are now, the contract
-check: $(OUT)/test-engine $(OUT)/test-gen $(OUT)/glassine-handwriting
+check: $(OUT)/test-engine $(OUT)/test-gen $(OUT)/test-genq $(OUT)/glassine-handwriting
 	$(OUT)/test-engine tests/data
 	$(PY) tests/mkgen.py $(OUT)/gen-tiny.ghg --seed 7 --scale 2.0
 	$(PY) tests/mkrefs.py $(OUT)/gen-refs.jsonl --lines 4 --seed 2
 	$(OUT)/test-gen $(OUT)/gen-tiny.ghg $(OUT)/gen-refs.jsonl tests/data/generator-tiny.json
+	$(PY) tests/mkgq.py $(OUT)/gen-tiny.ghq --chars abcdefghijklmnopqrstuvwxyz
+	$(OUT)/test-genq $(OUT)/gen-tiny.ghg $(OUT)/gen-refs.jsonl $(OUT)/gen-tiny.ghq
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_generate.py
+	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_genq.py
 	$(PY) tests/test_train_sync.py $(OUT)/test-engine
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_recognizer.py
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_letters.py

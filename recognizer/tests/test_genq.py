@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The generator's quality steps (docs/generator.md, "Quality steps") through `glassine-handwriting generate`
+on a random-weight model, made-up ink and made-up pooled statistics: one line per piece, drafts and the
+choice per chunk, the broken ones rejected, words spaced as the person spaces them, dots restored. Every
+decision the engine records (--qtrace) is recomputed from the drafts by the Python mirror in the trainer
+(glassine_train/genqref.py), step by step.
+
+    HW_BIN=path/to/glassine-handwriting python3 tests/test_genq.py
+"""
+import json
+import os
+import random
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BIN = os.environ.get("HW_BIN") or str(HERE.parent / "build" / "glassine-handwriting")
+sys.path.insert(0, str(HERE))
+import mkgq  # noqa: E402
+import mkrefs  # noqa: E402
+
+TEXTS = ["hello little jolly world", "jig is a fine pin", "wow it is big and bright", "quick brown fox jumps"]
+
+
+def run(*args, ok=True):
+    p = subprocess.run([BIN, "generate", *args], capture_output=True, text=True)
+    if ok:
+        assert p.returncode == 0, (p.returncode, p.stderr)
+    return p
+
+
+class Quality(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.dir = d / "model"
+        cls.dir.mkdir()
+        cls.model = cls.dir / "generator.ghg"
+        subprocess.run([sys.executable, str(HERE / "mkgen.py"), str(cls.model), "--seed", "7", "--scale", "2.0"], check=True)
+        subprocess.run([sys.executable, str(HERE / "mkgq.py"), str(cls.dir / "generator.ghq")], check=True)
+        cls.refs = d / "refs.jsonl"
+        subprocess.run([sys.executable, str(HERE / "mkrefs.py"), str(cls.refs), "--lines", "6", "--seed", "3"], check=True)
+        cls.d = d
+        try:
+            import numpy  # noqa: F401
+            sys.path.insert(0, str(HERE.parent.parent / "train" / "src"))
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("genqref", HERE.parent.parent / "train" / "src" / "glassine_train" / "genqref.py")
+            cls.mirror = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.mirror)
+        except ImportError:
+            cls.mirror = None
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def gen(self, text="hello little world", seed=5, extra=(), ok=True, refs=None, model=None):
+        return run("--model", str(model or self.dir), "--style", str(refs or self.refs), "--text", text, "--seed", str(seed), *extra, ok=ok)
+
+    def test_one_line_in_the_sample_format(self):
+        out = self.gen().stdout.splitlines()
+        self.assertEqual(len(out), 1)               # drafts are not lines: one piece, one line
+        s = json.loads(out[0])
+        self.assertEqual(s["text"], "hello little world")
+        self.assertEqual(s["source"], "synthetic")
+        self.assertEqual(s["spans_source"], "exact")
+        g = s["provenance"]["generator"]
+        self.assertEqual(g["drafts"], 8)             # the default
+        self.assertEqual(g["seed"], 5)
+        self.assertEqual(set(g["quality"]), {"chunks", "rejected", "all_rejected", "off_first", "dots"})
+        self.assertEqual(g["quality"]["chunks"], 3)
+        self.assertEqual(len(s["spans"]), len(s["text"]))
+        self.assertEqual(s["spans"][5], [])
+        n = len(s["strokes"])
+        self.assertEqual({k for sp in s["spans"] for k in sp}, set(range(n)))   # every stroke, the restored dots too, belongs to a character
+        t = -1
+        for st in s["strokes"]:
+            for p in st:
+                self.assertGreater(p[2], t)
+                t = p[2]
+
+    def test_drafts_option(self):
+        self.assertEqual(json.loads(self.gen(extra=("--drafts", "3")).stdout)["provenance"]["generator"]["drafts"], 3)
+        self.assertEqual(self.gen(extra=("--drafts", "0"), ok=False).returncode, 2)
+        # more drafts, a different choice somewhere (the drafts of one number don't change)
+        a = self.gen(extra=("--drafts", "1")).stdout
+        b = self.gen(extra=("--drafts", "12")).stdout
+        self.assertNotEqual(a, b)
+
+    def test_raw_is_the_drafts(self):
+        out = self.gen(extra=("--raw", "--drafts", "3")).stdout.splitlines()
+        self.assertEqual(len(out), 3)
+        self.assertNotIn("quality", json.loads(out[0])["provenance"]["generator"])
+        self.assertEqual(len(self.gen(extra=("--raw",)).stdout.splitlines()), 1)
+
+    def test_deterministic_for_seed_and_threads(self):
+        a = self.gen().stdout
+        self.assertEqual(a, self.gen().stdout)
+        self.assertEqual(a, self.gen(extra=("--threads", "3")).stdout)
+        self.assertNotEqual(a, self.gen(seed=6).stdout)
+
+    def test_stats_are_found_beside_the_model_or_by_name(self):
+        lone = self.d / "lone.ghg"
+        lone.write_bytes(self.model.read_bytes())
+        p = self.gen(model=lone, ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("statistics", p.stderr)
+        self.assertIn("--raw", p.stderr)
+        self.assertEqual(self.gen(model=lone, extra=("--raw",)).returncode, 0)
+        self.assertEqual(self.gen(model=lone, extra=("--stats", str(self.dir / "generator.ghq"))).returncode, 0)
+        near = self.d / "near.ghg"           # name.ghg: name.ghq beside it
+        near.write_bytes(self.model.read_bytes())
+        (self.d / "near.ghq").write_bytes((self.dir / "generator.ghq").read_bytes())
+        self.assertEqual(self.gen(model=near).returncode, 0)
+
+    def test_bad_stats_refused(self):
+        good = (self.dir / "generator.ghq").read_bytes()
+        for name, b, why in [("magic", b"XXXX" + good[4:], "not a statistics file"),
+                             ("version", good[:4] + struct.pack("<I", 9) + good[8:], "version"),
+                             ("short", good[:-5], "truncated"),
+                             ("long", good + b"\0", "bytes after"),
+                             ("nan", good[:16] + struct.pack("<d", float("nan")) + good[24:], "finite"),
+                             ("order", good[:80] + good[128:176] + good[80:128] + good[176:], "order")]:
+            p = self.d / ("bad-" + name + ".ghq")
+            p.write_bytes(b)
+            r = self.gen(extra=("--stats", str(p)), ok=False)
+            self.assertEqual(r.returncode, 1, name)
+            self.assertIn(why, r.stderr, name)
+        self.assertEqual(self.gen(extra=("--stats", "/nonexistent.ghq"), ok=False).returncode, 1)
+
+    def test_a_character_it_cannot_write_is_refused(self):
+        p = self.gen(text="café", ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("U+00E9", p.stderr)
+
+    def test_bench(self):
+        o = self.gen(extra=("--bench", "--reps", "2")).stdout
+        self.assertIn("bench\tstyle_ms", o)
+        self.assertIn("\tdrafts\t8\t", o)
+        self.assertIn("select_ms", o)
+
+    def trace(self, text, seed, *extra, refs=None):
+        tr = self.d / "q.json"
+        self.gen(text=text, seed=seed, extra=("--qtrace", str(tr), *extra), refs=refs)
+        return json.loads(tr.read_text())
+
+    def test_every_step_against_the_mirror(self):
+        if self.mirror is None:
+            self.skipTest("needs numpy")
+        seen = dict(rejected=0, off_first=0, dots=0, joins=0, all_rejected=0)
+        for text in TEXTS:
+            for seed in range(1, 7):
+                for extra in ((), ("--drafts", "1"), ("--drafts", "3")):
+                    T = self.trace(text, seed, *extra)
+                    bad = self.mirror.check_trace(T, text)
+                    self.assertEqual(bad, [], (text, seed, extra))
+                    for c in T["chunks"]:
+                        rej = [bool(D.get("rej")) for D in c["drafts"] if D["n"] >= 2]
+                        seen["rejected"] += sum(rej)
+                        seen["all_rejected"] += all(rej)
+                        seen["off_first"] += c["chosen"] != 0
+                        # the choice is among the unrejected, the lowest score, the lowest number on a tie (unless all were rejected)
+                        pool = [i for i, D in enumerate(c["drafts"]) if D["n"] >= 2 and (not D["rej"] or all(rej))]
+                        self.assertEqual(c["chosen"], min(pool, key=lambda i: (c["drafts"][i]["score"], i)))
+                    seen["dots"] += len(T["dot_draws"]) // 4
+                    seen["joins"] += len(T["gap_draws"])
+        for k, v in seen.items():
+            self.assertGreater(v, 0, "the checks never met: " + k)
+
+    def test_words_are_spaced_as_the_person_spaces_them(self):
+        T = self.trace("quick brown fox jumps over", 3)
+        self.assertGreaterEqual(len(T["wgaps"]), 1)
+        self.assertEqual(len(T["gap_draws"]), T["nchunks"] - 1)
+        for i in T["gap_draws"]:
+            self.assertTrue(0 <= i < len(T["wgaps"]) and i == int(i))
+        # no i or j, so no dot strokes: the gap between two chunks is the drawn one, 0.2 x-heights at least
+        fin = T["final"]
+        lo, hi = {}, {}
+        for x, c in zip(fin["x"], fin["ch"]):
+            for k, ch in enumerate(T["chunks"]):
+                if ch["first"] <= c < ch["last"]:
+                    lo[k] = min(lo.get(k, x), x)
+                    hi[k] = max(hi.get(k, x), x)
+        for k in range(1, T["nchunks"]):
+            g = (lo[k] - hi[k - 1]) / T["xh"]
+            self.assertAlmostEqual(g, max(0.2, T["wgaps"][int(T["gap_draws"][k - 1])]), places=3)
+
+    def test_without_word_gaps_the_generators_join_stays(self):
+        rng = random.Random(4)
+        one = self.d / "one-word.jsonl"
+        one.write_text("".join(json.dumps(mkrefs.line(rng, 1), separators=(",", ":")) + "\n" for _ in range(6)))
+        T = self.trace("hello little world", 2, refs=one)
+        self.assertEqual(T["wgaps"], [])
+        self.assertEqual(T["gap_draws"], [])
+        fin = T["final"]
+        self.assertGreater(len(fin["x"]), 10)
+        if self.mirror is not None:
+            self.assertEqual(self.mirror.check_trace(T, "hello little world"), [])
+
+    def test_missing_dots_are_restored(self):
+        # the random model draws i and j without dots now and then: the person's habit (measured on their samples, pooled if
+        # they have too few) gives them one, three points, drawn after the body's last stroke or before its first
+        for seed in range(1, 12):
+            T = self.trace("jig is a fine pin", seed)
+            if T["dot_draws"]:
+                break
+        else:
+            self.fail("no missing dot in 11 tries")
+        self.assertEqual(len(T["dot_draws"]) % 4, 0)
+        self.assertIn("gap", T["dots"])
+        s = json.loads(self.gen(text="jig is a fine pin", seed=seed).stdout)
+        self.assertEqual(s["provenance"]["generator"]["quality"]["dots"], len(T["dot_draws"]) // 4)
+        # the restored dot is three points, a stroke of the i or j's own
+        n3 = sum(1 for c, sp in enumerate(s["spans"]) if s["text"][c] in "ij" for k in sp if len(s["strokes"][k]) == 3)
+        self.assertGreaterEqual(n3, len(T["dot_draws"]) // 4)
+
+    def test_a_chunk_of_a_word_too_long_is_refused(self):
+        p = self.gen(text="a" * 50, ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("doesn't fit", p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

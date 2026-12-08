@@ -13,6 +13,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "gen.h"
+#include "gen_int.h"
 #include "model.h"
 
 #define HDR_WORDS 16
@@ -797,22 +798,21 @@ int hw_gen_encode(const struct hw_gen *g, const float *x, const int *cid, const 
 void hw_gen_chunks_free(struct hw_gen_chunk *c, size_t n)
 {
 	if (!c) return;
-	for (size_t i = 0; i < n; i++) { free(c[i].x); free(c[i].y); free(c[i].end); free(c[i].k); free(c[i].cp); }
+	for (size_t i = 0; i < n; i++) { free(c[i].x); free(c[i].y); free(c[i].end); free(c[i].k); free(c[i].cp); free(c[i].spb); }
 	free(c);
 }
 
 static int cmpd(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
 
 /* the median as numpy's: the mean of the two in the middle; NAN of none (sorts v) */
-static double median(double *v, size_t n)
+double hw_gen_median(double *v, size_t n)
 {
 	if (!n) return NAN;
 	qsort(v, n, sizeof *v, cmpd);
 	return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
 }
 
-struct dv { double *v; size_t n, cap; };
-static int dpush(struct dv *d, double x)
+int dpush(struct dv *d, double x)
 {
 	if (d->n == d->cap) {
 		size_t nc = d->cap ? d->cap * 2 : 32;
@@ -824,10 +824,7 @@ static int dpush(struct dv *d, double x)
 	return 0;
 }
 
-/* one sample's points in the model's frame, before grouping */
-struct rpts { size_t n, cap; double *x, *y; int *lab; unsigned char *end; };
-
-static int rpush(struct rpts *r, double x, double y, int lab, int end)
+int rpush(struct rpts *r, double x, double y, int lab, int end)
 {
 	if (r->n == r->cap) {
 		size_t nc = r->cap ? r->cap * 2 : 256;
@@ -903,10 +900,8 @@ static int resample_stroke(struct rpts *out, const double *x, const double *y, c
 	return rc;
 }
 
-struct sline { struct rpts r; unsigned *cps; size_t nc; int use; double xh, base; };
-
 /* the data preparation's small letters (the writer's x-height and baseline are measured on them) */
-static int is_xlet(unsigned c) { return c && c < 128 && strchr("acemnorsuvwxz", (int)c); }
+int hw_gen_is_xlet(unsigned c) { return c && c < 128 && strchr("acemnorsuvwxz", (int)c); }
 
 /* One sample's points as they are (y down, em), with the character each belongs to (-1: none; the
  * label of a character the model doesn't know stays), and what is measured on them as the data
@@ -914,7 +909,7 @@ static int is_xlet(unsigned c) { return c && c < 128 && strchr("acemnorsuvwxz", 
  * the small letters, and the sample's x-height = the median height of the small letters whose strokes
  * are theirs alone (xh NAN if none). A stroke several characters share is cut into parts of
  * equal arc length in their order (the preparation's fallback when no aligner is at hand). */
-static int sample_points(const struct hw_sample *s, struct sline *L)
+int hw_gen_sample_points(const struct hw_sample *s, struct sline *L)
 {
 	L->nc = strlen(s->text) + 1;
 	L->cps = malloc(L->nc * sizeof *L->cps);
@@ -980,10 +975,10 @@ static int sample_points(const struct hw_sample *s, struct sline *L)
 			for (size_t p = 0; p < s->strokes[i].n; p++, o++)
 				if (lab[o] >= 0 && s->strokes[i].y[p] > y1[lab[o]]) y1[lab[o]] = s->strokes[i].y[p];
 		for (size_t c = 0; c < L->nc; c++)
-			if (y1[c] > -INFINITY && is_xlet(L->cps[c])) dpush(&bs, y1[c]);
+			if (y1[c] > -INFINITY && hw_gen_is_xlet(L->cps[c])) dpush(&bs, y1[c]);
 		free(y1);
 		for (size_t c = 0; c < L->nc; c++) {
-			if (!is_xlet(L->cps[c]) || !s->spans[c]) continue;
+			if (!hw_gen_is_xlet(L->cps[c]) || !s->spans[c]) continue;
 			int alone = 1, any = 0;
 			double lo = INFINITY, hi = -INFINITY;
 			for (int *q = s->spans[c]; *q >= 0; q++) {
@@ -998,8 +993,8 @@ static int sample_points(const struct hw_sample *s, struct sline *L)
 			if (alone && any) dpush(&hs, hi - lo);
 		}
 	}
-	L->base = median(bs.v, bs.n);
-	double xh = median(hs.v, hs.n);
+	L->base = hw_gen_median(bs.v, bs.n);
+	double xh = hw_gen_median(hs.v, hs.n);
 	L->xh = xh > 0 ? xh : NAN;
 	free(bs.v); free(hs.v);
 	free(own); free(no); free(all); free(off);
@@ -1013,7 +1008,7 @@ static int sample_points(const struct hw_sample *s, struct sline *L)
 	return 0;
 }
 
-static void sline_free(struct sline *L)
+void hw_gen_sline_free(struct sline *L)
 {
 	free(L->cps); free(L->r.x); free(L->r.y); free(L->r.lab); free(L->r.end);
 }
@@ -1032,7 +1027,7 @@ static int cacc_add(struct cacc *a, const struct hw_gen_chunk *c)
 	return 0;
 }
 
-static void chunk_free1(struct hw_gen_chunk *c) { free(c->x); free(c->y); free(c->end); free(c->k); free(c->cp); }
+static void chunk_free1(struct hw_gen_chunk *c) { free(c->x); free(c->y); free(c->end); free(c->k); free(c->cp); free(c->spb); }
 
 /* the sample's points normalized and resampled, then grouped into chunks (hw_gen_chunks) */
 static int sample_chunks(const struct hw_gen *g, struct sline *L, struct cacc *acc)
@@ -1099,9 +1094,10 @@ static int sample_chunks(const struct hw_gen *g, struct sline *L, struct cacc *a
 	for (size_t i = 0; i < rs.n; i++) cnt[rs.lab[i]]++;
 	size_t c = 0;
 	int *gidx = malloc((L->nc + 1) * sizeof *gidx);
+	unsigned char *gws = malloc(L->nc + 1);      /* 1: the character starts a word (a run) of the group, not its first */
 	size_t ng = 0;
 	int gpts = 0;
-	if (!gidx) { free(cnt); free(pos); rc = -1; goto out; }
+	if (!gidx || !gws) { free(gidx); free(gws); free(cnt); free(pos); rc = -1; goto out; }
 	for (;;) {
 		/* the next run (a, b): characters the generator writes, not a space */
 		int have = 0;
@@ -1130,7 +1126,8 @@ static int sample_chunks(const struct hw_gen *g, struct sline *L, struct cacc *a
 				ch.n = n; ch.nchars = ng;
 				ch.x = malloc(n * 4); ch.y = malloc(n * 4); ch.end = malloc(n); ch.k = malloc(n * sizeof(int));
 				ch.cp = malloc(ng * 4);
-				if (!ch.x || !ch.y || !ch.end || !ch.k || !ch.cp) { chunk_free1(&ch); rc = -1; break; }
+				ch.spb = malloc(ng);
+				if (!ch.x || !ch.y || !ch.end || !ch.k || !ch.cp || !ch.spb) { chunk_free1(&ch); rc = -1; break; }
 				size_t j = 0, prev = 0;
 				int run = 0, last = -1, distinct = 0;
 				double xmin = INFINITY;
@@ -1147,17 +1144,17 @@ static int sample_chunks(const struct hw_gen *g, struct sline *L, struct cacc *a
 					prev = i; j++;
 				}
 				ch.end[n - 1] = 1;
-				for (size_t q = 0; q < ng; q++) ch.cp[q] = L->cps[gidx[q]];
+				for (size_t q = 0; q < ng; q++) { ch.cp[q] = L->cps[gidx[q]]; ch.spb[q] = gws[q]; }
 				if (ch.k[0] != 0 || distinct != (int)ng) chunk_free1(&ch);
 				else if (cacc_add(acc, &ch)) { chunk_free1(&ch); rc = -1; break; }
 			}
 			ng = 0; gpts = 0;
 		}
 		if (!have) break;
-		for (size_t q = a; q < b; q++) gidx[ng++] = (int)q;
+		for (size_t q = a; q < b; q++) { gws[ng] = (q == a && ng > 0); gidx[ng++] = (int)q; }
 		gpts += rp;
 	}
-	free(gidx); free(cnt); free(pos);
+	free(gidx); free(gws); free(cnt); free(pos);
 out:
 	free(rs.x); free(rs.y); free(rs.lab); free(rs.end);
 	return rc;
@@ -1174,11 +1171,11 @@ long hw_gen_chunks(const struct hw_gen *g, const struct hw_sample *s, size_t ns,
 	long ret = -1;
 	if (!L) { snprintf(err, errlen, "out of memory"); return -1; }
 	for (size_t i = 0; i < ns; i++) {
-		if (sample_points(&s[i], &L[i])) { snprintf(err, errlen, "out of memory"); goto done; }
+		if (hw_gen_sample_points(&s[i], &L[i])) { snprintf(err, errlen, "out of memory"); goto done; }
 		if (L[i].use && L[i].xh > 0 && isfinite(L[i].xh) && dpush(&xs, L[i].xh)) { snprintf(err, errlen, "out of memory"); goto done; }
 	}
 	/* the writer's x-height: the median over the samples of theirs; the unit of the model's frame */
-	double wxh = median(xs.v, xs.n);
+	double wxh = hw_gen_median(xs.v, xs.n);
 	if (!(wxh > 0) || !isfinite(wxh)) { snprintf(err, errlen, "no reference ink the generator can use (lines with small letters and their strokes per character)"); goto done; }
 	for (size_t i = 0; i < ns; i++) {
 		if (!L[i].use || !isfinite(L[i].base)) continue;
@@ -1192,7 +1189,7 @@ long hw_gen_chunks(const struct hw_gen *g, const struct hw_sample *s, size_t ns,
 	acc.c = NULL;
 done:
 	hw_gen_chunks_free(acc.c, acc.n);
-	for (size_t i = 0; i < ns; i++) sline_free(&L[i]);
+	for (size_t i = 0; i < ns; i++) hw_gen_sline_free(&L[i]);
 	free(L); free(xs.v);
 	return ret;
 }
@@ -1246,15 +1243,15 @@ static int descriptor(const struct hw_gen_chunk *C, size_t nc, float *out)
 				}
 				s0 = i + 1;
 			}
-			if (v.n) rc |= dpush(&sl, median(v.v, v.n));
+			if (v.n) rc |= dpush(&sl, hw_gen_median(v.v, v.n));
 			free(v.v);
 		}
 	}
 	if (rc) { for (int i = 0; i < 6; i++) free(h[i].v); free(lw.v); free(dd.v); free(sl.v); return -1; }
 	size_t n_low = h[5].n, n_cap = h[1].n, n_asc = h[2].n, n_dig = h[3].n, n_desc = h[4].n, n_sl = sl.n;
-	double low_h = median(h[5].v, h[5].n), low_w = median(lw.v, lw.n), cap_h = median(h[1].v, h[1].n),
-	       asc_h = median(h[2].v, h[2].n), dig_h = median(h[3].v, h[3].n), desc_d = median(dd.v, dd.n),
-	       slant = median(sl.v, sl.n);
+	double low_h = hw_gen_median(h[5].v, h[5].n), low_w = hw_gen_median(lw.v, lw.n), cap_h = hw_gen_median(h[1].v, h[1].n),
+	       asc_h = hw_gen_median(h[2].v, h[2].n), dig_h = hw_gen_median(h[3].v, h[3].n), desc_d = hw_gen_median(dd.v, dd.n),
+	       slant = hw_gen_median(sl.v, sl.n);
 	for (int i = 0; i < 6; i++) free(h[i].v);
 	free(lw.v); free(dd.v); free(sl.v);
 	const unsigned MINN = 5;
@@ -1335,7 +1332,7 @@ int hw_gen_style(const struct hw_gen *g, const struct hw_sample *s, size_t ns, s
 void hw_gen_drafts_free(struct hw_gen_draft *d, size_t n)
 {
 	if (!d) return;
-	for (size_t i = 0; i < n; i++) { free(d[i].x); free(d[i].y); free(d[i].end); free(d[i].ch); free(d[i].per); }
+	for (size_t i = 0; i < n; i++) { free(d[i].x); free(d[i].y); free(d[i].end); free(d[i].ch); free(d[i].per); free(d[i].cpt); free(d[i].cfirst); free(d[i].clast); }
 	free(d);
 }
 
@@ -1432,12 +1429,16 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 		o->x = malloc((cap + 1) * 4); o->y = malloc((cap + 1) * 4); o->end = malloc(cap + 1); o->ch = malloc((cap + 1) * sizeof(int));
 		if (!o->per || !o->x || !o->y || !o->end || !o->ch) { snprintf(err, errlen, "out of memory"); goto done; }
 		o->ok = 1;
+		o->nchunks = ntc;
+		o->cpt = calloc(ntc + 1, sizeof *o->cpt); o->cfirst = calloc(ntc + 1, sizeof *o->cfirst); o->clast = calloc(ntc + 1, sizeof *o->clast);
+		if (!o->cpt || !o->cfirst || !o->clast) { snprintf(err, errlen, "out of memory"); goto done; }
 		double cursor = 0;
 		for (size_t c = 0; c < ntc; c++) {
 			const struct hw_gen_run *u = &runs[(size_t)d * ntc + c];
 			size_t a = 0;
+			o->cpt[c] = (int)o->n; o->cfirst[c] = tc[c].c[0]; o->clast[c] = tc[c].c[tc[c].n - 1] + 1;
 			while (a < u->n && u->k[a] < np) a++;
-			if (u->n - a < 2) { o->ok = 0; continue; }
+			if (u->n - a < 2) { o->ok = 0; o->cpt[c + 1] = (int)o->n; continue; }
 			double xmin = INFINITY, xmax = -INFINITY;
 			for (size_t i = a; i < u->n; i++) { if (u->x[i] < xmin) xmin = u->x[i]; if (u->x[i] > xmax) xmax = u->x[i]; }
 			for (size_t i = a; i < u->n; i++) {
@@ -1450,6 +1451,7 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 				o->n++;
 			}
 			cursor = xmax - xmin + cursor + r->gap;
+			o->cpt[c + 1] = (int)o->n;
 		}
 		if (!o->n) o->ok = 0;
 		if (opts->trace) {

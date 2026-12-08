@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include "gen.h"
+#include "genq.h"
 #include "model.h"
 
 static double now_s(void)
@@ -22,12 +23,12 @@ static void usage(void)
 {
 	fputs("usage: glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT\n"
 	      "           [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG] [--xh EM] [--baseline EM]\n"
-	      "           [--bias B] [--adv P] [--pen P] [--trace FILE] [--bench [--reps N]]\n", stderr);
+	      "           [--bias B] [--adv P] [--pen P] [--stats FILE] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n", stderr);
 }
 
 /* the draft as a sample line (docs/samples.md): em units, the model's unit the x-height xh em, the baseline `base` em down */
 static char *draft_line(const struct hw_gen_draft *d, const char *text, const char *lang, double xh, double base,
-			const struct hw_gen *g, int number, unsigned long long seed)
+			const struct hw_gen *g, int number, unsigned long long seed, const struct hw_genq_report *q, int drafts)
 {
 	struct hw_sample s;
 	memset(&s, 0, sizeof s);
@@ -67,6 +68,16 @@ static char *draft_line(const struct hw_gen_draft *d, const char *text, const ch
 	json_object_object_add(gen, "model", json_object_new_string(hash));
 	json_object_object_add(gen, "draft", json_object_new_int(number));
 	json_object_object_add(gen, "seed", json_object_new_int64((int64_t)seed));
+	if (q) {
+		json_object *qo = json_object_new_object();
+		json_object_object_add(gen, "drafts", json_object_new_int(drafts));
+		json_object_object_add(qo, "chunks", json_object_new_int(q->chunks));
+		json_object_object_add(qo, "rejected", json_object_new_int(q->rejected));
+		json_object_object_add(qo, "all_rejected", json_object_new_int(q->all_rejected));
+		json_object_object_add(qo, "off_first", json_object_new_int(q->off_first));
+		json_object_object_add(qo, "dots", json_object_new_int(q->dots));
+		json_object_object_add(gen, "quality", qo);
+	}
 	json_object_object_add(pv, "generator", gen);
 	json_object_object_add(o, "provenance", pv);
 	char *r = strdup(json_object_to_json_string_ext(o, JSON_C_TO_STRING_PLAIN | JSON_C_TO_STRING_NOSLASHESCAPE));
@@ -111,7 +122,8 @@ static char *model_path(const char *m)
 
 int hw_gen_cli(int argc, char **argv)
 {
-	const char *model = NULL, *refs = NULL, *text = NULL, *lang = "en", *tracef = NULL;
+	const char *model = NULL, *refs = NULL, *text = NULL, *lang = "en", *tracef = NULL, *qtracef = NULL, *statsf = NULL;
+	int raw = 0, drafts_set = 0;
 	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL };
 	double xh = 0, base = 1.0;      /* xh 0: the writer's own, measured on the reference ink */
 	int bench = 0, reps = 3;
@@ -121,7 +133,10 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--style") && v) refs = argv[++i];
 		else if (!strcmp(a, "--text") && v) text = argv[++i];
 		else if (!strcmp(a, "--lang") && v) lang = argv[++i];
-		else if (!strcmp(a, "--drafts") && v) o.drafts = atoi(argv[++i]);
+		else if (!strcmp(a, "--drafts") && v) { o.drafts = atoi(argv[++i]); drafts_set = 1; }
+		else if (!strcmp(a, "--stats") && v) statsf = argv[++i];
+		else if (!strcmp(a, "--qtrace") && v) qtracef = argv[++i];
+		else if (!strcmp(a, "--raw")) raw = 1;
 		else if (!strcmp(a, "--seed") && v) o.seed = strtoull(argv[++i], NULL, 10);
 		else if (!strcmp(a, "--first") && v) o.first = atoi(argv[++i]);
 		else if (!strcmp(a, "--threads") && v) o.threads = atoi(argv[++i]);
@@ -135,6 +150,7 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--bench")) bench = 1;
 		else { usage(); return 2; }
 	}
+	if (!raw && !drafts_set) o.drafts = HW_GENQ_DRAFTS;
 	if (!model || !refs || !text || o.drafts < 1 || o.drafts > 4096 || o.first < 0 || xh < 0 || reps < 1 || strlen(lang) > 30) {
 		usage();
 		return 2;
@@ -187,6 +203,62 @@ int hw_gen_cli(int argc, char **argv)
 		o.trace = trace_job;
 		o.trace_arg = &tr;
 	}
+	if (!raw) {
+		/* the quality steps (docs/generator.md): drafts, the broken ones rejected, the best chosen, dots, spacing; one line */
+		char *sp = NULL;
+		if (!statsf) {
+			sp = malloc(strlen(model) + 24);
+			if (sp) {
+				struct stat sb;
+				size_t ml = strlen(model);
+				if (!stat(model, &sb) && S_ISDIR(sb.st_mode)) sprintf(sp, "%s/generator.ghq", model);
+				else if (ml > 4 && !strcmp(model + ml - 4, ".ghg")) { memcpy(sp, model, ml - 1); strcpy(sp + ml - 1, "q"); }
+				else sprintf(sp, "%s.ghq", model);
+				statsf = sp;
+			}
+		}
+		struct hw_genq_pool *pool = NULL;
+		struct hw_genq_ref *ref = NULL;
+		struct hw_gen_draft fin;
+		struct hw_genq_report rep;
+		memset(&fin, 0, sizeof fin);
+		FILE *qt = NULL;
+		if (!statsf || hw_genq_pool_load(&pool, statsf, err, sizeof err)) {
+			fprintf(stderr, "glassine-handwriting: statistics of real handwriting: %s (--raw writes drafts without the quality steps)\n", statsf ? err : "out of memory");
+			free(sp);
+			goto out;
+		}
+		free(sp);
+		t0 = now_s();
+		if (hw_genq_ref_build(g, pool, ss, ns, &ref, err, sizeof err)) { fprintf(stderr, "glassine-handwriting: letters: %s\n", err); hw_genq_pool_free(pool); goto out; }
+		double t_ref = now_s() - t0;
+		if (qtracef && !(qt = fopen(qtracef, "we"))) { fprintf(stderr, "glassine-handwriting: %s: %s\n", qtracef, strerror(errno)); hw_genq_ref_free(ref); hw_genq_pool_free(pool); goto out; }
+		double best = 0;
+		for (int r = 0; r < (bench ? reps : 1); r++) {
+			free(fin.x); free(fin.y); free(fin.end); free(fin.ch); free(fin.per);
+			t0 = now_s();
+			if (hw_genq_write(g, &st, ref, pool, text, &o, &fin, &rep, r ? NULL : qt, err, sizeof err)) {
+				fprintf(stderr, "glassine-handwriting: %s\n", err);
+				hw_genq_ref_free(ref); hw_genq_pool_free(pool); if (qt) fclose(qt);
+				goto out;
+			}
+			double t = now_s() - t0;
+			if (!r || t < best) best = t;
+		}
+		if (qt) fclose(qt);
+		if (bench) {
+			printf("bench\tstyle_ms\t%.1f\tletters_ms\t%.1f\tchunks\t%d\tdrafts\t%d\tthreads\t%d\tbest_ms\t%.1f\tdraw_ms\t%.1f\tselect_ms\t%.1f\n", t_style * 1e3, t_ref * 1e3,
+			       rep.chunks, rep.drafts, o.threads < 1 ? 1 : o.threads, best * 1e3, rep.draw_ms, rep.select_ms);
+		} else {
+			char *l = draft_line(&fin, text, lang, xh > 0 ? xh : st.xh, base, g, 0, (unsigned long long)o.seed, &rep, o.drafts);
+			puts(l);
+			free(l);
+		}
+		free(fin.x); free(fin.y); free(fin.end); free(fin.ch); free(fin.per);
+		hw_genq_ref_free(ref); hw_genq_pool_free(pool);
+		rc = 0;
+		goto out;
+	}
 	struct hw_gen_draft *dr = NULL;
 	double t_draw = 0;
 	size_t pts = 0;
@@ -207,7 +279,7 @@ int hw_gen_cli(int argc, char **argv)
 		int made = 0;
 		for (int i = 0; i < o.drafts; i++) {
 			if (!dr[i].ok) { fprintf(stderr, "glassine-handwriting: draft %d: nothing usable came out\n", o.first + i); continue; }
-			char *l = draft_line(&dr[i], text, lang, xh > 0 ? xh : st.xh, base, g, o.first + i, (unsigned long long)o.seed);
+			char *l = draft_line(&dr[i], text, lang, xh > 0 ? xh : st.xh, base, g, o.first + i, (unsigned long long)o.seed, NULL, 0);
 			puts(l);
 			free(l);
 			made++;
