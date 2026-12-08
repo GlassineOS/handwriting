@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// glassine-handwriting generate: drafts of a text in a person's style as sample lines (docs/generator.md)
+#include <errno.h>
+#include <json-c/json.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include "gen.h"
+#include "model.h"
+
+static double now_s(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+
+static void usage(void)
+{
+	fputs("usage: glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT\n"
+	      "           [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG] [--xh EM] [--baseline EM]\n"
+	      "           [--bias B] [--adv P] [--pen P] [--trace FILE] [--bench [--reps N]]\n", stderr);
+}
+
+/* the draft as a sample line (docs/samples.md): em units, the x-height xh em, the baseline `base` em down */
+static char *draft_line(const struct hw_gen_draft *d, const char *text, const char *lang, double xh, double base,
+			const struct hw_gen *g, int number, unsigned long long seed)
+{
+	struct hw_sample s;
+	memset(&s, 0, sizeof s);
+	s.text = strdup(text);
+	snprintf(s.lang, sizeof s.lang, "%s", lang);
+	snprintf(s.source, sizeof s.source, "synthetic");
+	snprintf(s.spans_source, sizeof s.spans_source, "exact");
+	snprintf(s.units.xy, sizeof s.units.xy, "em");
+	size_t nst = 0;
+	for (size_t i = 0; i < d->n; i++) nst += d->end[i];
+	if (d->n && !d->end[d->n - 1]) nst++;
+	s.strokes = calloc(nst + 1, sizeof *s.strokes);
+	s.nspans = d->nchars;
+	s.spans = calloc(d->nchars + 1, sizeof *s.spans);
+	int *cnt = calloc(d->nchars + 1, sizeof *cnt);
+	for (size_t c = 0; c < d->nchars; c++) s.spans[c] = malloc((nst + 1) * sizeof **s.spans);
+	s.nstrokes = nst;
+	size_t si = 0;
+	double t = 0;
+	int fresh = 1;
+	for (size_t i = 0; i < d->n; i++) {
+		if (fresh && si) t += 0.11;
+		fresh = 0;
+		hw_ink_add(&s.strokes[si], (double)d->x[i] * xh, base - (double)d->y[i] * xh, t, NAN);
+		t += 1.0 / 200;
+		int c = d->ch[i];
+		if (!cnt[c] || s.spans[c][cnt[c] - 1] != (int)si) s.spans[c][cnt[c]++] = (int)si;
+		if (d->end[i]) { si++; fresh = 1; }
+	}
+	for (size_t c = 0; c < d->nchars; c++) s.spans[c][cnt[c]] = -1;
+	char *line = hw_sample_format(&s);
+	json_object *o = json_tokener_parse(line);
+	free(line);
+	json_object *pv = json_object_new_object(), *gen = json_object_new_object();
+	char hash[24];
+	snprintf(hash, sizeof hash, "%016llx", (unsigned long long)hw_gen_hash(g));
+	json_object_object_add(gen, "model", json_object_new_string(hash));
+	json_object_object_add(gen, "draft", json_object_new_int(number));
+	json_object_object_add(gen, "seed", json_object_new_int64((int64_t)seed));
+	json_object_object_add(pv, "generator", gen);
+	json_object_object_add(o, "provenance", pv);
+	char *r = strdup(json_object_to_json_string_ext(o, JSON_C_TO_STRING_PLAIN | JSON_C_TO_STRING_NOSLASHESCAPE));
+	json_object_put(o);
+	hw_sample_free(&s);
+	free(cnt);
+	return r;
+}
+
+static void print_floats(FILE *f, const float *v, size_t n)
+{
+	fputc('[', f);
+	for (size_t i = 0; i < n; i++) fprintf(f, "%s%.9g", i ? "," : "", v[i]);
+	fputc(']', f);
+}
+
+struct tr { FILE *f; };
+
+static void trace_job(void *arg, const struct hw_gen_trace_job *j)
+{
+	FILE *f = ((struct tr *)arg)->f;
+	fprintf(f, "{\"draft\":%d,\"chunk\":%d,\"nc\":%d,\"steps\":%d,\"ids\":[", j->draft, j->chunk, j->nc, j->steps);
+	for (int i = 0; i < j->nc; i++) fprintf(f, "%s%d", i ? "," : "", j->ids[i]);
+	fputs("],\"spb\":[", f);
+	for (int i = 0; i <= j->nc; i++) fprintf(f, "%s%d", i ? "," : "", j->spb[i]);
+	fputs("],\"u\":", f);
+	print_floats(f, j->u, (size_t)j->steps);
+	fputs(",\"z\":", f);
+	print_floats(f, j->z, (size_t)j->steps * 2);
+	fputs("}\n", f);
+}
+
+static char *model_path(const char *m)
+{
+	struct stat st;
+	char *p = malloc(strlen(m) + 20);
+	if (!p) return NULL;
+	if (!stat(m, &st) && S_ISDIR(st.st_mode)) sprintf(p, "%s/generator.ghg", m);
+	else strcpy(p, m);
+	return p;
+}
+
+int hw_gen_cli(int argc, char **argv)
+{
+	const char *model = NULL, *refs = NULL, *text = NULL, *lang = "en", *tracef = NULL;
+	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL };
+	double xh = 0.45, base = 1.0;
+	int bench = 0, reps = 3;
+	for (int i = 0; i < argc; i++) {
+		const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
+		if (!strcmp(a, "--model") && v) model = argv[++i];
+		else if (!strcmp(a, "--style") && v) refs = argv[++i];
+		else if (!strcmp(a, "--text") && v) text = argv[++i];
+		else if (!strcmp(a, "--lang") && v) lang = argv[++i];
+		else if (!strcmp(a, "--drafts") && v) o.drafts = atoi(argv[++i]);
+		else if (!strcmp(a, "--seed") && v) o.seed = strtoull(argv[++i], NULL, 10);
+		else if (!strcmp(a, "--first") && v) o.first = atoi(argv[++i]);
+		else if (!strcmp(a, "--threads") && v) o.threads = atoi(argv[++i]);
+		else if (!strcmp(a, "--xh") && v) xh = atof(argv[++i]);
+		else if (!strcmp(a, "--baseline") && v) base = atof(argv[++i]);
+		else if (!strcmp(a, "--bias") && v) o.bias = (float)atof(argv[++i]);
+		else if (!strcmp(a, "--adv") && v) o.adv = (float)atof(argv[++i]);
+		else if (!strcmp(a, "--pen") && v) o.pen = (float)atof(argv[++i]);
+		else if (!strcmp(a, "--trace") && v) tracef = argv[++i];
+		else if (!strcmp(a, "--reps") && v) reps = atoi(argv[++i]);
+		else if (!strcmp(a, "--bench")) bench = 1;
+		else { usage(); return 2; }
+	}
+	if (!model || !refs || !text || o.drafts < 1 || o.drafts > 4096 || o.first < 0 || xh <= 0 || reps < 1 || strlen(lang) > 30) {
+		usage();
+		return 2;
+	}
+	char err[256];
+	char *mp = model_path(model);
+	struct hw_gen *g = NULL;
+	if (!mp || hw_gen_load(&g, mp, err, sizeof err)) {
+		fprintf(stderr, "glassine-handwriting: %s: %s\n", mp ? mp : model, mp ? err : "out of memory");
+		free(mp);
+		return 1;
+	}
+	free(mp);
+	FILE *f = strcmp(refs, "-") ? fopen(refs, "re") : stdin;
+	if (!f) { fprintf(stderr, "glassine-handwriting: %s: %s\n", refs, strerror(errno)); hw_gen_free(g); return 1; }
+	struct hw_sample *ss = NULL;
+	size_t ns = 0, cap = 0, lineno = 0;
+	char *line = NULL;
+	size_t lcap = 0;
+	int rc = 1;
+	while (getline(&line, &lcap, f) > 0) {
+		lineno++;
+		if (!line[strspn(line, " \t\r\n")]) continue;
+		if (ns == cap) {
+			cap = cap ? cap * 2 : 16;
+			ss = realloc(ss, cap * sizeof *ss);
+			if (!ss) { fputs("glassine-handwriting: out of memory\n", stderr); goto out; }
+		}
+		if (hw_sample_parse(line, &ss[ns], err, sizeof err)) {
+			fprintf(stderr, "glassine-handwriting: %s:%zu: %s\n", refs, lineno, err);
+			goto out;
+		}
+		ns++;
+	}
+	if (f != stdin) fclose(f);
+	f = NULL;
+	double t0 = now_s();
+	struct hw_gen_style st;
+	if (hw_gen_style(g, ss, ns, &st, err, sizeof err)) { fprintf(stderr, "glassine-handwriting: style: %s\n", err); goto out; }
+	double t_style = now_s() - t0;
+	struct tr tr = { NULL };
+	if (tracef) {
+		tr.f = fopen(tracef, "we");
+		if (!tr.f) { fprintf(stderr, "glassine-handwriting: %s: %s\n", tracef, strerror(errno)); goto out; }
+		fputs("{\"style\":{\"w\":", tr.f);
+		print_floats(tr.f, st.w, hw_gen_cfg(g)->wdim);
+		fputs(",\"dsc\":", tr.f);
+		print_floats(tr.f, st.dsc, HW_GEN_NDSC);
+		fputs("}}\n", tr.f);
+		o.trace = trace_job;
+		o.trace_arg = &tr;
+	}
+	struct hw_gen_draft *dr = NULL;
+	double t_draw = 0;
+	size_t pts = 0;
+	for (int r = 0; r < (bench ? reps : 1); r++) {
+		hw_gen_drafts_free(dr, (size_t)o.drafts);
+		dr = NULL;
+		t0 = now_s();
+		if (hw_gen_draw(g, &st, text, &o, &dr, err, sizeof err)) { fprintf(stderr, "glassine-handwriting: %s\n", err); goto out; }
+		double t = now_s() - t0;
+		if (!r || t < t_draw) t_draw = t;
+	}
+	for (int i = 0; i < o.drafts; i++) pts += dr[i].n;
+	if (bench) {
+		printf("bench\tstyle_ms\t%.1f\tchunks\t%u\tref_points\t%u\n", t_style * 1e3, st.nchunks, st.npoints);
+		printf("bench\tdrafts\t%d\tthreads\t%d\tbest_ms\t%.1f\tpoints\t%zu\n", o.drafts, o.threads < 1 ? 1 : o.threads, t_draw * 1e3, pts);
+		rc = 0;
+	} else {
+		int made = 0;
+		for (int i = 0; i < o.drafts; i++) {
+			if (!dr[i].ok) { fprintf(stderr, "glassine-handwriting: draft %d: nothing usable came out\n", o.first + i); continue; }
+			char *l = draft_line(&dr[i], text, lang, xh, base, g, o.first + i, (unsigned long long)o.seed);
+			puts(l);
+			free(l);
+			made++;
+		}
+		rc = made ? 0 : 1;
+	}
+	hw_gen_drafts_free(dr, (size_t)o.drafts);
+	if (tr.f) fclose(tr.f);
+out:
+	if (f && f != stdin) fclose(f);
+	free(line);
+	for (size_t i = 0; i < ns; i++) hw_sample_free(&ss[i]);
+	free(ss);
+	hw_gen_free(g);
+	return rc;
+}

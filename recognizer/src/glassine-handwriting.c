@@ -51,6 +51,7 @@
 #include "hw/store.h"
 #include "hw/chars.h"
 #include "hw/words.h"
+#include "hw/gen.h"
 
 #define VERSION 1
 #define MAX_LINE (4 << 20)      /* bytes of one request line */
@@ -2232,7 +2233,8 @@ static void usage(void)
 	      "       glassine-handwriting bench [-l LANG] FILE\n"
 	      "       glassine-handwriting calibrate [-l LANG] FILE\n"
 	      "       glassine-handwriting model [status] [-l LANG] | check [-l LANG] [-k KIND] FILE | install [-l LANG] [-k KIND] FILE\n"
-	      "       glassine-handwriting model use recognizer|aligner shipped|local | remove recognizer|aligner [-l LANG]\n", stderr);
+	      "       glassine-handwriting model use recognizer|aligner shipped|local | remove recognizer|aligner [-l LANG]\n"
+	      "       glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT [--drafts N] [--seed S] [--bench] ...\n", stderr);
 }
 
 static int cmd_samples(int argc, char **argv)
@@ -3146,6 +3148,7 @@ int main(int argc, char **argv)
 		if (!strcmp(c, "bench")) return cmd_read(argc - 2, argv + 2, 1);
 		if (!strcmp(c, "calibrate")) return cmd_calibrate(argc - 2, argv + 2);
 		if (!strcmp(c, "model")) return cmd_model(argc - 2, argv + 2);
+		if (!strcmp(c, "generate")) return hw_gen_cli(argc - 2, argv + 2);
 		usage();
 		return 2;
 	}
