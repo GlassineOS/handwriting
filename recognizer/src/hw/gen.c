@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include "gen.h"
 #include "gen_int.h"
+#include "genal.h"
 #include "model.h"
 
 #define HDR_WORDS 16
@@ -966,9 +967,10 @@ int hw_gen_sample_points(const struct hw_sample *s, struct sline *L)
 	/* baseline: the median over the small letters of the bottom of their points (y down: the larger y);
 	 * x-height: the median over the small letters with strokes of their own of the height of those strokes */
 	struct dv bs = { 0 }, hs = { 0 };
-	{
+	for (int pass = 0; pass < 2; pass++) {
+		bs.n = 0;
 		double *y1 = malloc(L->nc * sizeof *y1);
-		if (!y1) { free(own); free(no); free(all); free(off); free(lab); return -1; }
+		if (!y1) { free(own); free(no); free(all); free(off); free(lab); free(hs.v); free(bs.v); return -1; }
 		for (size_t c = 0; c < L->nc; c++) y1[c] = -INFINITY;
 		o = 0;
 		for (size_t i = 0; i < ns; i++)
@@ -977,20 +979,38 @@ int hw_gen_sample_points(const struct hw_sample *s, struct sline *L)
 		for (size_t c = 0; c < L->nc; c++)
 			if (y1[c] > -INFINITY && hw_gen_is_xlet(L->cps[c])) dpush(&bs, y1[c]);
 		free(y1);
-		for (size_t c = 0; c < L->nc; c++) {
-			if (!hw_gen_is_xlet(L->cps[c]) || !s->spans[c]) continue;
-			int alone = 1, any = 0;
-			double lo = INFINITY, hi = -INFINITY;
-			for (int *q = s->spans[c]; *q >= 0; q++) {
-				if ((size_t)*q >= ns || all[*q] != 1) { alone = 0; break; }
-				for (size_t p = 0; p < s->strokes[*q].n; p++) {
-					double yy = s->strokes[*q].y[p];
-					if (yy < lo) lo = yy;
-					if (yy > hi) hi = yy;
-					any = 1;
+		if (!pass) {
+			for (size_t c = 0; c < L->nc; c++) {
+				if (!hw_gen_is_xlet(L->cps[c]) || !s->spans[c]) continue;
+				int alone = 1, any = 0;
+				double lo = INFINITY, hi = -INFINITY;
+				for (int *q = s->spans[c]; *q >= 0; q++) {
+					if ((size_t)*q >= ns || all[*q] != 1) { alone = 0; break; }
+					for (size_t p = 0; p < s->strokes[*q].n; p++) {
+						double yy = s->strokes[*q].y[p];
+						if (yy < lo) lo = yy;
+						if (yy > hi) hi = yy;
+						any = 1;
+					}
 				}
+				if (alone && any) dpush(&hs, hi - lo);
 			}
-			if (alone && any) dpush(&hs, hi - lo);
+			/* the recognizer's alignment labels the strokes several characters share (genal.h); it reads
+			 * the ink at the line's x-height and baseline as the arc-length labels give them */
+			double xh0 = hw_gen_median(hs.v, hs.n), b0 = hw_gen_median(bs.v, bs.n);
+			int **al = calloc(ns, sizeof *al);
+			if (!al) { free(own); free(no); free(all); free(off); free(lab); free(hs.v); free(bs.v); return -1; }
+			int na = hw_gen_align_labels(s, L->cps, L->nc, own, off, xh0, b0, al);
+			size_t o2 = 0;
+			for (size_t i = 0; i < ns; i++) {
+				if (al[i] && na > 0)
+					for (size_t p = 0; p < s->strokes[i].n; p++) lab[o2 + p] = own[off[i] + (size_t)al[i][p]];
+				o2 += s->strokes[i].n;
+				free(al[i]);
+			}
+			free(al);
+			if (na < 0) { free(own); free(no); free(all); free(off); free(lab); free(hs.v); free(bs.v); return -1; }
+			if (na == 0) break;
 		}
 	}
 	L->base = hw_gen_median(bs.v, bs.n);

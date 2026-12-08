@@ -104,6 +104,15 @@ class Generating(KitCase):
         self.assertEqual(self.status()["state"], ["generator-unusable"])
         self.assertIn("generator-unusable", self.run_kit().stdout)
 
+    def test_a_piece_not_kept_is_counted_not_an_error(self):
+        # the generator's policy (a chunk with every draft rejected, the consistency cut) is the kit's: a piece it refuses counts as rejected
+        self.samples(60)
+        env = self.env.env
+        env["GLASSINE_HANDWRITING_KIT_SCORECUT"] = "1e-9"
+        out = self.run_kit("--max-lines", "3", check=False)
+        self.assertNotIn("stop\tgenerator", out.stdout)
+        self.assertNotEqual(out.returncode, 2, out.stderr)
+
     def test_lines_kept_apart_with_provenance(self):
         self.samples(60)
         out = self.run_kit("--max-lines", "5").stdout

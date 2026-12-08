@@ -26,6 +26,10 @@
 #define HW_GENQ_CAP 150                          /* letters of one kind kept of the person's, at most */
 #define HW_GENQ_MIN_DOTS 3                       /* the person's own dots needed, else the pooled ones */
 #define HW_GENQ_DRAFTS 8                         /* drafts of a piece, by default */
+/* a chunk whose best draft scores above this is not consistent with the person's own letters (FR-004): the p99 of
+ * real chunks' scores (the same score of the person's other lines' chunks of at most 10 characters against their
+ * 40 reference lines, 21 writers; docs/generator.md) */
+#define HW_GENQ_P99_SCORE 8.9
 
 /* ---- the pooled statistics (generator.ghq): aggregates of many writers' letters */
 
@@ -90,16 +94,32 @@ double hw_genq_score(const struct hw_genq_ink *c, double xh, const struct hw_gen
 
 /* ---- the whole piece */
 
+/* What the piece keeps (FR-004, FR-005, FR-006). A piece whose best draft of a chunk is not consistent enough
+ * (score_cut), or whose umlauts can't be marked, is not kept (hw_genq_write returns 1, the report counts why).
+ * keep_rejected 1 (the default; recipe S): a chunk every draft of which is rejected keeps all its drafts for the
+ * choice; 0 is the spec's FR-005: such a piece is not kept either. */
+struct hw_genq_policy {
+	int keep_rejected;
+	double score_cut;               /* the cut on the chosen draft's score; <= 0: none */
+};
+void hw_genq_policy_get(struct hw_genq_policy *p);
+void hw_genq_policy_set(const struct hw_genq_policy *p);       /* NULL: the default */
+
 struct hw_genq_report {
 	int chunks, drafts, candidates;
 	int runaway;                    /* candidates with fewer than 2 points, dropped */
 	int rejected;                   /* candidates rejected (any measure) */
 	int rej_cross, rej_longest, rej_hout;
+	int rej_read, read_chunks;      /* rejected by the reading (genread.h), chunks read */
+	double read_ms;                 /* time spent reading */
+	int inconsistent;               /* chunks whose best draft scores above the policy's cut */
+	int not_kept;                   /* the piece was not kept (policy): 1 returned by hw_genq_write */
 	int all_rejected;               /* chunks whose every candidate was rejected: all were kept for the choice */
 	int off_first;                  /* chunks where the choice is not draft 0 */
 	int unscored;                   /* chunks no letter of which could be scored (score 0) */
 	int joins, joins_kept;          /* word spaces between chunks set from the person's, and those left at the generator's */
 	int dots, dots_pooled;          /* dots restored; made from the pooled dot statistics */
+	int um_marks, um_pooled, um_failed; /* umlauts given their marks (FR-006); of them from the person's dots, not their own umlauts; umlauts that could not be marked */
 	int plain_frame;                /* the piece has too few small letters to measure an x-height: unit 1, baseline 0 */
 	double draw_ms, select_ms;
 };
@@ -109,7 +129,8 @@ struct hw_genq_trace;
  * ink assembled with the person's word spaces, the dots restored. The result is one line in the frame of the style,
  * as a draft of hw_gen_draw (nchunks 0). With `trace` set (tests, the checks of the port) it writes one JSON object
  * with what was drawn and decided, and the random numbers used. 0 when a line came out; -1 with the reason in err
- * (a character or word the generator can't write, a chunk no draft of which is usable). */
+ * (a character or word the generator can't write, a chunk no draft of which is usable); 1 when the policy does not
+ * keep the piece (rep->not_kept; nothing written but, with `trace`, a short object). */
 int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, const struct hw_genq_ref *ref,
 		  const struct hw_genq_pool *pool, const char *text, const struct hw_gen_opts *opts, struct hw_gen_draft *out,
 		  struct hw_genq_report *rep, FILE *trace, char *err, size_t errlen);

@@ -946,10 +946,11 @@ static int worker(const struct hw_kit_opts *o, struct kit *k, struct work *w, co
 		int rc = hw_genq_write(w->g, &w->st, w->ref, w->pool, c->text, &go, &fin, &rep, NULL, err, sizeof err);
 		char *json = NULL;
 		int keep = 0;
-		if (!rc) {
-			/* a piece with a chunk every draft of which was rejected is not kept, and counted (FR-005) */
-			if (rep.all_rejected > 0) k->rejected++;
-			else {
+		/* 1: the piece is not kept (a chunk with every draft rejected, no consistent draft, an umlaut that can't be marked:
+		 * the generator's own policy, set for the run), counted (FR-004, FR-005); other failures are errors */
+		if (rc == 1) k->rejected++;
+		else if (!rc) {
+			{
 				char *l0 = hw_gen_draft_line(&fin, c->text, c->lang, 0.45, 1.0, w->g, 0, (unsigned long long)seed, &rep, HW_GENQ_DRAFTS);
 				json = l0 ? line_with_kit(l0, w) : NULL;
 				free(l0);
@@ -957,7 +958,7 @@ static int worker(const struct hw_kit_opts *o, struct kit *k, struct work *w, co
 			}
 		}
 		free(fin.x); free(fin.y); free(fin.end); free(fin.ch); free(fin.per);
-		if (rc) { if (++fails > 50) { free(json); return EX_FAIL; } stats_save(k); continue; }
+		if (rc < 0) { if (++fails > 50) { free(json); return EX_FAIL; } stats_save(k); continue; }
 		fails = 0;
 		if (keep) {
 			int r = commit(k, w, c->text, c->lang, json, gen0);
@@ -1129,6 +1130,15 @@ int hw_kit_run(const struct hw_kit_opts *o)
 		stats_save(&k);
 		say(o, "stop\tstyle");
 		ret = 2; goto unrun;
+	}
+	{
+		/* the kit keeps no piece with a chunk every draft of which is rejected (the spec's FR-005) */
+		struct hw_genq_policy pol;
+		hw_genq_policy_get(&pol);
+		pol.keep_rejected = 0;
+		const char *sc = getenv("GLASSINE_HANDWRITING_KIT_SCORECUT");     /* for tests and measurements: the consistency cut */
+		if (sc && *sc) pol.score_cut = atof(sc);
+		hw_genq_policy_set(&pol);
 	}
 	if (hw_genq_ref_build(g, pool, ss, nss, &w.ref, err, sizeof err)) {
 		fprintf(stderr, "glassine-handwriting: kit %s: the letters: %s\n", o->lang, err);

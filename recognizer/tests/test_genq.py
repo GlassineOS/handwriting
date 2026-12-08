@@ -9,6 +9,7 @@ decision the engine records (--qtrace) is recomputed from the drafts by the Pyth
     HW_BIN=path/to/glassine-handwriting python3 tests/test_genq.py
 """
 import json
+import shutil
 import os
 import random
 import struct
@@ -25,6 +26,8 @@ import mkgq  # noqa: E402
 import mkrefs  # noqa: E402
 
 TEXTS = ["hello little jolly world", "jig is a fine pin", "wow it is big and bright", "quick brown fox jumps"]
+# recipe S's policy: every piece is kept (the default keeps a chunk's rejected drafts; the consistency cut is off here)
+RECIPE = ("--score-cut", "0")
 
 
 def run(*args, ok=True):
@@ -46,6 +49,12 @@ class Quality(unittest.TestCase):
         subprocess.run([sys.executable, str(HERE / "mkgq.py"), str(cls.dir / "generator.ghq")], check=True)
         cls.refs = d / "refs.jsonl"
         subprocess.run([sys.executable, str(HERE / "mkrefs.py"), str(cls.refs), "--lines", "6", "--seed", "3"], check=True)
+        cls.scored = d / "scored.ghq"           # pooled statistics of the letters, so that chunks are scored (the others' are not)
+        subprocess.run([sys.executable, str(HERE / "mkgq.py"), str(cls.scored), "--chars", "abcdefghijklmnopqrstuvwxyz"], check=True)
+        cls.rec = d / "recognizer.ghm"
+        subprocess.run([sys.executable, str(HERE / "mkmodel.py"), str(cls.rec), "--ref", "--seed", "5", "--scale", "1.5"], check=True)
+        cls.umrefs = d / "umrefs.jsonl"
+        subprocess.run([sys.executable, str(HERE / "mkrefs.py"), str(cls.umrefs), "--lines", "10", "--seed", "4", "--umlauts"], check=True)
         cls.d = d
         try:
             import numpy  # noqa: F401
@@ -90,8 +99,8 @@ class Quality(unittest.TestCase):
         self.assertEqual(json.loads(self.gen(extra=("--drafts", "3")).stdout)["provenance"]["generator"]["drafts"], 3)
         self.assertEqual(self.gen(extra=("--drafts", "0"), ok=False).returncode, 2)
         # more drafts, a different choice somewhere (the drafts of one number don't change)
-        a = self.gen(extra=("--drafts", "1")).stdout
-        b = self.gen(extra=("--drafts", "12")).stdout
+        a = self.gen(extra=("--drafts", "1", *RECIPE)).stdout
+        b = self.gen(extra=("--drafts", "12", *RECIPE)).stdout
         self.assertNotEqual(a, b)
 
     def test_raw_is_the_drafts(self):
@@ -157,7 +166,7 @@ class Quality(unittest.TestCase):
         seen = dict(rejected=0, off_first=0, dots=0, joins=0, all_rejected=0)
         for text in TEXTS:
             for seed in range(1, 7):
-                for extra in ((), ("--drafts", "1"), ("--drafts", "3")):
+                for extra in (RECIPE, RECIPE + ("--drafts", "1"), RECIPE + ("--drafts", "3")):
                     T = self.trace(text, seed, *extra)
                     bad = self.mirror.check_trace(T, text)
                     self.assertEqual(bad, [], (text, seed, extra))
@@ -173,6 +182,125 @@ class Quality(unittest.TestCase):
                     seen["joins"] += len(T["gap_draws"])
         for k, v in seen.items():
             self.assertGreater(v, 0, "the checks never met: " + k)
+
+    def predicted_kept(self, T, keep_rejected, score_cut):
+        """would the piece of this recipe-S trace be kept under a policy: no chunk with every draft rejected, none whose best draft scores above the cut"""
+        for c in T["chunks"]:
+            ds = [D for D in c["drafts"] if D["n"] >= 2]
+            if not keep_rejected and all(D["rej"] for D in ds):
+                return False
+            ch = c["drafts"][c["chosen"]]
+            if score_cut > 0 and ch.get("nscored", 0) > 0 and ch["score"] > score_cut:
+                return False
+        return True
+
+    def test_a_piece_without_a_consistent_draft_is_not_kept(self):
+        # the spec's default: no draft of a chunk good enough, the piece is not kept: exit 3, no line, counted by the caller
+        seen = dict(rejected=0, kept=0, cut=0)
+        for text in TEXTS:
+            for seed in range(1, 7):
+              for nd in ("1", "3", "8"):
+                T = self.trace(text, seed, *RECIPE, "--drafts", nd, "--stats", str(self.scored))
+                for keep_rej, cut, extra in ((True, 8.9, ()), (True, 0.5, ("--score-cut", "0.5")), (False, 0, ("--drop-rejected", "--score-cut", "0"))):
+                    p = self.gen(text=text, seed=seed, extra=(*extra, "--drafts", nd, "--stats", str(self.scored)), ok=False)
+                    want = self.predicted_kept(T, keep_rej, cut)
+                    self.assertEqual(p.returncode, 0 if want else 3, (text, seed, extra, p.stderr))
+                    if want:
+                        self.assertEqual(len(p.stdout.splitlines()), 1)
+                        seen["kept"] += 1
+                    else:
+                        self.assertEqual(p.stdout, "")
+                        self.assertIn("not kept", p.stderr)
+                        seen["cut" if cut > 0 and keep_rej and cut < 1 else "rejected" if not keep_rej else "default"] += 1
+        # (the random model's chunks have no letter to score, so the score cut itself is not met here: the prediction agrees with it)
+        for k in ("rejected", "kept"):
+            self.assertGreater(seen[k], 0, "never met: " + k)
+
+    def test_the_default_policy_trace_says_so(self):
+        # a piece that is kept under the default carries the policy it was kept under
+        for seed in range(1, 12):
+            tr = self.d / "p.json"
+            p = self.gen(text="hello little world", seed=seed, extra=("--qtrace", str(tr)), ok=False)
+            if p.returncode == 0:
+                T = json.loads(tr.read_text())
+                self.assertEqual(T["policy"]["keep_rejected"], 1)
+                self.assertGreater(T["policy"]["score_cut"], 0)
+                if self.mirror is not None:
+                    self.assertEqual(self.mirror.check_trace(T, "hello little world"), [])
+                return
+            self.assertEqual(p.returncode, 3)
+            self.assertEqual(json.loads(tr.read_text())["not_kept"], 1)
+        self.fail("every piece was refused")
+
+    def test_misread_drafts_are_rejected(self):
+        # FR-005: the recognizer's reading of a chunk against its text; random weights read nothing sensible, so the cut decides
+        if self.mirror is None:
+            self.skipTest("needs numpy")
+        seen = dict(rej=0, kept=0)
+        for cut in ("0.6", "1.0"):
+            for text in TEXTS[:2]:
+                for seed in (1, 2, 3):
+                    T = self.trace(text, seed, "--recognizer", str(self.rec), "--reject-misread", cut, *RECIPE)
+                    self.assertEqual(T["policy"]["read"], 1)
+                    self.assertAlmostEqual(T["policy"]["read_cut"], float(cut))
+                    self.assertEqual(self.mirror.check_trace(T, text), [], (cut, text, seed))
+                    for c in T["chunks"]:
+                        for D in c["drafts"]:
+                            if "read" in D:
+                                self.assertLessEqual(D["read"][0], max(D["read"][1], len(c["chars"]) + 40))
+                                seen["rej" if D["rej_read"] else "kept"] += 1
+        for k, v in seen.items():
+            self.assertGreater(v, 0, "never met: " + k)
+        # off by default; the count is in the line when on
+        self.assertNotIn("read", self.trace("hello little world", 1, *RECIPE)["chunks"][0]["drafts"][0])
+        s = json.loads(self.gen(extra=("--recognizer", str(self.rec), "--reject-misread", "1.0", *RECIPE)).stdout)
+        self.assertIn("rej_read", s["provenance"]["generator"]["quality"])
+
+    def test_the_installed_recognizer_is_the_default_aligner(self):
+        # no --recognizer: the language's installed base model aligns (the same labels as the file given), and a layered language too
+        models = self.d / "models"
+        (models / "en").mkdir(parents=True, exist_ok=True)
+        shutil.copy(self.rec, models / "en" / "recognizer.ghm")
+        env = dict(os.environ, GLASSINE_HANDWRITING_MODELS=str(models), GLASSINE_HANDWRITING_LOCAL="off")
+        def out(*extra, e=env):
+            p = subprocess.run([BIN, "generate", "--model", str(self.dir), "--style", str(self.refs), "--text", "hello little world", "--seed", "5", *RECIPE, *extra],
+                               capture_output=True, text=True, env=e)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return p.stdout
+        self.assertEqual(out(), out("--recognizer", str(self.rec)))
+        self.assertEqual(out("--reject-misread"), out("--reject-misread", "--recognizer", str(self.rec)))
+        # (without any installed model the arc-length cut is used and nothing fails)
+        none = dict(env, GLASSINE_HANDWRITING_MODELS=str(self.d / "nomodels"))
+        self.assertEqual(out(e=none), out("--align", "arc", e=none))
+
+    def test_reading_needs_a_recognizer(self):
+        p = self.gen(extra=("--reject-misread", "--recognizer", "/nonexistent.ghm"), ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("nonexistent", p.stderr)
+
+    def test_umlauts_get_their_marks(self):
+        # FR-006: an umlaut is its base vowel with marks restored as the person makes theirs, else as they make their dots
+        for refs, pooled in ((self.umrefs, 0), (self.refs, 1)):
+            text = "über bär söhne"
+            T = self.trace(text, 3, *RECIPE, refs=refs)
+            self.assertEqual(T["um"]["pooled"], pooled)
+            if not pooled:
+                self.assertGreaterEqual(T["um"]["n"], 3)
+                self.assertEqual(T["um"]["pair"], 1)
+                self.assertGreater(T["um"]["sep"], 0.2)
+            self.assertEqual(len(T["um_draws"]), 6 * 3)       # six numbers per umlaut
+            for c in T["chunks"]:
+                self.assertTrue(all(u < 128 for u in c["chars"]))   # drafted and scored as the base vowel
+            if self.mirror is not None:
+                self.assertEqual(self.mirror.check_trace(T, text), [], refs)
+            s = json.loads(self.gen(text=text, seed=3, extra=RECIPE, refs=refs).stdout)
+            self.assertEqual(s["text"], text)
+            self.assertEqual(len(s["spans"]), len(text))
+            self.assertEqual(s["provenance"]["generator"]["quality"]["um_marks"], 3)
+            for ci in (0, 6, 10):
+                self.assertIn(text[ci], "üäö")
+                # the two marks are strokes of three points of the character's own (their place is checked by the mirror, above)
+                self.assertGreaterEqual(sum(1 for k in s["spans"][ci] if len(s["strokes"][k]) == 3), 2, text[ci])
 
     def test_words_are_spaced_as_the_person_spaces_them(self):
         T = self.trace("quick brown fox jumps over", 3)

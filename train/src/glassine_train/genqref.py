@@ -315,8 +315,14 @@ def space_words(x, y, end, lab, offs, chars, word_of, wgaps, gap_idx):
     return x
 
 
-def repair_dots(x, y, end, lab, chars, word_of, stats, draws):
-    """insert a dot stroke for every missing i / j; draws: per dot four numbers (two standard normals, two uniforms in [0, 1))"""
+UM_P_LEFT_FIRST, UM_SEP_MIN, UM_SEP_MAX = 0.7, 0.3, 0.9
+UMBASE = {"\u00e4": "a", "\u00f6": "o", "\u00fc": "u", "\u00c4": "A", "\u00d6": "O", "\u00dc": "U"}
+
+
+def repair_dots(x, y, end, lab, chars, word_of, stats, draws, um=None):
+    """insert a dot stroke for every missing i / j; draws: per dot four numbers (two standard normals, two uniforms in [0, 1)).
+    um = (stats, draws, umo): the marks over the umlauts of the line (umo[k] true for the characters written as an umlaut), six numbers per
+    umlaut; returns the line and the number of dots inserted"""
     nb = xh_base(y, lab, chars)
     xh, base = nb if nb else (1.0, 0.0)
     P = Prep(x, y, end, lab, xh, base, chars, word_of)
@@ -340,6 +346,45 @@ def repair_dots(x, y, end, lab, chars, word_of, stats, draws):
         qd = np.array([[cx, cy] - d, [cx, cy], [cx, cy] + d])
         idx = P.info[r["a"]]["a"] if before else P.info[r["b"]]["b"]
         ins.append((idx, r["c"], np.c_[qd[:, 0] * xh, base + qd[:, 1] * xh]))
+    ndots = len(ins)
+    failed = 0
+    if um is not None:
+        ust, udraws, umo = um
+        uit = iter(udraws)
+        xa, ya, ea, la = np.asarray(x, np.float64), np.asarray(y, np.float64), np.asarray(end, bool), np.asarray(lab, int)
+        for k in range(len(chars)):
+            if not umo[k]:
+                continue
+            ii = np.nonzero(la == k)[0]
+            if not len(ii):
+                failed += 1
+                continue
+            z1, z2, ua, ub2, ubf, uf = (next(uit) for _ in range(6))
+            qx0, qx1, qyt = xa[ii].min() / xh, xa[ii].max() / xh, (ya[ii].max() - base) / xh
+            gap = min(1.4, max(0.12, ust["gap"] * (1 + z1 * 0.12)))
+            sz = min(0.45, max(0.05, ust["size"] * (1 + z2 * 0.15)))
+            cx = min(qx1 + 0.3, max(qx0 - 0.3, (qx0 + qx1) / 2 + ust["off"]))
+            cy = qyt + gap
+            sep = min(UM_SEP_MAX, max(UM_SEP_MIN, ust["sep"] * (qx1 - qx0)))
+            before = ubf < ust["before"]
+            f, l = int(ii[0]), int(ii[-1])
+            if before:
+                at = f
+                while at > 0 and not ea[at - 1]:
+                    at -= 1
+            else:
+                at = l
+                while at + 1 < len(ea) and not ea[at]:
+                    at += 1
+                at += 1
+            nm = 2 if ust["pair"] else 1
+            for j in range(nm):
+                side = 0 if nm == 1 else (j if uf < UM_P_LEFT_FIRST else 1 - j)
+                a = -0.6 + 1.2 * (ub2 if side else ua)
+                mx = cx if nm == 1 else cx + (0.5 if side else -0.5) * sep
+                d = np.array([math.cos(a), math.sin(a)]) * sz / 2
+                qd = np.array([[mx, cy] - d, [mx, cy], [mx, cy] + d])
+                ins.append((at, k, np.c_[qd[:, 0] * xh, base + qd[:, 1] * xh]))
     ins.sort(key=lambda t: (t[0], t[1]))
     ox, oy, oe, ol = [], [], [], []
     k = 0
@@ -350,7 +395,7 @@ def repair_dots(x, y, end, lab, chars, word_of, stats, draws):
             k += 1
         if i < len(x):
             ox.append(x[i]); oy.append(y[i]); oe.append(bool(end[i])); ol.append(int(lab[i]))
-    return np.array(ox), np.array(oy), np.array(oe, bool), np.array(ol, int), len(ins)
+    return np.array(ox), np.array(oy), np.array(oe, bool), np.array(ol, int), ndots, failed
 
 
 # ------------------------------------------------------------------ the whole check
@@ -364,7 +409,7 @@ def check_trace(T, text, tol=1e-6):
         ref[chr(L["cp"])] = dict(shape=np.array(L["shape"]).reshape(L["n"], NPT, 2), loo_c=np.array(L["loo_c"]), loo_d=np.array(L["loo_d"]),
                                  pool_c=L["pool_c"], pool_d=L["pool_d"])
     href = {chr(int(k)): v for k, v in T["ref"]["heights"].items()}
-    chars = [[chr(u) for u in ch["chars"]] for ch in T["chunks"]]
+    chars = [[chr(u) for u in ch["chars"]] for ch in T["chunks"]]       # the base vowels of umlauts: they are scored as such
     own = [[None if D["n"] < 2 else own_xh(D["y"], D["k"], chars[c]) for c, ch in enumerate(T["chunks"]) for D in [ch["drafts"][d]]] for d in range(nd)]
     chosen = []
     for c in range(nc):
@@ -381,6 +426,12 @@ def check_trace(T, text, tol=1e-6):
                 if abs(g[key] - D[key]) > tol:
                     bad.append("%s %d/%d: %g vs %g" % (key, d, c, g[key], D[key]))
             rej[d] = rejected(g)
+            if "read" in D:                    # reading (genread): further from the text than the cut
+                dist, ln = D["read"]
+                rr = ln > 0 and dist > T["policy"]["read_cut"] * ln
+                if rr != bool(D["rej_read"]):
+                    bad.append("misread %d/%d" % (d, c))
+                rej[d] = rej[d] or rr
             if rej[d] != bool(D["rej"]):
                 bad.append("rejection %d/%d" % (d, c))
         usable = list(rej)
@@ -396,11 +447,17 @@ def check_trace(T, text, tol=1e-6):
                 bad.append("a rejected draft was scored %d/%d" % (d, c))
         best = min(keep, key=lambda d: (scores[d], d))
         chosen.append(best)
+        pol = T["policy"]
+        if not pol["keep_rejected"] and all(rej.values()):
+            bad.append("a piece with every draft of a chunk rejected was kept %d" % c)
+        if pol["score_cut"] > 0 and any(T["chunks"][c]["drafts"][d]["nscored"] > 0 for d in keep) and scores[best] > pol["score_cut"]:
+            bad.append("a chunk with no consistent draft was kept %d" % c)
         if best != T["chunks"][c]["chosen"]:
             bad.append("chosen %d: %d vs %d" % (c, best, T["chunks"][c]["chosen"]))
     # the line
     nonsp = [i for i, ch in enumerate(text) if ch != " "]
-    allchars = [text[i] for i in nonsp]
+    allchars = [UMBASE.get(text[i], text[i]) for i in nonsp]
+    umo = [text[i] in UMBASE for i in nonsp]
     word_of, w = [], 0
     for ch in text:
         if ch == " ":
@@ -416,7 +473,9 @@ def check_trace(T, text, tol=1e-6):
     x, y, e, lab, offs = assemble(parts, 0.9)
     wg = T["wgaps"]
     x = space_words(x, y, e, lab, offs, allchars, word_of, wg, [int(i) for i in T["gap_draws"]])
-    x, y, e, lab, nd_ = repair_dots(x, y, e, lab, allchars, word_of, T["dots"], T["dot_draws"])
+    x, y, e, lab, nd_, failed = repair_dots(x, y, e, lab, allchars, word_of, T["dots"], T["dot_draws"], (T["um"], T["um_draws"], umo) if any(umo) else None)
+    if failed:
+        bad.append("an umlaut without ink was not refused")
     fin = T["final"]
     if len(x) != len(fin["x"]) or list(map(bool, e)) != list(map(bool, fin["end"])) or [nonsp[i] for i in lab] != fin["ch"]:
         bad.append("the line's structure")

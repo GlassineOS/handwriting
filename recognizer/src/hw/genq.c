@@ -11,6 +11,7 @@
 #include "gen.h"
 #include "gen_int.h"
 #include "genq.h"
+#include "genread.h"
 
 #define NP HW_GENQ_NPT
 
@@ -243,6 +244,10 @@ struct hw_genq_ref {
 	size_t nwg;
 	double dgap, doff, dsize, dbefore;
 	int dots_pooled;
+	/* the marks over umlauts (FR-006): measured on the person's own, else their dots with the generator's separation */
+	double ugap, uoff, usize, usep, ubefore;
+	int upair, um_pooled, um_have;
+	size_t nums;
 	size_t ndots, nlines, ninst;
 };
 
@@ -668,6 +673,82 @@ static int find_dots(const struct prep *P, struct dres **outp, size_t *nout, uns
 	return 0;
 }
 
+/* the umlauts (FR-006): ä ö ü Ä Ö Ü are written as their base vowel with two marks (a mark, a dash or a flick), the
+ * marks restored as the person makes them (docs/generator.md) */
+static uint32_t um_base(uint32_t c)
+{
+	switch (c) {
+	case 0xE4: return 'a';
+	case 0xF6: return 'o';
+	case 0xFC: return 'u';
+	case 0xC4: return 'A';
+	case 0xD6: return 'O';
+	case 0xDC: return 'U';
+	}
+	return 0;
+}
+#define UM_SEP_FRAC 0.6                 /* the marks' distance as a share of the vowel's width, where the person has no umlaut of their own */
+#define UM_SEP_MIN 0.3
+#define UM_SEP_MAX 0.9
+#define UM_P_LEFT_FIRST 0.7
+
+struct mres { int nm; double cx[2], cy[2], w[2], h[2], x0, x1, yt; int before; };
+
+/* the marks of character c (an umlaut) of a prepared line: up to two small strokes above its body as find_dots reads a
+ * dot (unused ones, above the body's top by 0.05 to 1.5 x-heights, within 0.4 of its x range; those the character owns
+ * first, then the nearest); they are marked used. 0 found, 1 the character has no body ink or no mark */
+static int find_marks(const struct prep *P, size_t c, unsigned char *used, struct mres *r)
+{
+	memset(r, 0, sizeof *r);
+	size_t *sidx = malloc((P->n + 1) * sizeof *sidx);
+	if (!sidx) return 1;
+	for (size_t s = 0; s < P->nst; s++) for (size_t i = P->st[s].a; i < P->st[s].b; i++) sidx[i] = s;
+	double x0 = INFINITY, x1 = -INFINITY, yt = -INFINITY;
+	size_t bmax = 0, bmin = (size_t)-1;
+	for (size_t i = 0; i < P->n; i++)
+		if (P->lab[i] == (int)c && !P->st[sidx[i]].small) {
+			if (P->qx[i] < x0) x0 = P->qx[i];
+			if (P->qx[i] > x1) x1 = P->qx[i];
+			if (P->qy[i] > yt) yt = P->qy[i];
+			if (sidx[i] > bmax) bmax = sidx[i];
+			if (sidx[i] < bmin) bmin = sidx[i];
+		}
+	free(sidx);
+	if (bmin == (size_t)-1) return 1;
+	for (int pass = 0; pass < 2; pass++) {
+		int have = 0, bm = 0;
+		double bdx = 0;
+		size_t bk = 0;
+		for (size_t k = 0; k < P->nst; k++) {
+			const struct stk *t = &P->st[k];
+			if (!t->small || used[k]) continue;
+			if (t->cy <= yt + DOT_ABOVE || t->cy > yt + 1.5) continue;
+			if (!(x0 - MARGIN_X <= t->cx && t->cx <= x1 + MARGIN_X)) continue;
+			double dx = 0;
+			if (x0 - t->cx > dx) dx = x0 - t->cx;
+			if (t->cx - x1 > dx) dx = t->cx - x1;
+			int m = t->mode == (int)c ? 0 : 1;
+			if (!have || m < bm || (m == bm && (dx < bdx || (dx == bdx && k < bk)))) { have = 1; bm = m; bdx = dx; bk = k; }
+		}
+		if (!have) break;
+		used[bk] = 1;
+		const struct stk *t = &P->st[bk];
+		int j = r->nm++;
+		r->cx[j] = t->cx; r->cy[j] = t->cy; r->w[j] = t->w; r->h[j] = t->h;
+		if (!pass) r->before = bk < bmax;
+	}
+	if (!r->nm) return 1;
+	if (r->nm == 2 && r->cx[1] < r->cx[0]) {
+		double v;
+		v = r->cx[0]; r->cx[0] = r->cx[1]; r->cx[1] = v;
+		v = r->cy[0]; r->cy[0] = r->cy[1]; r->cy[1] = v;
+		v = r->w[0]; r->w[0] = r->w[1]; r->w[1] = v;
+		v = r->h[0]; r->h[0] = r->h[1]; r->h[1] = v;
+	}
+	r->x0 = x0; r->x1 = x1; r->yt = yt;
+	return 0;
+}
+
 /* the gaps between consecutive words (left edge of the next less the right edge of the one), dot strokes left out; -> count */
 static size_t word_gaps(const struct prep *P, const unsigned char *used, double *ext)
 {
@@ -799,7 +880,8 @@ int hw_genq_ref_build(const struct hw_gen *g, const struct hw_genq_pool *pool, c
 	struct hw_genq_ref *R = calloc(1, sizeof *R);
 	struct ilist il = { 0 };
 	struct dv gaps = { 0 }, dg = { 0 }, doff = { 0 }, dsz = { 0 };
-	size_t nbefore = 0;
+	struct dv ug = { 0 }, uo = { 0 }, us = { 0 }, usp = { 0 };
+	size_t nbefore = 0, nubefore = 0, nupair = 0;
 	struct hpair *hp = NULL;
 	size_t nhp = 0, caphp = 0;
 	struct hw_gen_chunk *chunks = NULL;
@@ -845,6 +927,17 @@ int hw_genq_ref_build(const struct hw_gen *g, const struct hw_genq_pool *pool, c
 					dpush(&dsz, dr[i].w > dr[i].h ? dr[i].w : dr[i].h);
 					nbefore += (size_t)dr[i].before;
 				}
+			for (size_t c = 0; c < nn; c++) {
+				struct mres mr;
+				if (!um_base(chars[c]) || find_marks(&P, c, used, &mr)) continue;
+				double my = 0, mx = 0, sz = 0;
+				for (int j = 0; j < mr.nm; j++) { my += mr.cy[j]; mx += mr.cx[j]; double q = mr.w[j] > mr.h[j] ? mr.w[j] : mr.h[j]; if (q > sz) sz = q; }
+				dpush(&ug, my / mr.nm - mr.yt);
+				dpush(&uo, mx / mr.nm - (mr.x0 + mr.x1) / 2);
+				dpush(&us, sz);
+				nubefore += (size_t)mr.before;
+				if (mr.nm == 2) { nupair++; dpush(&usp, (mr.cx[1] - mr.cx[0]) / (mr.x1 - mr.x0 > 0.05 ? mr.x1 - mr.x0 : 0.05)); }
+			}
 			size_t ne = word_gaps(&P, used, ext);
 			for (size_t i = 0; i < ne; i++) dpush(&gaps, ext[i]);
 			free(dr); free(used); free(ext); prep_free(&P);
@@ -940,12 +1033,24 @@ lend_err:
 	} else {
 		R->dgap = pool->dgap; R->doff = pool->doff; R->dsize = pool->dsize; R->dbefore = pool->dbefore; R->dots_pooled = 1;
 	}
+	R->nums = ug.n;
+	if (ug.n >= HW_GENQ_MIN_DOTS) {
+		R->ugap = np_median(ug.v, ug.n); R->uoff = np_median(uo.v, uo.n); R->usize = np_median(us.v, us.n);
+		R->ubefore = (double)nubefore / (double)ug.n;
+		R->upair = 2 * nupair > ug.n;
+		R->usep = usp.n ? np_median(usp.v, usp.n) : UM_SEP_FRAC;
+	} else {
+		R->ugap = R->dgap; R->uoff = R->doff; R->usize = R->dsize; R->ubefore = R->dbefore;
+		R->upair = 1; R->usep = UM_SEP_FRAC; R->um_pooled = 1;
+	}
+	/* marks as the person makes them need their own umlauts or their own dots; with neither they can't be restored (FR-006) */
+	R->um_have = ug.n >= HW_GENQ_MIN_DOTS || !R->dots_pooled;
 	R->nwg = gaps.n;
 	if (gaps.n) { R->wgaps = malloc(gaps.n * sizeof *R->wgaps); if (!R->wgaps) { snprintf(err, errlen, "out of memory"); goto done; } memcpy(R->wgaps, gaps.v, gaps.n * sizeof *R->wgaps); }
 	rc = 0;
 done:
 	hw_gen_chunks_free(chunks, nch > 0 ? (size_t)nch : 0);
-	free(il.v); free(gaps.v); free(dg.v); free(doff.v); free(dsz.v); free(hp);
+	free(il.v); free(gaps.v); free(dg.v); free(doff.v); free(dsz.v); free(hp); free(ug.v); free(uo.v); free(us.v); free(usp.v);
 	if (rc) hw_genq_ref_free(R); else *out = R;
 	(void)cmp_dbl;
 	return rc;
@@ -979,9 +1084,19 @@ struct cand {
 	double own, xh;
 	struct hw_genq_geom geo;
 	int rej;
+	struct hw_genread_result rd;
+	int rdone, rrej;
 	double score;
 	int nscored, scored;
 };
+
+static struct hw_genq_policy POLICY = { 1, HW_GENQ_P99_SCORE };
+void hw_genq_policy_get(struct hw_genq_policy *p) { *p = POLICY; }
+void hw_genq_policy_set(const struct hw_genq_policy *p)
+{
+	if (p) POLICY = *p;
+	else { POLICY.keep_rejected = 1; POLICY.score_cut = HW_GENQ_P99_SCORE; }
+}
 
 static void jfloats(FILE *f, const float *v, size_t n)
 {
@@ -1019,15 +1134,31 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 	rep->drafts = nd;
 	struct hw_gen_draft *dr = NULL;
 	int ret = -1;
+	uint32_t *umo = NULL;                              /* per character without spaces: the umlaut written, 0 none */
 	size_t tl = strlen(text);
 	unsigned *cps = malloc((tl + 1) * sizeof *cps);
 	if (!cps) { snprintf(err, errlen, "out of memory"); return -1; }
 	size_t nch = hw_utf8_decode(text, cps, tl + 1);
+	/* the umlauts are written as their base vowel (one character each, so every index stays) and get their marks last */
+	char *tbase = malloc(tl + 2);
+	if (!tbase) { free(cps); snprintf(err, errlen, "out of memory"); return -1; }
+	{
+		/* byte by byte (never longer than the text, whatever bytes it holds): the two bytes of ä ö ü Ä Ö Ü become one */
+		size_t q = 0;
+		for (size_t b = 0; b < tl; b++) {
+			unsigned char c0 = (unsigned char)text[b], c1 = b + 1 < tl ? (unsigned char)text[b + 1] : 0;
+			uint32_t u = c0 == 0xC3 ? c1 == 0xA4 ? 0xE4 : c1 == 0xB6 ? 0xF6 : c1 == 0xBC ? 0xFC : c1 == 0x84 ? 0xC4 : c1 == 0x96 ? 0xD6 : c1 == 0x9C ? 0xDC : 0 : 0;
+			if (u) { tbase[q++] = (char)um_base(u); b++; }
+			else tbase[q++] = (char)c0;
+		}
+		tbase[q] = 0;
+	}
 	int *loc = malloc((nch + 1) * sizeof *loc);       /* the text's code points: the index among the characters without spaces, -1 for a space */
 	size_t *spidx = malloc((nch + 1) * sizeof *spidx);
 	uint32_t *chars = malloc((nch + 1) * sizeof *chars);
 	int *word_of = malloc((nch + 1) * sizeof *word_of);
 	size_t nsp = 0;
+	umo = calloc(nch + 1, sizeof *umo);
 	struct cand *cd = NULL;
 	int *chosen = NULL;
 	size_t *cnc = NULL;
@@ -1036,16 +1167,16 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 	unsigned char *te = NULL;
 	int *tlab = NULL;
 	uint32_t **ccp = NULL;
-	if (!loc || !spidx || !chars || !word_of) { snprintf(err, errlen, "out of memory"); goto done; }
+	if (!loc || !spidx || !chars || !word_of || !umo) { snprintf(err, errlen, "out of memory"); goto done; }
 	{
 		int w = 0;
 		for (size_t i = 0; i < nch; i++) {
 			if (cps[i] == ' ') { loc[i] = -1; w++; continue; }
-			loc[i] = (int)nsp; spidx[nsp] = i; chars[nsp] = cps[i]; word_of[nsp] = w; nsp++;
+			loc[i] = (int)nsp; spidx[nsp] = i; chars[nsp] = um_base(cps[i]) ? um_base(cps[i]) : cps[i]; umo[nsp] = um_base(cps[i]) ? cps[i] : 0; word_of[nsp] = w; nsp++;
 		}
 	}
 	double t0 = now_ms();
-	if (hw_gen_draw(g, style, text, &o, &dr, err, errlen)) goto done;
+	if (hw_gen_draw(g, style, tbase, &o, &dr, err, errlen)) goto done;
 	rep->draw_ms = now_ms() - t0;
 	t0 = now_ms();
 	size_t ntc = dr[0].nchunks;
@@ -1105,6 +1236,17 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 			struct hw_genq_ink ink = { a->n, a->x, a->y, a->end, a->k, cnc[c], ccp[c] };
 			hw_genq_geom(&ink, a->xh, ref, &a->geo);
 			a->rej = hw_genq_rejected(&a->geo);
+			if (hw_genread_on()) {
+				double tr0 = now_ms();
+				if (hw_genread_chunk(&ink, a->xh, &a->rd) == 0) {
+					a->rdone = 1;
+					a->rrej = hw_genread_rejected(&a->rd);
+					rep->read_chunks++;
+					rep->rej_read += a->rrej;
+					a->rej |= a->rrej;
+				}
+				rep->read_ms += now_ms() - tr0;
+			}
 			rep->rejected += a->rej;
 			rep->rej_cross += a->geo.cross > HW_GENQ_P99_CROSS;
 			rep->rej_longest += a->geo.longest > HW_GENQ_P99_LONGEST;
@@ -1114,6 +1256,7 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 		if (!nusable) { snprintf(err, errlen, "chunk %zu: no draft of it is usable", c); goto done; }
 		if (!nkeep) rep->all_rejected++;
 		int best = -1, anyscored = 0;
+		if (!nkeep && !POLICY.keep_rejected) rep->not_kept = 1;
 		double bs = 0;
 		for (int d = 0; d < nd; d++) {
 			struct cand *a = &cd[(size_t)d * ntc + c];
@@ -1127,6 +1270,15 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 		chosen[c] = best;
 		rep->off_first += best != 0;
 		rep->unscored += !anyscored;
+		if (anyscored && POLICY.score_cut > 0 && bs > POLICY.score_cut) { rep->inconsistent++; rep->not_kept = 1; }
+	}
+	if (rep->not_kept) {
+		/* FR-004, FR-005: no draft of a chunk is good enough: the piece is not kept (and counted by the caller) */
+		if (trace) fprintf(trace, "{\"not_kept\":1,\"all_rejected\":%d,\"inconsistent\":%d}\n", rep->all_rejected, rep->inconsistent);
+		snprintf(err, errlen, rep->all_rejected ? "not kept: every draft of %d chunk(s) is rejected" : "not kept: no draft of %d chunk(s) is consistent with the person's letters",
+			 rep->all_rejected ? rep->all_rejected : rep->inconsistent);
+		ret = 1;
+		goto done;
 	}
 	/* the line: the chosen chunks side by side (0.9 apart), then the dots found and the words spaced */
 	size_t tot = 0;
@@ -1194,7 +1346,8 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 	}
 	free(coff);
 	/* dots */
-	struct { size_t idx; int c; double x[3], y[3]; } *ins = calloc(nsp + 1, sizeof *ins);
+	struct { size_t idx; int c; double x[3], y[3]; } *ins = calloc(3 * nsp + 3, sizeof *ins);
+	struct dv umdraw = { 0 };
 	size_t nins = 0;
 	{
 		double base2 = 0, xh2 = xh_base_of(ty, tlab, tot, chars, nsp, &base2);
@@ -1227,6 +1380,59 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 		}
 		rep->dots_pooled = ref->dots_pooled ? rep->dots : 0;
 		free(dres); free(used); prep_free(&P);
+		/* the marks over umlauts (FR-006): after the base vowel's last stroke or before its first, as the person writes them */
+		for (size_t k = 0; k < nsp; k++) {
+			if (!umo[k]) continue;
+			size_t f = (size_t)-1, l = 0;
+			double x0 = INFINITY, x1 = -INFINITY, yt = -INFINITY;
+			for (size_t i = 0; i < tot; i++)
+				if (tlab[i] == (int)k) {
+					if (f == (size_t)-1) f = i;
+					l = i;
+					if (tx[i] < x0) x0 = tx[i];
+					if (tx[i] > x1) x1 = tx[i];
+					if (ty[i] > yt) yt = ty[i];
+				}
+			if (f == (size_t)-1 || !ref->um_have) { rep->um_failed++; continue; }
+			double z1 = rng_z(&rd), z2 = rng_z(&rd), ua = rng_u(&rd), ub2 = rng_u(&rd), ubf = rng_u(&rd), uf = rng_u(&rd);
+			dpush(&umdraw, z1); dpush(&umdraw, z2); dpush(&umdraw, ua); dpush(&umdraw, ub2); dpush(&umdraw, ubf); dpush(&umdraw, uf);
+			double qx0 = x0 / xh2, qx1 = x1 / xh2, qyt = (yt - base2) / xh2;
+			double gap = ref->ugap * (1 + z1 * 0.12), sz = ref->usize * (1 + z2 * 0.15);
+			gap = gap < 0.12 ? 0.12 : gap > 1.4 ? 1.4 : gap;
+			sz = sz < 0.05 ? 0.05 : sz > 0.45 ? 0.45 : sz;
+			double cx = (qx0 + qx1) / 2 + ref->uoff;
+			if (cx > qx1 + 0.3) cx = qx1 + 0.3;
+			if (cx < qx0 - 0.3) cx = qx0 - 0.3;
+			double cy = qyt + gap;
+			double sep = ref->usep * (qx1 - qx0);
+			sep = sep < UM_SEP_MIN ? UM_SEP_MIN : sep > UM_SEP_MAX ? UM_SEP_MAX : sep;
+			int before = ubf < ref->ubefore, nm = ref->upair ? 2 : 1;
+			size_t at;
+			if (before) { at = f; while (at > 0 && !te[at - 1]) at--; }
+			else { at = l; while (at + 1 < tot && !te[at]) at++; at++; }
+			for (int j = 0; j < nm; j++) {
+				/* the pair's left mark first with the share UM_P_LEFT_FIRST */
+				int side = nm == 1 ? 0 : (uf < UM_P_LEFT_FIRST ? j : 1 - j);
+				double a = -0.6 + 1.2 * (side ? ub2 : ua);
+				double mx = nm == 1 ? cx : cx + (side ? 0.5 : -0.5) * sep;
+				double dx = cos(a) * sz / 2, dy = sin(a) * sz / 2;
+				ins[nins].idx = at; ins[nins].c = (int)k;
+				ins[nins].x[0] = (mx - dx) * xh2; ins[nins].x[1] = mx * xh2; ins[nins].x[2] = (mx + dx) * xh2;
+				ins[nins].y[0] = base2 + (cy - dy) * xh2; ins[nins].y[1] = base2 + cy * xh2; ins[nins].y[2] = base2 + (cy + dy) * xh2;
+				nins++;
+			}
+			rep->um_marks++;
+		}
+		rep->um_pooled = ref->um_pooled ? rep->um_marks : 0;
+	}
+	if (rep->um_failed) {
+		/* a piece whose marks can't be restored is rejected (FR-006, FR-005) */
+		rep->not_kept = 1;
+		if (trace) fprintf(trace, "{\"not_kept\":1,\"all_rejected\":%d,\"inconsistent\":%d,\"um_failed\":%d}\n", rep->all_rejected, rep->inconsistent, rep->um_failed);
+		snprintf(err, errlen, "not kept: the marks of %d umlaut(s) can't be restored", rep->um_failed);
+		free(ins); free(umdraw.v); free(gdraw.v); free(ddraw.v);
+		ret = 1;
+		goto done;
 	}
 	/* in order of position, then character; at one position the dot of the lower character first */
 	for (size_t i = 1; i < nins; i++) {
@@ -1261,11 +1467,12 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 	rep->select_ms = now_ms() - t0;
 	if (trace) {
 		FILE *f = trace;
-		fprintf(f, "{\"nd\":%d,\"nchunks\":%zu,\"xh\":%.17g,\"base\":%.17g,\"plain\":%d,\"chunks\":[", nd, ntc, xh, base, rep->plain_frame);
+		fprintf(f, "{\"policy\":{\"keep_rejected\":%d,\"score_cut\":%.17g,\"read\":%d,\"read_cut\":%.17g},", POLICY.keep_rejected, POLICY.score_cut, hw_genread_on(), hw_genread_cut());
+		fprintf(f, "\"nd\":%d,\"nchunks\":%zu,\"xh\":%.17g,\"base\":%.17g,\"plain\":%d,\"chunks\":[", nd, ntc, xh, base, rep->plain_frame);
 		for (size_t c = 0; c < ntc; c++) {
 			fprintf(f, "%s{\"first\":%d,\"last\":%d,\"chars\":[", c ? "," : "", dr[0].cfirst[c], dr[0].clast[c]);
 			size_t m = 0;
-			for (int i = dr[0].cfirst[c]; i < dr[0].clast[c]; i++) if (cps[i] != ' ') fprintf(f, "%s%u", m++ ? "," : "", cps[i]);
+			for (int i = dr[0].cfirst[c]; i < dr[0].clast[c]; i++) if (cps[i] != ' ') fprintf(f, "%s%u", m++ ? "," : "", chars[loc[i]]);
 			fputs("],\"drafts\":[", f);
 			for (int d = 0; d < nd; d++) {
 				struct cand *a = &cd[(size_t)d * ntc + c];
@@ -1283,6 +1490,7 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 					fputs(",\"longest\":", f); jnum(f, a->geo.longest);
 					fputs(",\"hout\":", f); jnum(f, a->geo.hout);
 					fprintf(f, ",\"rej\":%d", a->rej);
+					if (a->rdone) fprintf(f, ",\"read\":[%d,%d],\"rej_read\":%d", a->rd.dist, a->rd.len, a->rrej);
 				}
 				if (a->scored) { fputs(",\"score\":", f); jnum(f, a->score); fprintf(f, ",\"nscored\":%d", a->nscored); }
 				fputc('}', f);
@@ -1293,6 +1501,8 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 		fprintf(f, ",\"dots\":{\"gap\":%.17g,\"off\":%.17g,\"size\":%.17g,\"before\":%.17g,\"pooled\":%d}", ref->dgap, ref->doff, ref->dsize, ref->dbefore, ref->dots_pooled);
 		fputs(",\"gap_draws\":", f); jdoubles(f, gdraw.v, gdraw.n);
 		fputs(",\"dot_draws\":", f); jdoubles(f, ddraw.v, ddraw.n);
+		fprintf(f, ",\"um\":{\"have\":%d,\"gap\":%.17g,\"off\":%.17g,\"size\":%.17g,\"sep\":%.17g,\"before\":%.17g,\"pair\":%d,\"pooled\":%d,\"n\":%zu}", ref->um_have, ref->ugap, ref->uoff, ref->usize, ref->usep, ref->ubefore, ref->upair, ref->um_pooled, ref->nums);
+		fputs(",\"um_draws\":", f); jdoubles(f, umdraw.v, umdraw.n);
 		/* the person's statistics as the choice used them (for the checks of the port) */
 		fputs(",\"ref\":{\"letters\":[", f);
 		for (size_t i = 0; i < ref->nlet; i++) {
@@ -1316,7 +1526,7 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 		for (size_t i = 0; i < out->n; i++) fprintf(f, "%s%d", i ? "," : "", out->ch[i]);
 		fputs("]}}\n", f);
 	}
-	free(fx); free(fy); free(ins); free(gdraw.v); free(ddraw.v);
+	free(fx); free(fy); free(ins); free(gdraw.v); free(ddraw.v); free(umdraw.v);
 	ret = 0;
 done:
 	if (ret) { free(out->x); free(out->y); free(out->end); free(out->ch); free(out->per); memset(out, 0, sizeof *out); }
@@ -1327,6 +1537,6 @@ done:
 	free(cd); free(chosen); free(ccp); free(cnc);
 	free(tx); free(ty); free(te); free(tlab); free(tl_);
 	hw_gen_drafts_free(dr, (size_t)nd);
-	free(cps); free(loc); free(spidx); free(chars); free(word_of);
+	free(cps); free(loc); free(spidx); free(chars); free(word_of); free(umo); free(tbase);
 	return ret;
 }
