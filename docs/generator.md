@@ -170,7 +170,7 @@ for the style); the original had per-point labels. A letter the person never wro
 (the original compared it with pooled letters' shapes, which are ink and can't be shipped). The drafts
 are one sampling pass each (the original retried a chunk up to 8 times with other biases and
 dropped runaway ones by a ratio of points to the characters' caps; here the decoder's own point limit
-ends a chunk). The original drops a piece without 2 small letters measured; here its frame is unit 1,
+ends a chunk). A reference line without a measurable baseline (fewer than 2 small letters) is left out of the reference chunks; the original fell back to the data set's ruled guide line there, which a device does not have. The original drops a piece without 2 small letters measured; here its frame is unit 1,
 baseline 0 (`plain_frame`).
 
 `--qtrace FILE` writes one JSON object: every draft's chunks, each candidate's x-height, measures,
