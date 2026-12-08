@@ -17,6 +17,7 @@
 #include "adapt.h"
 #include "calib.h"
 #include "ctc.h"
+#include "kit.h"
 #include "recog.h"
 #include "sample.h"
 #include "size.h"
@@ -155,6 +156,7 @@ int hw_idle(void)
 
 struct item {
 	float *frames;
+	char *text;                     /* the sample's text (held-back items and kit lines: compared) */
 	long T;
 	int lab[HW_MAX_LABELS];
 	int L;
@@ -163,7 +165,7 @@ struct item {
 
 static void items_free(struct item *it, size_t n)
 {
-	for (size_t i = 0; i < n; i++) free(it[i].frames);
+	for (size_t i = 0; i < n; i++) { free(it[i].frames); free(it[i].text); }
 	free(it);
 }
 
@@ -302,6 +304,10 @@ out:
 
 static uint64_t id_value(const char *id) { return strtoull(id, NULL, 16); }
 
+/* one sample in five, by its id, is held back (never learned from): the same rule for the
+ * adaptation and for the kit, which keeps its lines and its style away from them (spec 010 FR-008) */
+int hw_held_back(const char *id) { return id_value(id) % 5 == 0; }
+
 static void progress(const struct hw_adapt_opts *o, const char *fmt, ...)
 {
 	if (!o->progress) return;
@@ -315,7 +321,7 @@ static void progress(const struct hw_adapt_opts *o, const char *fmt, ...)
 
 /* state: USABLE GEN TIME ID of the last run: TIME and ID of the newest sample it saw (since
  * this version) */
-struct state { unsigned long usable, gen; long long time; char id[17]; };
+struct state { unsigned long usable, gen; long long time; char id[17]; long kit; };
 
 static void read_state(const char *lang, struct state *st)
 {
@@ -324,7 +330,7 @@ static void read_state(const char *lang, struct state *st)
 	st->time = -1;
 	hw_store_adaptation_path(statep, sizeof statep, lang, "state");
 	FILE *sf = fopen(statep, "re");
-	if (sf) { if (fgets(buf, sizeof buf, sf)) sscanf(buf, "%lu %lu %lld %16s", &st->usable, &st->gen, &st->time, st->id); fclose(sf); }
+	if (sf) { if (fgets(buf, sizeof buf, sf)) sscanf(buf, "%lu %lu %lld %16s %ld", &st->usable, &st->gen, &st->time, st->id, &st->kit); fclose(sf); }
 }
 
 /* samples stored after the newest one the last run saw (all, when there was none) */
@@ -344,6 +350,59 @@ static long fresh_since(const struct hw_entry *es, size_t ne, const char *mine, 
 static int in_base(const struct hw_model *m, const struct hw_entry *e)
 {
 	return m->trained_until > 0 && e->meta.time <= m->trained_until;
+}
+
+/* A sample line as an item to train or check on: its features through the base model's
+ * encoder, its labels. 1 made (*out), 0 not usable (a character the model can't read, too
+ * short for its text, not a sample). The same for a real sample and a kit line. */
+static int build_item(const struct hw_model *m, const char *lang, int at, const char *json, struct item *out)
+{
+	struct hw_sample s;
+	char err[128];
+	if (hw_sample_parse(json, &s, err, sizeof err)) return 0;
+	struct item x = { 0 };
+	int ok = 1;
+	size_t nc = hw_utf8_decode(s.text, x.cp, HW_MAX_LABELS);
+	if (!nc || nc > HW_MAX_LABELS) ok = 0;
+	for (size_t k = 0; ok && k < nc; k++) {
+		x.lab[k] = hw_class_of(m, x.cp[k]);
+		if (!x.lab[k]) ok = 0;
+	}
+	x.L = (int)nc;
+	if (ok) {
+		struct hw_stroke *st = calloc(s.nstrokes + 1, sizeof *st);
+		float *feats = NULL;
+		long rows = -1;
+		if (st && at) {
+			/* the sample's reference: the person's letters in its units, else its
+			 * area's line; its guides at two thirds of each line (the samples app's) */
+			hw_sample_strokes(&s, st);
+			struct hw_size_ref ref;
+			double base = s.area.set && s.area.line > 0 ? s.area.box[1] + s.area.line * 2 / 3 : NAN, b;
+			hw_size_ref_for(lang, &s.units, &s.area, base, &ref);
+			double h = hw_size_ref_height(&ref, st, s.nstrokes, &b), tilt, mid, x0;
+			if (h > 0 || !hw_line_metrics(st, s.nstrokes, &tilt, &h, &mid, &x0)) {
+				/* a lone character with no guide: its bottom is the baseline, as when it is read (recog.c) */
+				double bot, ht;
+				if (!isfinite(b) && hw_lone_ink(st, s.nstrokes, h, &bot, &ht)) b = bot;
+				rows = hw_features_ref(st, s.nstrokes, h, b, &feats, NULL);
+			}
+		} else if (st)
+			rows = (hw_sample_strokes(&s, st), hw_features(st, s.nstrokes, &feats, NULL));
+		free(st);
+		x.T = rows > 0 ? hw_encode(m, feats, rows, &x.frames) : -1;
+		free(feats);
+		int need = x.L;
+		for (int k = 1; k < x.L; k++) need += x.lab[k] == x.lab[k - 1];
+		if (x.T < need) ok = 0;
+	}
+
+
+	if (ok) x.text = strdup(s.text);
+	hw_sample_free(&s);
+	if (!ok || !x.text) { free(x.frames); free(x.text); return 0; }
+	*out = x;
+	return 1;
 }
 
 int hw_adapt_plan(const char *lang, long *train, long *held, long *fresh)
@@ -371,7 +430,7 @@ int hw_adapt_plan(const char *lang, long *train, long *held, long *fresh)
 		int ok = nc && nc <= HW_MAX_LABELS;
 		for (size_t k = 0; ok && l && k < nc; k++) ok = hw_class_of(&l->model, cp[k]) != 0;
 		if (!ok) continue;
-		if (strtoull(es[i].meta.id, NULL, 16) % 5 == 0) (*held)++; else (*train)++;
+		if (hw_held_back(es[i].meta.id)) (*held)++; else (*train)++;
 	}
 	struct state st;
 	read_state(lang, &st);
@@ -417,10 +476,10 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		hw_size_ref_height(&r0, NULL, 0, &b0);
 	}
 	if (hw_samples_load(&es, &ne, &gen)) { fail(o->lang, "the samples can't be read: %s", strerror(errno)); progress(o, "error\tsamples"); return -1; }
-	struct item *tr = calloc(ne + 1, sizeof *tr), *he = calloc(ne + 1, sizeof *he);
+	struct item *tr = calloc((HW_KIT_CAP + 1) * ne + 2, sizeof *tr), *he = calloc(ne + 1, sizeof *he);
 	char *mine = calloc(ne + 1, 1);
 	const char **sl = calloc(ne + 1, sizeof *sl);
-	size_t ntr = 0, nhe = 0, usable = 0;
+	size_t ntr = 0, nhe = 0, usable = 0, nk = 0, nkfound = 0, ntot = 0;
 	int ret = -1;
 	if (!tr || !he || !mine || !sl) { fail(o->lang, "out of memory"); goto out; }
 	for (size_t i = 0; i < ne; i++) sl[i] = es[i].meta.lang;
@@ -430,59 +489,43 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 	m = &l->model;
 	for (size_t i = 0; i < ne; i++) {
 		if (!mine[i] || in_base(m, &es[i])) continue;
-		struct hw_sample s;
-		char err[128];
-		if (hw_sample_parse(es[i].json, &s, err, sizeof err)) continue;
-		struct item x = { 0 };
-		int ok = 1;
-		size_t nc = hw_utf8_decode(s.text, x.cp, HW_MAX_LABELS);
-		if (!nc || nc > HW_MAX_LABELS) ok = 0;
-		for (size_t k = 0; ok && k < nc; k++) {
-			x.lab[k] = hw_class_of(m, x.cp[k]);
-			if (!x.lab[k]) ok = 0;
-		}
-		x.L = (int)nc;
-		if (ok) {
-			struct hw_stroke *st = calloc(s.nstrokes + 1, sizeof *st);
-			float *feats = NULL;
-			long rows = -1;
-			if (st && at) {
-				/* the sample's reference: the person's letters in its units, else its
-				 * area's line; its guides at two thirds of each line (the samples app's) */
-				hw_sample_strokes(&s, st);
-				struct hw_size_ref ref;
-				double base = s.area.set && s.area.line > 0 ? s.area.box[1] + s.area.line * 2 / 3 : NAN, b;
-				hw_size_ref_for(lang, &s.units, &s.area, base, &ref);
-				double h = hw_size_ref_height(&ref, st, s.nstrokes, &b), tilt, mid, x0;
-				if (h > 0 || !hw_line_metrics(st, s.nstrokes, &tilt, &h, &mid, &x0)) {
-					/* a lone character with no guide: its bottom is the baseline, as when it is read (recog.c) */
-					double bot, ht;
-					if (!isfinite(b) && hw_lone_ink(st, s.nstrokes, h, &bot, &ht)) b = bot;
-					rows = hw_features_ref(st, s.nstrokes, h, b, &feats, NULL);
-				}
-			} else if (st)
-				rows = (hw_sample_strokes(&s, st), hw_features(st, s.nstrokes, &feats, NULL));
-			free(st);
-			x.T = rows > 0 ? hw_encode(m, feats, rows, &x.frames) : -1;
-			free(feats);
-			int need = x.L;
-			for (int k = 1; k < x.L; k++) need += x.lab[k] == x.lab[k - 1];
-			if (x.T < need) ok = 0;
-		}
-		hw_sample_free(&s);
-		if (!ok) { free(x.frames); continue; }
+		struct item x;
+		if (!build_item(m, lang, at, es[i].json, &x)) continue;
 		usable++;
-		if (id_value(es[i].meta.id) % 5 == 0) he[nhe++] = x; else tr[ntr++] = x;
+		if (hw_held_back(es[i].meta.id)) he[nhe++] = x; else tr[ntr++] = x;
 	}
+	/* the kit's generated lines (spec 010): they teach, in addition to the real samples, at most
+	 * HW_KIT_CAP per real sample, and are never held back or checked on: only into tr, after the
+	 * real samples; a line with the text of a held-back sample isn't used */
+	if (!o->nokit && ntr) {
+		char **kj = NULL;
+		size_t nkl = 0;
+		if (hw_kit_read(lang, m->hash, HW_KIT_CAP * ntr, &kj, &nkl) == 0) {
+			nkfound = nkl;
+			for (size_t k = 0; k < nkl; k++) {
+				struct item x;
+				if (build_item(m, lang, at, kj[k], &x)) {
+					int held = 0;
+					for (size_t h = 0; h < nhe && !held; h++) held = !strcmp(he[h].text, x.text);
+					if (!held && ntr + nk < (HW_KIT_CAP + 1) * ne + 1) { tr[ntr + nk++] = x; continue; }
+					free(x.frames); free(x.text);
+				}
+			}
+		}
+		for (size_t k = 0; k < nkl; k++) free(kj[k]);
+		free(kj);
+	}
+	ntot = ntr + nk;
 	/* nothing new since the last run: don't spend the battery's charge again */
-	char cur[4096], prev[4096], rel[160], buf[64];
+	char cur[4096], prev[4096], rel[160], buf[96];
 	hw_store_adaptation_path(cur, sizeof cur, lang, "current");
 	hw_store_adaptation_path(prev, sizeof prev, lang, "previous");
 	struct state sta;
 	read_state(lang, &sta);
 	long fresh = fresh_since(es, ne, mine, &sta);
 	progress(o, "plan\t%zu\t%zu\t%ld", ntr, nhe, fresh);
-	if (!o->force && sta.usable == usable && sta.gen == gen && !fresh) {
+	if (nkfound) progress(o, "kit\t%zu\t%zu", nkfound, nk);
+	if (!o->force && sta.usable == usable && sta.gen == gen && !fresh && sta.kit == (long)nk) {
 		/* a head from before calibration is calibrated on its held-back samples once */
 		int fd = nhe >= (size_t)o->min_held ? hw_store_lock() : -1;
 		if (fd >= 0) {
@@ -506,7 +549,24 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 	struct hw_head cand;
 	if (hw_head_init(&cand, &m->base, (uint32_t)o->rank)) { fail(o->lang, "out of memory"); goto out; }
 	int aborted = 0;
-	train(&cand, tr, ntr, o, &aborted);
+	if (o->measure) {
+		/* spec 010 SC-001: the held-back error of a head from the real samples alone and of one
+		 * from the real samples and the kit, from the same start; nothing is written */
+		struct hw_head real;
+		if (hw_head_init(&real, &m->base, (uint32_t)o->rank)) { fail(o->lang, "out of memory"); hw_head_free(&cand); goto out; }
+		train(&real, tr, ntr, o, &aborted);
+		if (!aborted) train(&cand, tr, ntot, o, &aborted);
+		if (!aborted) {
+			double er = cer(&real, m, he, nhe), ek = cer(&cand, m, he, nhe);
+			printf("measure\t%.4f\t%.4f\t%.4f\t%s\t%zu\t%zu\t%zu\n", before, er, ek,
+			       er > 0 ? (snprintf(buf, sizeof buf, "%.4f", (er - ek) / er), buf) : "-", ntr, nk, nhe);
+			fflush(stdout);
+		}
+		hw_head_free(&real);
+		hw_head_free(&cand);
+		ret = 2; goto out;
+	}
+	train(&cand, tr, ntot, o, &aborted);
 	if (aborted) {
 		if (o->verbose) printf("adapt %s: stopped (unplugged)\n", lang);
 		progress(o, "skip\tunplugged");
@@ -514,6 +574,24 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		ret = 2; goto out;
 	}
 	double after = cer(&cand, m, he, nhe);
+	size_t used_kit = nk;
+	int fell_back = 0;
+	if (nk && !(after < before)) {
+		/* with generated lines it doesn't pass: one from the real samples alone is tried before the run fails (FR-008) */
+		struct hw_head real;
+		if (!hw_head_init(&real, &m->base, (uint32_t)o->rank)) {
+			train(&real, tr, ntr, o, &aborted);
+			double a2 = aborted ? before : cer(&real, m, he, nhe);
+			if (a2 < before) { hw_head_free(&cand); cand = real; after = a2; used_kit = 0; fell_back = 1; }
+			else hw_head_free(&real);
+		}
+		if (aborted) {
+			if (o->verbose) printf("adapt %s: stopped (unplugged)\n", lang);
+			progress(o, "skip\tunplugged");
+			hw_head_free(&cand);
+			ret = 2; goto out;
+		}
+	}
 	struct hw_adapt_info info = { m->hash, (uint32_t)o->rank, (uint32_t)ntr, (uint32_t)nhe, (float)after,
 				      (float)before, (int64_t)time(NULL), 0 };
 	/* its calibration, on the same held-back samples it was checked on */
@@ -535,13 +613,13 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		const char *nid = "-";
 		for (size_t i = 0; i < ne; i++)
 			if (mine[i]) { if (es[i].meta.time > newest) newest = es[i].meta.time; nid = es[i].meta.id; }
-		int n = snprintf(buf, sizeof buf, "%zu %lu %lld %s\n", usable, gen, newest, nid);
+		int n = snprintf(buf, sizeof buf, "%zu %lu %lld %s %zu\n", usable, gen, newest, nid, nk);
 		char srel[192];
 		snprintf(srel, sizeof srel, "%s/state", rel);
 		if (hw_store_replace(srel, buf, (size_t)n)) fail(o->lang, "can't write the run's state: %s", strerror(errno));
 		char line[256];
-		n = snprintf(line, sizeof line, "%lld %s %zu %zu %.4f %.4f\n", (long long)info.time,
-			     after < before ? "kept" : "rejected", ntr, nhe, before, after);
+		n = snprintf(line, sizeof line, "%lld %s %zu %zu %.4f %.4f kit %zu %zu%s\n", (long long)info.time,
+			     after < before ? "kept" : "rejected", ntr, nhe, before, after, used_kit, nk, fell_back ? " real-only" : "");
 		char lrel[192], lp[4096];
 		snprintf(lrel, sizeof lrel, "%s/log", rel);
 		if (!hw_store_path(lp, sizeof lp, lrel)) {
@@ -573,7 +651,7 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 	hw_head_free(&cand);
 out:
 	free(mine); free(sl);
-	items_free(tr, ntr); items_free(he, nhe);
+	items_free(tr, ntr + nk); items_free(he, nhe);
 	hw_entries_free(es, ne);
 	return ret;
 }

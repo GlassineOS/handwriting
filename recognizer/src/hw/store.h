@@ -58,7 +58,9 @@ int hw_learning_on(void);
 
 /* samples */
 void hw_sample_id(const char *json, char out[17]);
-/* 0 added, 1 already there, -1 error */
+/* ink the generator wrote (provenance.generator) is refused everywhere a sample comes in (spec 007 FR-028) */
+int hw_json_generated(const char *json);
+/* 0 added, 1 already there, -1 error (generated ink: EINVAL) */
 int hw_samples_add(const char *json, const struct hw_meta *m);
 /* all samples, in the order they were added; *gen the erase count */
 int hw_samples_load(struct hw_entry **out, size_t *n, unsigned long *gen);

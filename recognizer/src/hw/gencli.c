@@ -11,6 +11,7 @@
 #include "gen.h"
 #include "genq.h"
 #include "model.h"
+#include "store.h"
 
 static double now_s(void)
 {
@@ -27,7 +28,7 @@ static void usage(void)
 }
 
 /* the draft as a sample line (docs/samples.md): em units, the model's unit the x-height xh em, the baseline `base` em down */
-static char *draft_line(const struct hw_gen_draft *d, const char *text, const char *lang, double xh, double base,
+char *hw_gen_draft_line(const struct hw_gen_draft *d, const char *text, const char *lang, double xh, double base,
 			const struct hw_gen *g, int number, unsigned long long seed, const struct hw_genq_report *q, int drafts)
 {
 	struct hw_sample s;
@@ -179,6 +180,10 @@ int hw_gen_cli(int argc, char **argv)
 			ss = realloc(ss, cap * sizeof *ss);
 			if (!ss) { fputs("glassine-handwriting: out of memory\n", stderr); goto out; }
 		}
+		if (hw_json_generated(line)) {
+			fprintf(stderr, "glassine-handwriting: %s:%zu: generated ink is never a style (spec 010 FR-010)\n", refs, lineno);
+			goto out;
+		}
 		if (hw_sample_parse(line, &ss[ns], err, sizeof err)) {
 			fprintf(stderr, "glassine-handwriting: %s:%zu: %s\n", refs, lineno, err);
 			goto out;
@@ -250,7 +255,7 @@ int hw_gen_cli(int argc, char **argv)
 			printf("bench\tstyle_ms\t%.1f\tletters_ms\t%.1f\tchunks\t%d\tdrafts\t%d\tthreads\t%d\tbest_ms\t%.1f\tdraw_ms\t%.1f\tselect_ms\t%.1f\n", t_style * 1e3, t_ref * 1e3,
 			       rep.chunks, rep.drafts, o.threads < 1 ? 1 : o.threads, best * 1e3, rep.draw_ms, rep.select_ms);
 		} else {
-			char *l = draft_line(&fin, text, lang, xh > 0 ? xh : st.xh, base, g, 0, (unsigned long long)o.seed, &rep, o.drafts);
+			char *l = hw_gen_draft_line(&fin, text, lang, xh > 0 ? xh : st.xh, base, g, 0, (unsigned long long)o.seed, &rep, o.drafts);
 			puts(l);
 			free(l);
 		}
@@ -279,7 +284,7 @@ int hw_gen_cli(int argc, char **argv)
 		int made = 0;
 		for (int i = 0; i < o.drafts; i++) {
 			if (!dr[i].ok) { fprintf(stderr, "glassine-handwriting: draft %d: nothing usable came out\n", o.first + i); continue; }
-			char *l = draft_line(&dr[i], text, lang, xh > 0 ? xh : st.xh, base, g, o.first + i, (unsigned long long)o.seed, NULL, 0);
+			char *l = hw_gen_draft_line(&dr[i], text, lang, xh > 0 ? xh : st.xh, base, g, o.first + i, (unsigned long long)o.seed, NULL, 0);
 			puts(l);
 			free(l);
 			made++;

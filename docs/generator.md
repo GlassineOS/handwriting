@@ -177,3 +177,22 @@ baseline 0 (`plain_frame`).
 rejection and score, the choice, the person's statistics, the random numbers and the line. The
 trainer's `glassine_train.genqref.check_trace` recomputes all of it from the drafts
 (`recognizer/tests/test_genq.py`).
+
+## Kits and the package (spec 010)
+
+The recognizer uses the generator to write lines for adaptation (docs/recognizer.md, "Generated lines").
+That job builds the style and the person's letters once, then calls the quality steps above once per
+piece (recipe S, 8 drafts, `hw_genq_write`), so it needs `generator.ghq` as `generate` does. A piece is
+kept only if no chunk had every draft rejected (`quality.all_rejected` is 0); the engine itself still
+keeps the best draft of such a chunk, so this is the kit's rule, not a change of the steps.
+
+Install paths (a package of its own, with its non-commercial terms; nothing here ships the weights):
+
+    /usr/share/glassine/handwriting-generator/generator.ghg    the model
+    /usr/share/glassine/handwriting-generator/generator.ghq    pooled statistics
+    /usr/share/glassine/handwriting-generator/LICENSE, README  the terms and where the data come from
+
+The lookup (`hw_kit_generator_dir`): `$GLASSINE_HANDWRITING_GENERATOR`, else
+`$XDG_DATA_HOME/glassine/handwriting-generator` when it holds `generator.ghg` (a person's own copy),
+else the system directory. The package installs and removes like any other; the recognizer never
+fetches it. Lines made with another model are replaced in the background.

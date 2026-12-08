@@ -18,6 +18,7 @@
 #include "sample.h"
 #include "recog.h"
 #include "store.h"
+#include "kit.h"
 #include "size.h"
 #include "words.h"
 
@@ -1302,8 +1303,26 @@ static int add_locked(const char *json, const struct hw_meta *m0)
 	return r;
 }
 
+/* ink the generator wrote (provenance.generator) is no sample, wherever it comes from (spec 007 FR-028) */
+static int generated_obj(json_object *o)
+{
+	json_object *pv, *g;
+	return json_object_object_get_ex(o, "provenance", &pv) && json_object_is_type(pv, json_type_object) &&
+	       json_object_object_get_ex(pv, "generator", &g);
+}
+
+int hw_json_generated(const char *json)
+{
+	if (!strstr(json, "\"provenance\"")) return 0;
+	json_object *o = json_tokener_parse(json);
+	int r = o && generated_obj(o);
+	json_object_put(o);
+	return r;
+}
+
 int hw_samples_add(const char *json, const struct hw_meta *m)
 {
+	if (hw_json_generated(json)) { errno = EINVAL; return -1; }
 	int fd = hw_store_lock();
 	if (fd < 0) return -1;
 	int r = add_locked(json, m);
@@ -1452,14 +1471,22 @@ long hw_samples_erase(const char *client)
 		       looks_drop(NULL, client)))
 		goto out;
 	if (hw_samples_load(&es, &n, &gen)) goto out;
-	size_t cap = 64, len = 0, mcap = 256, mlen = 0;
+	size_t cap = 64, len = 0, mcap = 256, mlen = 0, ngone = 0;
+	char (*gone)[17] = NULL;
 	char *data = malloc(cap), *meta = malloc(mcap);
 	if (!data || !meta) { free(data); free(meta); hw_entries_free(es, n); goto out; }
 	data[0] = 0;
 	mlen = (size_t)snprintf(meta, mcap, "%s 1 %lu\n", META_HEAD, gen + 1);
 	erased = 0;
 	for (size_t i = 0; i < n; i++) {
-		if (!client || !strcmp(es[i].meta.client, client)) { erased++; continue; }
+		if (!client || !strcmp(es[i].meta.client, client)) {
+			erased++;
+			if (client && ngone < 100000) {
+				char (*x)[17] = realloc(gone, (ngone + 1) * sizeof *gone);
+				if (x) { gone = x; memcpy(gone[ngone++], es[i].meta.id, 17); }
+			}
+			continue;
+		}
 		size_t l = strlen(es[i].json) + 1;
 		if (len + l + 1 > cap) { cap = (len + l + 1) * 2; char *x = realloc(data, cap); if (!x) { erased = -1; break; } data = x; }
 		memcpy(data + len, es[i].json, l - 1); data[len + l - 1] = '\n'; len += l; data[len] = 0;
@@ -1481,7 +1508,11 @@ long hw_samples_erase(const char *client)
 		if (!hw_store_path(a, sizeof a, "adaptation")) rm_tree(a);
 		/* the letter model and the font made from them (spec 003 FR-008) */
 		hw_letters_erase_locked();
+		/* the generated lines follow their samples (spec 010 FR-012): all of them, or those written from the erased */
+		if (!client) hw_kit_erase_locked();
+		else hw_kit_drop_locked((const char (*)[17])gone, ngone);
 	}
+	free(gone);
 	free(data); free(meta);
 	SIX.have = 0;
 out:
@@ -1510,6 +1541,12 @@ int hw_samples_delete(const char *id, const char *owner)
 	struct meta_out mo = { id, SIX.gen + 1 };
 	long n = ix_remove(&SIX, id, mo.gen, rewrite_meta, &mo);
 	r = n < 0 ? -1 : n > 0;
+	if (r > 0) {
+		/* and the generated lines written from it, at once (spec 010 FR-012) */
+		char one[1][17];
+		snprintf(one[0], 17, "%s", id);
+		hw_kit_drop_locked((const char (*)[17])one, 1);
+	}
 out:
 	hw_store_unlock(fd);
 	return r;
@@ -1911,6 +1948,11 @@ long hw_import(const char *path)
 			continue;
 		}
 		if (json_object_object_get_ex(o, "sample", &v)) {
+			if (generated_obj(v)) {
+				fprintf(stderr, "glassine-handwriting: %s:%ld: generated ink is no sample (skipped)\n", path, lineno);
+				json_object_put(o);
+				continue;
+			}
 			const char *js = json_object_to_json_string_ext(v, JSON_C_TO_STRING_PLAIN | JSON_C_TO_STRING_NOSLASHESCAPE);
 			struct hw_sample s;
 			char err[128];
@@ -2028,6 +2070,7 @@ int hw_donation_licence(char *out, size_t n)
 
 int hw_donation_add(const char *json)
 {
+	if (hw_json_generated(json)) { errno = EINVAL; return -1; }     /* generated ink is never contributed */
 	int fd = hw_store_lock();
 	if (fd < 0) return -1;
 	char *line = malloc(strlen(json) + 2);

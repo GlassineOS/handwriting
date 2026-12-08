@@ -1,4 +1,4 @@
-# The handwriting recognizer (contract version 1.18)
+# The handwriting recognizer (contract version 1.19)
 
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 
@@ -918,6 +918,9 @@ Nothing in it leaves the device except by export or a donation the person writes
   `state` (`SAMPLES GEN TIME ID`: what the last run saw, the confirm time and id of the newest
   sample in it, so it doesn't run again for nothing and can count what came since); `log` (one
   line per run: `TIME kept|rejected TRAIN HELD ERROR_BEFORE ERROR_AFTER`).
+- `kit/LANG/meta`, `stats`, `lines/ID` and `kit.budget`, `kit.run`: the generated lines kept for the
+  adaptation of the base model `LANG` (Generated lines, below). Never samples: not in `samples.jsonl`,
+  the index, an export or a donation.
 - `letters/model`: the letter model (below); `letters/usable` (its usable samples, below); `letters/font` (`NAME VERSION PATH`, tab-separated:
   the installed font, PATH its Regular style's file; then `style STYLE PATH` for Calligraphy and Brush and `nib DEG`,
   the nib angle it was made with, and `random on` when made with random alternates; a font installed before the styles has the first line alone) and `letters/font-version` (the last version made, so a removed and
@@ -1026,6 +1029,99 @@ both languages' samples, and `adapt --plan` counts the same for either. A langua
 model reads has none: `adapt` says so on stderr and exits 1. Every failure of `adapt` (also with
 `--progress`) prints its reason on stderr and exits 1, never silently. An erase while it runs drops its
 result.
+
+## Generated lines (kits; contract 1.19, spec 010)
+
+When the generator (spec 007, its own package) is installed and the person has written enough, the
+recognizer writes extra lines of ink in their style and the next adaptation learns from them as well
+as from the real samples. They are kept apart from the samples, per base model, and nothing else
+learns from them.
+
+**The rules, and where each is kept.**
+
+- A generated line is never a sample. It lives in `kit/`, not in `samples.jsonl`, the index, `size`,
+  an export (`samples export` holds samples and adaptations, not the kit; an import works the kit
+  out again), a donation, a count or Coverage. A confirm, `samples import`, the donation and
+  `generate --style` refuse a line with `provenance.generator`.
+- The style a kit is written in is worked out from real samples only: written to a shown text
+  (`source` `prompted`) with strokes assigned to characters, in a language that reads with the
+  kit's base model, not held back (the id rule of the adaptation: `ID % 5 == 0`), at most 40 of them
+  (by id). A kit line's text is never a held-back sample's text; texts come from the language's
+  `prompts.txt` and `prompts/*.txt` and the person's own samples' texts, the characters they wrote
+  least first, within the characters the generator and the base model have, a word at most 10
+  characters.
+- Adaptation learns from at most 5 generated lines per real sample it learns from (`HW_KIT_CAP`),
+  after the real samples. Held-back samples and the check on them are real only. Minimum sample
+  counts are of real samples. When the head with generated lines is not better than the one in
+  use on the held-back samples, one from the real samples alone is tried before the run is rejected
+  (`log` says `real-only`). Lines the base model can't read, or whose text is a held-back sample's,
+  are left out.
+- A kit belongs to the base model (its hash) and the generator (its hash) it was made with: a run with
+  another of either removes the lines and starts anew; adaptation uses only a kit whose base hash is its
+  own.
+- A kit follows its samples (FR-012). Each line points at a style record (`meta`, `s` lines): the sample
+  ids it was written from. `samples delete ID` removes, in the same lock, every line whose style holds
+  the id; `samples erase -c CLIENT` those written from that client's samples; `samples erase` every kit.
+  So deleting one of the (at most 40) samples a style was made from removes the whole kit, not part of it.
+- A generated line is marked wherever it is kept: `source` `synthetic`, `provenance.generator`
+  (`model`: the generator file's hash, `draft`, `seed`, `drafts`, `quality` counts, docs/generator.md)
+  and `provenance.kit` (`use` `adaptation`, `base`, `style`, `origin`). Lines are in `em` units, the
+  x-height 0.45. A piece with a chunk every draft of which was rejected (`quality.all_rejected`) is
+  not kept and is counted (`rejected`).
+
+**When.** `kit run` writes lines for a base model until its target (5 per real sample the adaptation
+learns from, `adapt --plan`'s first count), a limit or a stop. The recognizer in the background
+(`serve`, after `adapt` and the letter model, same conditions) runs it at the lowest priority; a client
+can start it (`kit run -r`: charging is enough). It needs learning on, the switch on, the generator
+usable, 20 real samples a style can be made from (`samples` below) and charging (and idle, unless `-r`
+or `-f`). It ends when the charger is unplugged, the person writes (the recognizer's first request
+signals the run, at most once a second) or on SIGTERM, within a second: the piece in work is dropped,
+finished lines stay. Time used counts per day (`kit.budget`, local date); space is the bytes of all kits.
+
+**The page's needs.**
+
+```
+kit status [-l LANG]     tab-separated lines (a layer's language means its base model's):
+   state       ready | waiting | done | off | learning-off | no-generator | generator-unusable | no-model | limit-time | limit-space
+   generator   usable|unusable|missing  ID
+   switch      on|off
+   samples     REAL  NEED  MORE        real samples a style can be made from, 20, how many more ("Write MORE more prompts")
+   lines       N  TARGET  BYTES        this kit
+   last        TIME                    when a line was last made (0: never)
+   rejected    N                       pieces not kept
+   time        USED  LIMIT             seconds today
+   space       USED  LIMIT             bytes, all kits
+   stop        REASON  TIME            why the last run ended: done, max-lines, limit-time, limit-space, unplugged,
+                                       writing, stopped, no-texts, style, changed, error; - none
+kit list [-l LANG]       ID LANG TIME TEXT per line, in the order made
+kit show ID              the line's JSON (the ink to show labelled "Generated")
+kit remove ID            removed | none
+kit remove --all [-l LANG]   the number removed (every kit without -l)
+kit switch [on|off]      the setting `generation` (on by default); off stops runs and keeps the lines
+kit limits [--minutes N] [--mib N]   `minutes` and `mib`: settings `generation_minutes` (90) and `generation_mib` (200)
+kit run ... --progress   plan TARGET HAVE; line ID HAVE TARGET; rejected N; skip WHY; stop REASON
+```
+
+`remove` never touches a real sample, an adaptation or Autograph's letters. A writer's store has no kit
+(`writer-store`, exit 2).
+
+**Measuring (spec 010).** `adapt --measure` (implies `-f`, writes nothing) trains a head from the real
+samples alone and one from the real samples and the kit, from the same start, and prints
+`measure BEFORE REAL KIT GAIN TRAIN KIT_LINES HELD`: the held-back error of the head in use, of each new
+head, and `GAIN = (REAL - KIT) / REAL` (SC-001: at least 0.10 for people with a first session, not
+negative for anyone; the held-back samples are real and no line was written from them or has their
+text). `adapt --no-kit` learns from the real samples alone. `kit spot [--set ID] [--limit N] [FILE]`
+(SC-003) reads the answers of "Which one did you write?" (`handwriting-spot/answers.jsonl`,
+samples.md): the first answer to each pair in file order, the first 100: `spot FIRST OWN IMITATION
+CANT RATE VERDICT`, `RATE = OWN / (OWN + IMITATION)`, `VERDICT` `pass` at 0.65 or lower over 100,
+`fail` above, `open` before 100.
+
+**The generator's package** (spec 007 FR-002). Weights and statistics ship as their own package, apart
+from the recognizer and the base models, with their terms (non-commercial). Looked up in the first of:
+`$GLASSINE_HANDWRITING_GENERATOR`, `$XDG_DATA_HOME/glassine/handwriting-generator` (when it holds
+`generator.ghg`), `/usr/share/glassine/handwriting-generator`: `generator.ghg` (the model, docs/generator.md),
+`generator.ghq` (pooled statistics, no ink) and the package's terms next to them (`LICENSE`/`TERMS`,
+`README`). It is usable when both load (a `ghg` the loader accepts, with finite weights, and a `ghq`).
 
 ## The letter model and the font (spec 003)
 
@@ -1510,8 +1606,10 @@ glassine-handwriting samples delete ID          delete one sample (the adaptatio
 glassine-handwriting samples export [-c CLIENT] FILE  samples and adaptations into one file
 glassine-handwriting samples import FILE        add them on another device; prints the number added
 glassine-handwriting learning [on|off]          show or set handwriting.conf's learning
-glassine-handwriting adapt [-f] [-r] [--plan] [--progress] [-l LANG] [--min-train N] [--min-held N] [--epochs N] [--rank N] [--lr X]
+glassine-handwriting adapt [-f] [-r] [--plan] [--progress] [--no-kit] [--measure] [-l LANG] [--min-train N] [--min-held N] [--epochs N] [--rank N] [--lr X]
 glassine-handwriting adaptation [show|revert] [-l LANG]
+glassine-handwriting kit status|list [-l LANG] | show ID | remove ID | remove --all [-l LANG] | switch [on|off]
+glassine-handwriting kit limits [--minutes N] [--mib N] | run [-f] [-r] [--progress] [--max-lines N] [-l LANG] | spot [--set ID] [--limit N] [FILE]
 glassine-handwriting charging                   charging or battery
 glassine-handwriting letters build [-f] [-r] [--progress] [-c CHAR] | status | show
 glassine-handwriting letters mark clear|out|way-out|favourite CHAR ID... | marks | samples CHAR
@@ -1788,6 +1886,8 @@ afterwards is used only after `model use KIND local`. In a writer's store `model
 
 | Variable | Meaning |
 |---|---|
+| `GLASSINE_HANDWRITING_GENERATOR` | the generator package's directory (Generated lines) instead of the user's and the system's |
+| `GLASSINE_HANDWRITING_KIT_SLOW` | for tests: milliseconds a kit run waits before each piece |
 | `GLASSINE_HANDWRITING_MODELS` | the base models' directory instead of `/usr/share/glassine/handwriting` |
 | `XDG_DATA_HOME`, `XDG_CONFIG_HOME` | the store, the writer stores' directory and the settings, as above; never which writer's store |
 | `GLASSINE_HANDWRITING_SYSFS` | for tests: a directory laid out like `/sys/class/power_supply` |
