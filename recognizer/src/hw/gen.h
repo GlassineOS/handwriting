@@ -77,6 +77,7 @@ struct hw_gen_chunk {
 	unsigned char *end;
 	int *k;
 	uint32_t *cp;                   /* nchars: the characters, as code points */
+	unsigned char *spb;             /* nchars: 1 where a word starts (not the first character of the chunk) */
 };
 
 void hw_gen_chunks_free(struct hw_gen_chunk *c, size_t n);
@@ -128,6 +129,10 @@ struct hw_gen_draft {
 	int *ch;
 	int *per;
 	int ok;                         /* 0: nothing usable came out */
+	/* the chunks it was written in (whole words of at most gen_chars characters, placed one after the other):
+	 * chunk c holds the points cpt[c] .. cpt[c+1] and the text's code points cfirst[c] .. clast[c] (spaces between its words included) */
+	size_t nchunks;
+	int *cpt, *cfirst, *clast;
 };
 
 void hw_gen_drafts_free(struct hw_gen_draft *d, size_t n);

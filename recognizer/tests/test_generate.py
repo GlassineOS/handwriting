@@ -25,7 +25,8 @@ import mkrefs  # noqa: E402
 
 
 def run(*args, ok=True):
-    p = subprocess.run([BIN, "generate", *args], capture_output=True, text=True)
+    # the drafts themselves (--raw); the quality steps that choose among them are in test_genq.py
+    p = subprocess.run([BIN, "generate", "--raw", *args], capture_output=True, text=True)
     if ok:
         assert p.returncode == 0, (p.returncode, p.stderr)
     return p

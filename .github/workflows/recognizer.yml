@@ -64,4 +64,4 @@ jobs:
           python3 -m venv /tmp/uv-venv
           /tmp/uv-venv/bin/pip install -q uv
           cd train
-          /tmp/uv-venv/bin/uv run --group dev pytest tests/test_generator.py -q
+          /tmp/uv-venv/bin/uv run --group dev pytest tests/test_generator.py tests/test_genstats.py -q

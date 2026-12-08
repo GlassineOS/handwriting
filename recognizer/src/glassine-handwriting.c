@@ -2234,7 +2234,7 @@ static void usage(void)
 	      "       glassine-handwriting calibrate [-l LANG] FILE\n"
 	      "       glassine-handwriting model [status] [-l LANG] | check [-l LANG] [-k KIND] FILE | install [-l LANG] [-k KIND] FILE\n"
 	      "       glassine-handwriting model use recognizer|aligner shipped|local | remove recognizer|aligner [-l LANG]\n"
-	      "       glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT [--drafts N] [--seed S] [--bench] ...\n", stderr);
+	      "       glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT [--drafts N] [--seed S] [--raw] [--bench] ...\n", stderr);
 }
 
 static int cmd_samples(int argc, char **argv)
