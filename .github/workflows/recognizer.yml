@@ -52,3 +52,16 @@ jobs:
             for i in $(seq 50); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
             DISPLAY=:99 PYTHONPATH=/tmp/ui/python GLASSINE_HWSAMPLES_WINDOW_TEST=1 PYTHONUNBUFFERED=1 \
               PYTHONFAULTHANDLER=1 dbus-run-session -- timeout -s ABRT -k 10 600 make -C samples check HW_BIN=/tmp/glassine-handwriting'
+  generator-train:
+    # the generator's exporter and its reference model (train/tests/test_generator.py): needs torch,
+    # which has no wheel for Alpine, so it is a job of its own on Ubuntu (random weights only)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: the generator exporter's tests
+        run: |
+          python3 -m venv /tmp/uv-venv
+          /tmp/uv-venv/bin/pip install -q uv
+          cd train
+          /tmp/uv-venv/bin/uv run --group dev pytest tests/test_generator.py -q

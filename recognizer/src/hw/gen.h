@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The handwriting generator (docs/generator.md; specs 007 and 010): writes a text as pen
+// strokes in a person's style. The model file (ghg, version 1) is converted from a trained
+// checkpoint by `glassine-train export-generator`; the engine here runs it in plain C
+// (float32; vector extensions, one thread by default).
+//
+//   style:  reference ink (samples with their text and the strokes of each character) -> the
+//           style encoder (a bidirectional LSTM) and the writer's measured proportions
+//   draft:  a text -> chunks of whole words -> a decoder (two LSTM layers, a mixture density
+//           output, a pen and an advance flag, a hard pointer into the characters) sampled
+//           for B drafts at once -> the chunks placed left to right as one line
+#ifndef HW_GEN_H
+#define HW_GEN_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "sample.h"
+
+#define HW_GEN_MAGIC "GHGN"
+#define HW_GEN_VERSION 1
+#define HW_GEN_KIND 3                   /* header word 14: the kind (ghm: 1 recognizer, 2 aligner) */
+#define HW_GEN_ARCH_POINTER 1           /* the architecture the engine runs (docs/generator.md) */
+#define HW_GEN_MAXB 16                  /* drafts decoded in lockstep */
+#define HW_GEN_MAXW 128                 /* the style vector's width, at most */
+#define HW_GEN_NDSC 13                  /* the descriptor: the writer's measured proportions */
+#define HW_GEN_MAXNC 48                 /* characters in one decoder job, primer included */
+#define HW_GEN_MAXCLASS 1024
+#define HW_GEN_LAYERS 2
+
+struct hw_gen_cfg {
+	uint32_t arch, emb, wdim, hid, ehid, nmix, ndsc, nclass, fhid, layers;
+};
+
+/* What the file fixes besides the weights: how the model was trained and sampled. */
+struct hw_gen_recipe {
+	float dscale;                   /* the descriptor is multiplied by it before the decoder */
+	float sig_min, sig_max;         /* the mixture's log standard deviations are clamped to these */
+	float bias;                     /* sampling bias: sharper mixtures (0: the model's own) */
+	float adv, pen;                 /* thresholds on the advance and pen-lift probabilities */
+	float maxpc;                    /* points per character at most (the advance is forced) */
+	float ref_chars, ref_points;    /* a reference chunk: characters, points at most */
+	float gen_chars;                /* a text's chunk: characters at most (whole words) */
+	float gap;                      /* between chunks, x-heights */
+	float step;                     /* point spacing of reference ink, x-heights */
+	float enc_points;               /* the encoder's segment, points at most */
+	char primer[16];                /* written before each chunk and dropped */
+};
+
+struct hw_gen;
+
+/* Loads a ghg file; 0, or -1 with the reason in err (the reasons are in docs/generator.md). */
+int hw_gen_load(struct hw_gen **out, const char *path, char *err, size_t errlen);
+void hw_gen_free(struct hw_gen *g);
+const struct hw_gen_cfg *hw_gen_cfg(const struct hw_gen *g);
+const struct hw_gen_recipe *hw_gen_recipe(const struct hw_gen *g);
+uint64_t hw_gen_hash(const struct hw_gen *g);            /* of the whole file */
+size_t hw_gen_nchars(const struct hw_gen *g);            /* characters it writes */
+uint32_t hw_gen_char(const struct hw_gen *g, size_t i);  /* the i-th character's code point */
+/* class of a code point (2 and up), 0 if the generator can't write it */
+int hw_gen_class(const struct hw_gen *g, uint32_t cp);
+
+/* ---- the style */
+
+struct hw_gen_style {
+	float w[HW_GEN_MAXW];           /* the encoder's vector (cfg.wdim of them) */
+	float dsc[HW_GEN_NDSC];         /* the descriptor */
+	unsigned nchunks, nchars, npoints;
+	double xh;                      /* the writer's x-height in the samples' units: the model's unit (hw_gen_style only) */
+};
+
+/* One chunk of reference ink in the model's frame: x-heights, y up from the baseline, x from
+ * the chunk's left edge, points about `step` apart; k[i] the index (into cls) of the character
+ * point i belongs to, never decreasing; end[i] set where the pen is lifted after point i. */
+struct hw_gen_chunk {
+	size_t n, nchars;
+	float *x, *y;
+	unsigned char *end;
+	int *k;
+	uint32_t *cp;                   /* nchars: the characters, as code points */
+};
+
+void hw_gen_chunks_free(struct hw_gen_chunk *c, size_t n);
+/* Reference chunks from the samples (the person's confirmed ones), as the model was trained on its
+ * data (the data preparation of gen17): the unit is the writer's x-height, the median over the
+ * samples of the median height of their small letters with strokes of their own (*xh, in the samples'
+ * units); y up from the sample's baseline, the median bottom of its small letters; strokes are ordered
+ * by their first character; a stroke several characters share is cut into parts of equal arc length
+ * in their order; each stroke is resampled at most `step` apart; whole words are grouped as the
+ * model was trained. *out malloc'd (hw_gen_chunks_free). Returns the number of chunks, or -1 with err. */
+long hw_gen_chunks(const struct hw_gen *g, const struct hw_sample *s, size_t ns, struct hw_gen_chunk **out,
+		   double *xh, char *err, size_t errlen);
+/* The style from chunks: the encoder over segments of at most enc_points points, their
+ * per-character estimates averaged; the descriptor from the chunks' measurements. */
+int hw_gen_style_chunks(const struct hw_gen *g, const struct hw_gen_chunk *c, size_t nc, struct hw_gen_style *out,
+			char *err, size_t errlen);
+int hw_gen_style(const struct hw_gen *g, const struct hw_sample *s, size_t ns, struct hw_gen_style *out, char *err,
+		 size_t errlen);
+
+/* ---- drafts */
+
+/* what the engine records of one decoder job, when asked (tests, trace) */
+struct hw_gen_trace_job {
+	int draft, chunk, nc, steps;
+	const int *ids, *spb;           /* the job's characters (primer included) and their word starts */
+	const float *u, *z;             /* the noise it drew: steps, steps x 2 */
+	const float *o, *fl;            /* the raw outputs: steps x 6 nmix, steps x 2 (logits) */
+};
+
+struct hw_gen_opts {
+	int drafts;                     /* how many (at least 1) */
+	uint64_t seed;
+	int first;                      /* the first draft's number (a draft depends on its own number only) */
+	int threads;                    /* 0 or 1: none; the result is the same for any number */
+	float bias, adv, pen;           /* < 0: the file's */
+	int maxpc;                      /* <= 0: the file's */
+	const char *primer;             /* NULL: the file's */
+	void (*trace)(void *arg, const struct hw_gen_trace_job *j);
+	void *trace_arg;
+};
+
+/* One draft: a line of ink in the frame of the style (x-heights, y up from the baseline, from
+ * x = 0); ch[i] the index (code points of the text) of the character point i belongs to;
+ * per[c] the points character c (of the text, a space has none) has. */
+struct hw_gen_draft {
+	size_t n, nchars;
+	float *x, *y;
+	unsigned char *end;
+	int *ch;
+	int *per;
+	int ok;                         /* 0: nothing usable came out */
+};
+
+void hw_gen_drafts_free(struct hw_gen_draft *d, size_t n);
+/* opts->drafts drafts of `text` (UTF-8) in `style`, malloc'd. 0, or -1 with the reason in err
+ * (a character the generator can't write, a word that doesn't fit a chunk). */
+int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const char *text,
+		const struct hw_gen_opts *opts, struct hw_gen_draft **out, char *err, size_t errlen);
+
+/* ---- the engine's parts, for the tests and for the checks of a converted model */
+
+/* One decoder job: the characters (ids: classes, 0 none), word starts, the style, and the noise
+ * stream; u (steps) and z (steps x 2) replace the stream when given. */
+struct hw_gen_job {
+	int nc;
+	int ids[HW_GEN_MAXNC], spb[HW_GEN_MAXNC + 1];
+	float w[HW_GEN_MAXW], dsc[HW_GEN_NDSC];
+	uint64_t stream;
+	const float *u, *z;
+	long nnoise;
+};
+
+struct hw_gen_run {
+	size_t n;                       /* points */
+	float *x, *y;
+	unsigned char *end;
+	int *k;                         /* the character (index in the job's ids) of each point */
+	int steps;
+	float *u, *z, *o, *fl;          /* as hw_gen_trace_job, malloc'd */
+};
+
+void hw_gen_runs_free(struct hw_gen_run *r, size_t n);
+/* Decodes jobs with the sampling parameters in p (bias, adv, pen, maxpc), in lockstep batches
+ * of at most HW_GEN_MAXB, on `threads` threads; with `trace` set the runs carry u, z, o and fl. */
+struct hw_gen_params { float bias, adv, pen; int maxpc, trace; };
+int hw_gen_decode(const struct hw_gen *g, const struct hw_gen_job *jobs, size_t nj, const struct hw_gen_params *p,
+		  int threads, struct hw_gen_run **out);
+/* The decoder given its inputs at every step (teacher forcing, one job): per step the classes of
+ * the character, the one before and the one after, the 9 explicit inputs, the offset (2) and
+ * the position inputs (3) the flags read. mdn: T x 6 nmix, flag: T x 2 (logits). */
+int hw_gen_teacher(const struct hw_gen *g, const float *w, const float *dsc, const int *cur, const int *prv,
+		   const int *nxt, const float *x, const float *off, const float *pos, long T, float *mdn, float *flag);
+/* The encoder over one segment: x (T x 4: move, pen, y), the class of each point, the flags of
+ * each character's last point; pooled and w (wdim). */
+int hw_gen_encode(const struct hw_gen *g, const float *x, const int *cid, const float *re, long T, float *pooled,
+		  float *w);
+
+/* glassine-handwriting generate ... (gencli.c): argv without the command; 0 done, 1 failed, 2 usage */
+int hw_gen_cli(int argc, char **argv);
+
+#endif

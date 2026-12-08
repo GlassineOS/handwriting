@@ -1646,6 +1646,8 @@ set's directory name); the default set's stay in `adaptation/LANG/`, untouched, 
 again when the setting goes back. Until the person's samples have trained the other set's
 own, it reads without one. An export carries those apart too; an import leaves them out.
 
+The handwriting generator, a sibling model family (`ghg`) with its own engine and `generate` command, is in [`generator.md`](generator.md).
+
 **ghm, version 1** (little-endian). A 64-byte header: `GHWM`, then fifteen 32-bit unsigned
 integers: version (1), header bytes (64), features per row `F`, first convolution's channels
 `C1`, the other convolutions' channels `C`, strided convolutions `S`, kernel width `K`, LSTM
