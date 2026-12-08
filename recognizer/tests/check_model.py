@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""A trained model against what the recognizer relies on (tests/data/model-en.json, made
-by gen-fixtures.py from the model the recognizer was built against): a smoke test of the
-conversion and the engine, not a measure of the model's quality (that is the character error
-on held-out fonts in the release notes). The three fixture lines must read nearly right (the
-exact reads of the model the fixture was recorded from are not demanded: a model that reads
-the ink scaled by a reference height, ghm version 2, reads these single synthetic renders
-differently, a character or two, and a broken conversion reads garbage), and the recorded ink
-is read with a character error rate that must stay under a ceiling and is printed for the
-release notes.
+"""A trained model against what the recognizer relies on, a smoke test of the conversion and the
+engine, not a measure of the model's quality (that is the character error on real handwriting
+in the release notes: font-rendered ink never gates a model, a model trained on generated
+handwriting reads it worse and real handwriting better).
 
-    HW_BIN=./glassine-handwriting python3 tests/check_model.py MODEL_DIR
+ - The three fixture lines (tests/data/model-en.json, made by gen-fixtures.py from the model
+   the recognizer was built against) and the recorded ink (tests/data/ink.jsonl, 28 lines) are
+   read. A fixture line off by more than half (LINE_CER_MAX) is garbage and fails the check;
+   the character error of the three lines together and of the recorded ink is printed for the
+   release notes, as the model's ceiling on font-rendered ink, and gates nothing.
+ - With --reference READS.jsonl, the reads of the same ink made by the trained model before
+   it was converted (the best path of its checkpoint's ONNX export: `glassine-train refreads`,
+   which `glassine-train release` runs and writes beside the tarball; one {"id": ..., "read":
+   ...} per line, `line-N` for the fixture lines, `ink-N` for the recorded ink), the converted
+   model's best path (`glassine-handwriting read -g`) must read the same: at most 2 % of the
+   reference's characters differ (REF_CER_MAX) and no line by more than 2 characters
+   (REF_LINE_MAX). A broken export or conversion reads differently; a model that merely reads
+   this ink badly does not.
+ - Then `test_recognizer.py Contract` runs with the model (HW_MODEL_DIR).
 
-then runs `test_recognizer.py Contract` with the model (HW_MODEL_DIR).
+    HW_BIN=./glassine-handwriting python3 tests/check_model.py MODEL_DIR [--reference READS.jsonl]
 """
 import json
 import os
@@ -32,8 +40,8 @@ SMALL = set("acemnorsuvwxz")
 # from the same fonts, not of the whole file
 READ_FONTS = {"caveat", "patrickhand"}
 LINE_CER_MAX = 0.5      # a fixture line off by more than this is garbage
-LINES_CER_MAX = 0.10    # the three lines together
-INK_CER_MAX = 0.10      # the recorded ink (28 lines)
+REF_CER_MAX = 0.02      # --reference: characters differing from the reference reads, of its characters
+REF_LINE_MAX = 2        # --reference: characters differing in any one line
 
 
 def tall(c):
@@ -80,9 +88,69 @@ def letters(path, fonts=None):
     return med(xs), med(cs)
 
 
-def main():
+def load_reference(path):
+    """{id: read} from READS.jsonl"""
+    ref = {}
+    for n, line in enumerate(Path(path).read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not isinstance(r.get("read"), str):
+            raise SystemExit(f"{path}:{n}: not an object with an id and a read")
+        if r["id"] in ref:
+            raise SystemExit(f"{path}:{n}: id {r['id']} twice")
+        ref[r["id"]] = r["read"]
+    return ref
+
+
+def compare_reads(ref, got):
+    """the converted model's reads against the reference reads (dicts by id): (failures, lines
+    that differ, edits, reference characters). The two must hold the same ids."""
+    fails = []
+    if set(ref) != set(got):
+        miss, extra = sorted(set(got) - set(ref)), sorted(set(ref) - set(got))
+        fails.append(f"the reference reads are not those of this ink (missing {miss[:3]}, not in the ink {extra[:3]})")
+        return fails, [], 0, 0
+    diff, edits_all, chars = [], 0, 0
+    for k in got:
+        e = edits(ref[k], got[k])
+        edits_all += e
+        chars += len(ref[k])
+        if e:
+            diff.append((k, ref[k], got[k], e))
+    if not chars:
+        fails.append("the reference reads are empty")
+        return fails, diff, edits_all, chars
+    if edits_all > REF_CER_MAX * chars:
+        fails.append(f"{edits_all} of {chars} reference characters differ ({100 * edits_all / chars:.1f}%, "
+                     f"at most {100 * REF_CER_MAX:.0f}%)")
+    for k, a, b, e in diff:
+        if e > REF_LINE_MAX:
+            fails.append(f"{k}: {e} characters differ (at most {REF_LINE_MAX}): {a!r} read as {b!r}")
+    return fails, diff, edits_all, chars
+
+
+def read_file(models, env, path, expect, greedy=False):
+    """what the recognizer reads of each line of a sample file (the first candidate); greedy: the
+    best path, as the trainer reads, not the beam search"""
+    out = subprocess.run([BIN, "read", "-l", "en"] + (["-g"] if greedy else []) + [str(path)], env=dict(env, GLASSINE_HANDWRITING_MODELS=str(models)),
+                         capture_output=True, text=True, check=True)
+    reads = [line.split("\t")[1] if "\t" in line else "" for line in out.stdout.splitlines()]
+    if len(reads) != expect:
+        raise SystemExit(f"{path}: {len(reads)} reads for {expect} lines")
+    return reads, out.stderr
+
+
+def main(argv=None):
+    import argparse
     import re
-    models = Path(sys.argv[1]).resolve()
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("model_dir", help="a directory with en/recognizer.ghm")
+    ap.add_argument("--reference", metavar="READS.jsonl",
+                    help="the reads of the trained model before conversion (glassine-train refreads)")
+    args = ap.parse_args(argv)
+    sys.stdout.reconfigure(line_buffering=True)   # before the contract tests' output
+    models = Path(args.model_dir).resolve()
     env_ink = dict(os.environ, GLASSINE_HANDWRITING_MODELS=str(models))
     env_reads = dict(env_ink)
     with open(models / "en" / "recognizer.ghm", "rb") as fh:
@@ -99,6 +167,7 @@ def main():
         env_reads["GLASSINE_HANDWRITING_SIZE"] = f"{x:.4f},{c:.4f}"
         print(f"  the three lines' fonts ({', '.join(sorted(READ_FONTS))}): {x:.3f} and {c:.3f} em")
     vec = json.loads((HERE / "data" / "model-en.json").read_text())
+    ink_path = HERE / "data" / "ink.jsonl"
     fails = 0
     with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as fh:
         for r in vec["reads"]:
@@ -106,26 +175,35 @@ def main():
                                  "spans_source": "exact", "units": {"xy": "em"}, "strokes": r["strokes"],
                                  "spans": [[] for _ in r["text"]]}) + "\n")
         fh.flush()
-        out = subprocess.run([BIN, "read", "-l", "en", fh.name], env=env_reads, capture_output=True, text=True, check=True)
+        line_reads, _ = read_file(models, env_reads, fh.name, len(vec["reads"]))
+        if args.reference:
+            line_greedy, _ = read_file(models, env_reads, fh.name, len(vec["reads"]), greedy=True)
     wrong = total = 0
-    for r, line in zip(vec["reads"], out.stdout.splitlines()):
-        got = line.split("\t")[1] if "\t" in line else ""
+    for r, got in zip(vec["reads"], line_reads):
         e = edits(r["text"], got)
         wrong += e
         total += len(r["text"])
         bad = e > LINE_CER_MAX * len(r["text"])
         fails += bad
         print(f"{'FAIL' if bad else 'ok' if not e else 'near'}: {r['text']!r} read as {got!r}")
-    print(f"the three lines: character error {100 * wrong / max(total, 1):.1f}% (at most {100 * LINES_CER_MAX:.0f}%)")
-    if len(out.stdout.splitlines()) != len(vec["reads"]) or wrong > LINES_CER_MAX * total:
-        fails += 1
-    res = subprocess.run([BIN, "read", "-l", "en", str(HERE / "data" / "ink.jsonl")], env=env_ink, capture_output=True,
-                         text=True, check=True)
-    print("recorded ink:", res.stderr.strip())
-    m = re.search(r"CER ([0-9.]+)%", res.stderr)
-    if not m or float(m.group(1)) > 100 * INK_CER_MAX:
-        print(f"FAIL: recorded ink character error {m.group(1) + '%' if m else 'not reported'}, at most {100 * INK_CER_MAX:.0f}%")
-        fails += 1
+    print(f"font-rendered ink, the three lines: character error {100 * wrong / max(total, 1):.1f}% (not a gate)")
+    ink_lines = ink_path.read_text().splitlines()
+    ink_reads, err = read_file(models, env_ink, ink_path, len(ink_lines))
+    print("font-rendered ink, the recorded ink (not a gate):", err.strip())
+    if args.reference:
+        # the reference is the trained model's best path (glassine-train refreads): the converted
+        # model's best path is compared with it, not the beam search's reading, which differs from
+        # the best path wherever a model is unsure and says nothing of the conversion
+        ink_greedy, _ = read_file(models, env_ink, ink_path, len(ink_lines), greedy=True)
+        got = {f"line-{i}": t for i, t in enumerate(line_greedy)} | {f"ink-{i}": t for i, t in enumerate(ink_greedy)}
+        bad, diff, e, n = compare_reads(load_reference(args.reference), got)
+        print(f"against the reads before conversion: {e} of {n} characters differ in {len(diff)} of {len(got)} lines "
+              f"(at most {100 * REF_CER_MAX:.0f}% and {REF_LINE_MAX} in a line)")
+        for k, a, b, d in diff:
+            print(f"  {k}: {a!r} before, {b!r} after ({d})")
+        for m in bad:
+            print(f"FAIL: {m}")
+        fails += bool(bad)
     # the contract tests with this model (Contract reads training-font ink; a version 2 model
     # needs the size given, as above)
     env_ink["HW_BIN"] = BIN

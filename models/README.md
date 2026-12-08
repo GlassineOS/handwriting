@@ -33,7 +33,8 @@ from `glassine-synth fetch`:
 
 ```sh
 uv run glassine-train release --run RUN --lang en --version N --commit TRAINED_AT
-make -C ../recognizer check-model MODEL_DIR=$PWD/build/release/glassine-handwriting-model-en-N
+make -C ../recognizer check-model MODEL_DIR=$PWD/build/release/glassine-handwriting-model-en-N \
+    REFERENCE=$PWD/build/release/glassine-handwriting-model-en-N.refreads.jsonl
 gh release create model-en-N build/release/glassine-handwriting-model-en-N.tar.gz \
     --target main --title "English handwriting model N" --notes-file NOTES.md
 ```
@@ -45,6 +46,19 @@ ONNX differs from the run's evaluation (checkpoint and trainer don't match), con
 deterministically (same inputs, same bytes), with its sha512 in a `.sha512` file beside it.
 The release notes give the character error on the training fonts and on the held-out fonts
 from the `README`, and say that it is measured on synthetic ink.
+
+`check-model` detects a broken export or conversion; it does not measure how well the model
+reads. `release` also writes `glassine-handwriting-model-LANG-VERSION.refreads.jsonl` beside the
+tarball: what the checkpoint's ONNX export reads of the recognizer's fixture ink
+(`recognizer/tests/data`: the three fixture lines and the 28 recorded lines, one
+`{"id": ..., "read": ...}` per line; `glassine-train refreads --run RUN` makes it alone). With
+`REFERENCE` the converted model must read the same ink as before conversion: at most 2 % of the
+reference's characters differ and no line by more than 2. Without it only a fixture line off by
+more than half (garbage) fails. Both ways the check prints the character error on the three lines
+and on the recorded ink, for the release notes as the model's ceiling on font-rendered ink: it
+gates nothing, since a model trained on generated handwriting reads font renders worse while it
+reads real handwriting better. Real handwriting is what judges a model. It then runs the contract
+tests with the model. The reference file is made by the release procedure and not committed.
 
 ## The character model
 

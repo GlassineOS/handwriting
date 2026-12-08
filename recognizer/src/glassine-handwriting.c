@@ -2228,7 +2228,7 @@ static void usage(void)
 	      "       glassine-handwriting letters mark clear|out|way-out|favourite CHAR ID... | samples CHAR\n"
 	      "       glassine-handwriting font install [--nib DEG] [--random|--no-random] | auto | status | show | remove | export -n NAME DIR\n"
 	      "       glassine-handwriting font build [-n NAME] [--style S] [--nib DEG] [--random] FILE | widths [--style S] [--nib DEG]\n"
-	      "       glassine-handwriting read [-n N] [-l LANG] FILE\n"
+	      "       glassine-handwriting read [-n N] [-l LANG] [-g] FILE\n"
 	      "       glassine-handwriting bench [-l LANG] FILE\n"
 	      "       glassine-handwriting calibrate [-l LANG] FILE\n"
 	      "       glassine-handwriting model [status] [-l LANG] | check [-l LANG] [-k KIND] FILE | install [-l LANG] [-k KIND] FILE\n"
@@ -2762,10 +2762,11 @@ static int cmd_font(int argc, char **argv)
 static int cmd_read(int argc, char **argv, int bench)
 {
 	const char *lang = "en", *file = NULL;
-	int want = 1;
+	int want = 1, greedy = 0;
 	for (int i = 0; i < argc; i++) {
 		if (!strcmp(argv[i], "-l") && i + 1 < argc) lang = argv[++i];
 		else if (!strcmp(argv[i], "-n") && i + 1 < argc) want = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "-g")) greedy = 1;     /* the best path, as the trainer reads: check_model.py */
 		else file = argv[i];
 	}
 	if (!file || want < 1 || want > MAX_CANDS) { usage(); return 2; }
@@ -2792,7 +2793,15 @@ static int cmd_read(int argc, char **argv, int bench)
 		hw_size_ref_for(l->lang, &s.units, &s.area, NAN, &sz);
 		if (!hw_run_sized(l, st, s.nstrokes, &sz, &r) && r.rows > 0) {
 			r.npoints = np;
-			hw_read(l, &r, want, &rd);
+			if (greedy) {
+				int lab[HW_MAX_LABELS];
+				int n = hw_ctc_greedy(hw_run_dec(&r), r.T, r.C, lab, HW_MAX_LABELS);
+				rd.n = 1;
+				rd.c[0].len = n;
+				for (int k = 0; k < n; k++) rd.c[0].cp[k] = l->model.charset[lab[k] - 1];
+			} else {
+				hw_read(l, &r, want, &rd);
+			}
 		}
 		double t1 = now_s();
 		hw_run_free(&r);
