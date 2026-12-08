@@ -9,6 +9,7 @@ decision the engine records (--qtrace) is recomputed from the drafts by the Pyth
     HW_BIN=path/to/glassine-handwriting python3 tests/test_genq.py
 """
 import json
+import shutil
 import os
 import random
 import struct
@@ -25,8 +26,8 @@ import mkgq  # noqa: E402
 import mkrefs  # noqa: E402
 
 TEXTS = ["hello little jolly world", "jig is a fine pin", "wow it is big and bright", "quick brown fox jumps"]
-# recipe S keeps a chunk every draft of which is rejected and every piece; the spec's policy (the default) does not (FR-004, FR-005)
-RECIPE = ("--keep-rejected", "--score-cut", "0")
+# recipe S's policy: every piece is kept (the default keeps a chunk's rejected drafts; the consistency cut is off here)
+RECIPE = ("--score-cut", "0")
 
 
 def run(*args, ok=True):
@@ -200,7 +201,7 @@ class Quality(unittest.TestCase):
             for seed in range(1, 7):
               for nd in ("1", "3", "8"):
                 T = self.trace(text, seed, *RECIPE, "--drafts", nd, "--stats", str(self.scored))
-                for keep_rej, cut, extra in ((False, 8.9, ()), (True, 0.5, ("--keep-rejected", "--score-cut", "0.5")), (False, 0, ("--score-cut", "0"))):
+                for keep_rej, cut, extra in ((True, 8.9, ()), (True, 0.5, ("--score-cut", "0.5")), (False, 0, ("--drop-rejected", "--score-cut", "0"))):
                     p = self.gen(text=text, seed=seed, extra=(*extra, "--drafts", nd, "--stats", str(self.scored)), ok=False)
                     want = self.predicted_kept(T, keep_rej, cut)
                     self.assertEqual(p.returncode, 0 if want else 3, (text, seed, extra, p.stderr))
@@ -210,7 +211,7 @@ class Quality(unittest.TestCase):
                     else:
                         self.assertEqual(p.stdout, "")
                         self.assertIn("not kept", p.stderr)
-                        seen["rejected" if not keep_rej else "cut"] += 1
+                        seen["cut" if cut > 0 and keep_rej and cut < 1 else "rejected" if not keep_rej else "default"] += 1
         # (the random model's chunks have no letter to score, so the score cut itself is not met here: the prediction agrees with it)
         for k in ("rejected", "kept"):
             self.assertGreater(seen[k], 0, "never met: " + k)
@@ -222,7 +223,7 @@ class Quality(unittest.TestCase):
             p = self.gen(text="hello little world", seed=seed, extra=("--qtrace", str(tr)), ok=False)
             if p.returncode == 0:
                 T = json.loads(tr.read_text())
-                self.assertEqual(T["policy"]["keep_rejected"], 0)
+                self.assertEqual(T["policy"]["keep_rejected"], 1)
                 self.assertGreater(T["policy"]["score_cut"], 0)
                 if self.mirror is not None:
                     self.assertEqual(self.mirror.check_trace(T, "hello little world"), [])
@@ -254,6 +255,23 @@ class Quality(unittest.TestCase):
         self.assertNotIn("read", self.trace("hello little world", 1, *RECIPE)["chunks"][0]["drafts"][0])
         s = json.loads(self.gen(extra=("--recognizer", str(self.rec), "--reject-misread", "1.0", *RECIPE)).stdout)
         self.assertIn("rej_read", s["provenance"]["generator"]["quality"])
+
+    def test_the_installed_recognizer_is_the_default_aligner(self):
+        # no --recognizer: the language's installed base model aligns (the same labels as the file given), and a layered language too
+        models = self.d / "models"
+        (models / "en").mkdir(parents=True, exist_ok=True)
+        shutil.copy(self.rec, models / "en" / "recognizer.ghm")
+        env = dict(os.environ, GLASSINE_HANDWRITING_MODELS=str(models), GLASSINE_HANDWRITING_LOCAL="off")
+        def out(*extra, e=env):
+            p = subprocess.run([BIN, "generate", "--model", str(self.dir), "--style", str(self.refs), "--text", "hello little world", "--seed", "5", *RECIPE, *extra],
+                               capture_output=True, text=True, env=e)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return p.stdout
+        self.assertEqual(out(), out("--recognizer", str(self.rec)))
+        self.assertEqual(out("--reject-misread"), out("--reject-misread", "--recognizer", str(self.rec)))
+        # (without any installed model the arc-length cut is used and nothing fails)
+        none = dict(env, GLASSINE_HANDWRITING_MODELS=str(self.d / "nomodels"))
+        self.assertEqual(out(e=none), out("--align", "arc", e=none))
 
     def test_reading_needs_a_recognizer(self):
         p = self.gen(extra=("--reject-misread", "--recognizer", "/nonexistent.ghm"), ok=False)

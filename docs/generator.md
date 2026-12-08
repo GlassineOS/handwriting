@@ -10,7 +10,7 @@ writer are in `train/`; the engine only reads the file.
         [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG]
         [--xh EM] [--baseline EM] [--bias B] [--adv P] [--pen P]
         [--stats FILE] [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]]
-        [--keep-rejected] [--score-cut X] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]
+        [--drop-rejected] [--score-cut X] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]
 
 By default it writes the piece with the quality steps below: `--drafts` drafts (default 8), one line out.
 `--raw` writes the drafts as they come (`N` lines, default 1; the rest of this section), for tests and
@@ -144,8 +144,8 @@ original drew 12):
    them - mean) / std of the person's leave-one-out distances (the std at least half of the pooled one;
    with fewer than 3 of their letters the pooled mean and std). The lowest score wins, the lowest draft
    number on a tie; a chunk with no scorable letter scores 0.
-4. **Fallback.** A chunk every draft of which is rejected keeps them all for step 3 with `--keep-rejected` (recipe
-   S; counted: `provenance.generator.quality.all_rejected`); by default the piece is not kept (below).
+4. **Fallback.** A chunk every draft of which is rejected keeps them all for step 3 (recipe S; counted:
+   `provenance.generator.quality.all_rejected`); with `--drop-rejected` the piece is not kept (below).
 5. **Spacing.** The chosen chunks are put side by side, then each chunk after the first is moved so its
    gap to the one before is a word gap drawn from the person's own (left edge of a word less right
    edge of the one before, dot strokes left out, at least 0.2 x-heights). With no gap measured on the
@@ -175,7 +175,7 @@ dropped runaway ones by a ratio of points to the characters' caps; here the deco
 ends a chunk). A reference line without a measurable baseline (fewer than 2 small letters) is left out of the reference chunks; the original fell back to the data set's ruled guide line there, which a device does not have. The original drops a piece without 2 small letters measured; here its frame is unit 1,
 baseline 0 (`plain_frame`).
 
-## Letter labels from the recognizer (spec 010 FR-004's letters, 007 FR-035)
+## Letter labels from the recognizer (spec 010 FR-004)
 
 The generator's style and the person's letters are cut from reference ink with the character each point
 belongs to. Strokes the samples give one character are that character's. A stroke several characters
@@ -203,13 +203,13 @@ rejected). It is off by default: it costs about 10 ms a draft and changes the ch
 
 ## What a piece keeps (FR-004, FR-005, FR-006)
 
-By the spec's rules a piece is not kept (exit 3, no line, the reason on standard error, `{"not_kept": 1, ...}` in
-the trace) when a chunk of it has every draft rejected, when the best draft of a chunk is not consistent enough
-(its style score above `HW_GENQ_P99_SCORE`, the 99th percentile of the same score of real chunks of the person's
-other lines against their reference lines) or when the marks of an umlaut can't be restored (no ink of its base
-vowel). `--keep-rejected` and `--score-cut 0` are recipe S's: a chunk every draft of which is rejected keeps
-them all for the choice, and every piece is kept (the counts stay in `quality`). `hw_genq_policy_set` is the
-same for a caller of the library.
+A piece is not kept (exit 3, no line, the reason on standard error, `{"not_kept": 1, ...}` in the trace) when the
+best draft of a chunk is not consistent enough (FR-004: its style score above `HW_GENQ_P99_SCORE`, the 99th
+percentile of the same score of real chunks of the person's other lines against their reference lines; `--score-cut X`
+changes the cut, 0 turns it off) or when the marks of an umlaut can't be restored (FR-006: the person has no umlauts
+and no dots of their own). `--drop-rejected` (FR-005 as the spec words it) also refuses a piece with a chunk every
+draft of which is rejected; by default, as in recipe S, such a chunk keeps its drafts for the choice. The default
+policy is the same for a caller of the library (`hw_genq_policy_set`). A caller must handle exit 3 (or return 1).
 
 ## Umlauts (FR-006)
 

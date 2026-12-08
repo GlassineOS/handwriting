@@ -94,9 +94,10 @@ double hw_genq_score(const struct hw_genq_ink *c, double xh, const struct hw_gen
 
 /* ---- the whole piece */
 
-/* What the piece keeps (FR-004, FR-005). The default is the spec's: a piece with a chunk every draft of which is
- * rejected, or whose best draft is not consistent enough, is not kept (hw_genq_write returns 1, the report counts
- * why). keep_rejected 1 is recipe S: such a chunk keeps all its drafts for the choice and every piece is kept. */
+/* What the piece keeps (FR-004, FR-005, FR-006). A piece whose best draft of a chunk is not consistent enough
+ * (score_cut), or whose umlauts can't be marked, is not kept (hw_genq_write returns 1, the report counts why).
+ * keep_rejected 1 (the default; recipe S): a chunk every draft of which is rejected keeps all its drafts for the
+ * choice; 0 is the spec's FR-005: such a piece is not kept either. */
 struct hw_genq_policy {
 	int keep_rejected;
 	double score_cut;               /* the cut on the chosen draft's score; <= 0: none */

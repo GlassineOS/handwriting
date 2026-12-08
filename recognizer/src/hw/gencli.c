@@ -26,7 +26,7 @@ static void usage(void)
 	fputs("usage: glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT\n"
 	      "           [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG] [--xh EM] [--baseline EM]\n"
 	      "           [--bias B] [--adv P] [--pen P] [--stats FILE]\n"
-	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--keep-rejected] [--score-cut X] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n", stderr);
+	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--drop-rejected] [--score-cut X] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n", stderr);
 }
 
 /* the draft as a sample line (docs/samples.md): em units, the model's unit the x-height xh em, the baseline `base` em down */
@@ -139,7 +139,7 @@ int hw_gen_cli(int argc, char **argv)
 	int alm = -1;                   /* letter labels: -1 the default */
 	int misread = 0;
 	double rcut = 0, scut = -1;
-	int keep_rej = 0;
+	int drop_rej = 0;
 	for (int i = 0; i < argc; i++) {
 		const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
 		if (!strcmp(a, "--model") && v) model = argv[++i];
@@ -163,7 +163,7 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--bench")) bench = 1;
 		else if (!strcmp(a, "--recognizer") && v) recf = argv[++i];
 		else if (!strcmp(a, "--reject-misread")) { misread = 1; if (v && (v[0] == '.' || (v[0] >= '0' && v[0] <= '9'))) rcut = atof(argv[++i]); }
-		else if (!strcmp(a, "--keep-rejected")) keep_rej = 1;
+		else if (!strcmp(a, "--drop-rejected")) drop_rej = 1;
 		else if (!strcmp(a, "--score-cut") && v) scut = atof(argv[++i]);
 		else if (!strcmp(a, "--align") && v) {
 			v = argv[++i];
@@ -184,10 +184,10 @@ int hw_gen_cli(int argc, char **argv)
 			return 1;
 		}
 	}
-	if (keep_rej || scut >= 0) {
+	if (drop_rej || scut >= 0) {
 		struct hw_genq_policy pol;
 		hw_genq_policy_get(&pol);
-		if (keep_rej) pol.keep_rejected = 1;
+		if (drop_rej) pol.keep_rejected = 0;
 		if (scut >= 0) pol.score_cut = scut;
 		hw_genq_policy_set(&pol);
 	}

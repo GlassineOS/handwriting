@@ -107,8 +107,19 @@ int hw_gen_align_labels(const struct hw_sample *s, const unsigned *cps, size_t n
 	size_t shared = 0;
 	for (size_t i = 0; i < ns; i++) if (off[i + 1] - off[i] > 1) shared++;
 	if (!shared) return 0;
-	struct hw_lang *l = A.have ? &A.ex : hw_lang_get(s->lang[0] ? s->lang : "en");
-	if (!l) return 0;
+	/* the base model that reads the sample's language (a layered language is read by another's), with its own head: the
+	 * person's adaptation is not used, the labels are the base model's whatever was learned since */
+	struct hw_lang base_only;
+	struct hw_lang *l = A.have ? &A.ex : NULL;
+	if (!l) {
+		const char *lg = s->lang[0] ? s->lang : "en";
+		char bl[40];
+		struct hw_lang *g0 = hw_lang_base(lg, bl, sizeof bl) ? NULL : hw_lang_get(bl);
+		if (!g0) return 0;
+		base_only = *g0;
+		base_only.has_adapted = 0;
+		l = &base_only;
+	}
 	uint64_t key = key_of(s, l, mode, cps, nc, own, off, xh, base);
 	for (size_t c = 0; c < CACHE_N; c++)
 		if (cache[c].key == key && cache[c].ns == ns) {
@@ -133,8 +144,8 @@ int hw_gen_align_labels(const struct hw_sample *s, const unsigned *cps, size_t n
 	memset(&r, 0, sizeof r);
 	double h = l->model.version == HW_GHM_VERSION_REF && xh > 0 && isfinite(xh) ? xh : 0;
 	double b = h > 0 && isfinite(base) ? base : NAN;
-	if (hw_run_at(l, st, ns, h, b, &r) < 0) { ret = -1; goto out; }
-	if (r.rows <= 0 || r.T <= 0) goto out;
+	/* a run that fails is no labels (arc length), not a failure of the style */
+	if (hw_run_at(l, st, ns, h, b, &r) < 0 || r.rows <= 0 || r.T <= 0) goto out;
 	r.npoints = np;
 	int down = r.down, hh = down / 2;
 	/* rows of each stroke */

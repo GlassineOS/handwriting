@@ -246,7 +246,7 @@ struct hw_genq_ref {
 	int dots_pooled;
 	/* the marks over umlauts (FR-006): measured on the person's own, else their dots with the generator's separation */
 	double ugap, uoff, usize, usep, ubefore;
-	int upair, um_pooled;
+	int upair, um_pooled, um_have;
 	size_t nums;
 	size_t ndots, nlines, ninst;
 };
@@ -1043,6 +1043,8 @@ lend_err:
 		R->ugap = R->dgap; R->uoff = R->doff; R->usize = R->dsize; R->ubefore = R->dbefore;
 		R->upair = 1; R->usep = UM_SEP_FRAC; R->um_pooled = 1;
 	}
+	/* marks as the person makes them need their own umlauts or their own dots; with neither they can't be restored (FR-006) */
+	R->um_have = ug.n >= HW_GENQ_MIN_DOTS || !R->dots_pooled;
 	R->nwg = gaps.n;
 	if (gaps.n) { R->wgaps = malloc(gaps.n * sizeof *R->wgaps); if (!R->wgaps) { snprintf(err, errlen, "out of memory"); goto done; } memcpy(R->wgaps, gaps.v, gaps.n * sizeof *R->wgaps); }
 	rc = 0;
@@ -1088,12 +1090,12 @@ struct cand {
 	int nscored, scored;
 };
 
-static struct hw_genq_policy POLICY = { 0, HW_GENQ_P99_SCORE };
+static struct hw_genq_policy POLICY = { 1, HW_GENQ_P99_SCORE };
 void hw_genq_policy_get(struct hw_genq_policy *p) { *p = POLICY; }
 void hw_genq_policy_set(const struct hw_genq_policy *p)
 {
 	if (p) POLICY = *p;
-	else { POLICY.keep_rejected = 0; POLICY.score_cut = HW_GENQ_P99_SCORE; }
+	else { POLICY.keep_rejected = 1; POLICY.score_cut = HW_GENQ_P99_SCORE; }
 }
 
 static void jfloats(FILE *f, const float *v, size_t n)
@@ -1141,14 +1143,13 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 	char *tbase = malloc(tl + 2);
 	if (!tbase) { free(cps); snprintf(err, errlen, "out of memory"); return -1; }
 	{
+		/* byte by byte (never longer than the text, whatever bytes it holds): the two bytes of ä ö ü Ä Ö Ü become one */
 		size_t q = 0;
-		for (size_t i = 0, b = 0; i < nch; i++) {
-			unsigned cp = cps[i];
-			/* the bytes of this code point in the text */
-			size_t len = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
-			if (um_base(cp)) tbase[q++] = (char)um_base(cp);
-			else { memcpy(tbase + q, text + b, len); q += len; }
-			b += len;
+		for (size_t b = 0; b < tl; b++) {
+			unsigned char c0 = (unsigned char)text[b], c1 = b + 1 < tl ? (unsigned char)text[b + 1] : 0;
+			uint32_t u = c0 == 0xC3 ? c1 == 0xA4 ? 0xE4 : c1 == 0xB6 ? 0xF6 : c1 == 0xBC ? 0xFC : c1 == 0x84 ? 0xC4 : c1 == 0x96 ? 0xD6 : c1 == 0x9C ? 0xDC : 0 : 0;
+			if (u) { tbase[q++] = (char)um_base(u); b++; }
+			else tbase[q++] = (char)c0;
 		}
 		tbase[q] = 0;
 	}
@@ -1392,7 +1393,7 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 					if (tx[i] > x1) x1 = tx[i];
 					if (ty[i] > yt) yt = ty[i];
 				}
-			if (f == (size_t)-1) { rep->um_failed++; continue; }
+			if (f == (size_t)-1 || !ref->um_have) { rep->um_failed++; continue; }
 			double z1 = rng_z(&rd), z2 = rng_z(&rd), ua = rng_u(&rd), ub2 = rng_u(&rd), ubf = rng_u(&rd), uf = rng_u(&rd);
 			dpush(&umdraw, z1); dpush(&umdraw, z2); dpush(&umdraw, ua); dpush(&umdraw, ub2); dpush(&umdraw, ubf); dpush(&umdraw, uf);
 			double qx0 = x0 / xh2, qx1 = x1 / xh2, qyt = (yt - base2) / xh2;
@@ -1424,7 +1425,7 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 		}
 		rep->um_pooled = ref->um_pooled ? rep->um_marks : 0;
 	}
-	if (rep->um_failed && !POLICY.keep_rejected) {
+	if (rep->um_failed) {
 		/* a piece whose marks can't be restored is rejected (FR-006, FR-005) */
 		rep->not_kept = 1;
 		if (trace) fprintf(trace, "{\"not_kept\":1,\"all_rejected\":%d,\"inconsistent\":%d,\"um_failed\":%d}\n", rep->all_rejected, rep->inconsistent, rep->um_failed);
@@ -1500,7 +1501,7 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 		fprintf(f, ",\"dots\":{\"gap\":%.17g,\"off\":%.17g,\"size\":%.17g,\"before\":%.17g,\"pooled\":%d}", ref->dgap, ref->doff, ref->dsize, ref->dbefore, ref->dots_pooled);
 		fputs(",\"gap_draws\":", f); jdoubles(f, gdraw.v, gdraw.n);
 		fputs(",\"dot_draws\":", f); jdoubles(f, ddraw.v, ddraw.n);
-		fprintf(f, ",\"um\":{\"gap\":%.17g,\"off\":%.17g,\"size\":%.17g,\"sep\":%.17g,\"before\":%.17g,\"pair\":%d,\"pooled\":%d,\"n\":%zu}", ref->ugap, ref->uoff, ref->usize, ref->usep, ref->ubefore, ref->upair, ref->um_pooled, ref->nums);
+		fprintf(f, ",\"um\":{\"have\":%d,\"gap\":%.17g,\"off\":%.17g,\"size\":%.17g,\"sep\":%.17g,\"before\":%.17g,\"pair\":%d,\"pooled\":%d,\"n\":%zu}", ref->um_have, ref->ugap, ref->uoff, ref->usize, ref->usep, ref->ubefore, ref->upair, ref->um_pooled, ref->nums);
 		fputs(",\"um_draws\":", f); jdoubles(f, umdraw.v, umdraw.n);
 		/* the person's statistics as the choice used them (for the checks of the port) */
 		fputs(",\"ref\":{\"letters\":[", f);

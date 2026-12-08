@@ -22,9 +22,13 @@ int hw_genread_use(const char *file, const char *lang, double cut, char *err, si
 		R.ex.loaded = 1;
 		snprintf(R.ex.lang, sizeof R.ex.lang, "gen-read");
 		R.have = 1;
-	} else if (!hw_lang_get(R.lang)) {
-		snprintf(err, errlen, "no recognizer for %s", R.lang);
-		return -1;
+	} else {
+		char bl[40];
+		if (hw_lang_base(R.lang, bl, sizeof bl) || !hw_lang_get(bl)) {
+			snprintf(err, errlen, "no recognizer for %s", R.lang);
+			return -1;
+		}
+		snprintf(R.lang, sizeof R.lang, "%s", bl);        /* the base model that reads it */
 	}
 	R.on = 1;
 	return 0;
@@ -56,7 +60,7 @@ int hw_genread_chunk(const struct hw_genq_ink *c, double xh, struct hw_genread_r
 	struct hw_run run;
 	int ret = 1;
 	double h = l->model.version == HW_GHM_VERSION_REF ? (xh > 0 ? xh : 1.0) : 0;
-	if (hw_run_at(l, st, ns, h, h > 0 ? 0.0 : NAN, &run) < 0) { ret = -1; goto out; }
+	if (hw_run_at(l, st, ns, h, h > 0 ? 0.0 : NAN, &run) < 0) goto out;      /* no reading: not rejected */
 	if (run.rows > 0 && run.T > 0) {
 		struct hw_reading rd;
 		run.npoints = np;
