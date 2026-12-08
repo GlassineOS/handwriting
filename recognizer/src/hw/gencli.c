@@ -25,7 +25,7 @@ static void usage(void)
 	      "           [--bias B] [--adv P] [--pen P] [--trace FILE] [--bench [--reps N]]\n", stderr);
 }
 
-/* the draft as a sample line (docs/samples.md): em units, the x-height xh em, the baseline `base` em down */
+/* the draft as a sample line (docs/samples.md): em units, the model's unit the x-height xh em, the baseline `base` em down */
 static char *draft_line(const struct hw_gen_draft *d, const char *text, const char *lang, double xh, double base,
 			const struct hw_gen *g, int number, unsigned long long seed)
 {
@@ -113,7 +113,7 @@ int hw_gen_cli(int argc, char **argv)
 {
 	const char *model = NULL, *refs = NULL, *text = NULL, *lang = "en", *tracef = NULL;
 	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL };
-	double xh = 0.45, base = 1.0;
+	double xh = 0, base = 1.0;      /* xh 0: the writer's own, measured on the reference ink */
 	int bench = 0, reps = 3;
 	for (int i = 0; i < argc; i++) {
 		const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
@@ -135,7 +135,7 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--bench")) bench = 1;
 		else { usage(); return 2; }
 	}
-	if (!model || !refs || !text || o.drafts < 1 || o.drafts > 4096 || o.first < 0 || xh <= 0 || reps < 1 || strlen(lang) > 30) {
+	if (!model || !refs || !text || o.drafts < 1 || o.drafts > 4096 || o.first < 0 || xh < 0 || reps < 1 || strlen(lang) > 30) {
 		usage();
 		return 2;
 	}
@@ -183,7 +183,7 @@ int hw_gen_cli(int argc, char **argv)
 		print_floats(tr.f, st.w, hw_gen_cfg(g)->wdim);
 		fputs(",\"dsc\":", tr.f);
 		print_floats(tr.f, st.dsc, HW_GEN_NDSC);
-		fputs("}}\n", tr.f);
+		fprintf(tr.f, ",\"xh\":%.9g,\"nchunks\":%u,\"npoints\":%u}}\n", st.xh, st.nchunks, st.npoints);
 		o.trace = trace_job;
 		o.trace_arg = &tr;
 	}
@@ -207,7 +207,7 @@ int hw_gen_cli(int argc, char **argv)
 		int made = 0;
 		for (int i = 0; i < o.drafts; i++) {
 			if (!dr[i].ok) { fprintf(stderr, "glassine-handwriting: draft %d: nothing usable came out\n", o.first + i); continue; }
-			char *l = draft_line(&dr[i], text, lang, xh, base, g, o.first + i, (unsigned long long)o.seed);
+			char *l = draft_line(&dr[i], text, lang, xh > 0 ? xh : st.xh, base, g, o.first + i, (unsigned long long)o.seed);
 			puts(l);
 			free(l);
 			made++;

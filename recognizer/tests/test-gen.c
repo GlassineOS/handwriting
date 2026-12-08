@@ -240,7 +240,9 @@ int main(int argc, char **argv)
 		fclose(f);
 		json_object *t = at(fx, "style");
 		struct hw_gen_chunk *ch;
-		long nch = hw_gen_chunks(g, ss, ns, &ch, err, sizeof err);
+		double xh = 0;
+		long nch = hw_gen_chunks(g, ss, ns, &ch, &xh, err, sizeof err);
+		CHECK(fabs(xh - json_object_get_double(at(t, "xh"))) < 1e-9, "the writer's x-height %.9g, torch %.9g", xh, json_object_get_double(at(t, "xh")));
 		CHECK(nch == json_object_get_int(at(t, "nchunks")), "%ld chunks, torch %d", nch, json_object_get_int(at(t, "nchunks")));
 		if (nch > 0 && nch == json_object_get_int(at(t, "nchunks"))) {
 			size_t m;

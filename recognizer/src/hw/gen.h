@@ -65,6 +65,7 @@ struct hw_gen_style {
 	float w[HW_GEN_MAXW];           /* the encoder's vector (cfg.wdim of them) */
 	float dsc[HW_GEN_NDSC];         /* the descriptor */
 	unsigned nchunks, nchars, npoints;
+	double xh;                      /* the writer's x-height in the samples' units: the model's unit (hw_gen_style only) */
 };
 
 /* One chunk of reference ink in the model's frame: x-heights, y up from the baseline, x from
@@ -79,13 +80,15 @@ struct hw_gen_chunk {
 };
 
 void hw_gen_chunks_free(struct hw_gen_chunk *c, size_t n);
-/* Reference chunks from samples (the person's confirmed ones): each sample's baseline and
- * x-height come from its own letters (as the letter model's), a stroke several characters
- * share is cut into parts of equal arc length in their order, strokes are resampled `step`
- * apart, words are grouped as the model was trained. *out malloc'd (hw_gen_chunks_free).
- * Returns the number of chunks, or -1 with err. */
+/* Reference chunks from the samples (the person's confirmed ones), as the model was trained on its
+ * data (the data preparation of gen17): the unit is the writer's x-height, the median over the
+ * samples of the median height of their small letters with strokes of their own (*xh, in the samples'
+ * units); y up from the sample's baseline, the median bottom of its small letters; strokes are ordered
+ * by their first character; a stroke several characters share is cut into parts of equal arc length
+ * in their order; each stroke is resampled at most `step` apart; whole words are grouped as the
+ * model was trained. *out malloc'd (hw_gen_chunks_free). Returns the number of chunks, or -1 with err. */
 long hw_gen_chunks(const struct hw_gen *g, const struct hw_sample *s, size_t ns, struct hw_gen_chunk **out,
-		   char *err, size_t errlen);
+		   double *xh, char *err, size_t errlen);
 /* The style from chunks: the encoder over segments of at most enc_points points, their
  * per-character estimates averaged; the descriptor from the chunks' measurements. */
 int hw_gen_style_chunks(const struct hw_gen *g, const struct hw_gen_chunk *c, size_t nc, struct hw_gen_style *out,

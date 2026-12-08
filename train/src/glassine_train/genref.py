@@ -15,7 +15,7 @@ import torch
 
 from .generator import KIND, RHO_SCALE, split_out  # noqa: F401
 
-LOW = "acemnorsuvwxz"
+LOW = "acemnorsuvwxz"   # the data preparation's small letters
 
 
 def _median(v):
@@ -26,57 +26,66 @@ def _median(v):
     return s[n // 2] if n % 2 else 0.5 * (s[n // 2 - 1] + s[n // 2])
 
 
-def _on_base(c):
-    asc_desc = c in "gjpqy"
-    cap = "A" <= c <= "Z" and c not in "QJ"
-    return ("a" <= c <= "z" and not asc_desc and c != "f") or cap or "0" <= c <= "9"
-
-
-def _resample_piece(x, y, kk, step):
-    """-> list of (x, y, label, end)"""
+def _resample_stroke(x, y, kk, step, run):
+    """As the data preparation resampled a stroke (prep.resample, labels never going back below `run`):
+    -> (list of (x, y, label, end), the last label)"""
     n = len(x)
     if n == 1:
-        return [(x[0], y[0], kk[0], 1)]
+        run = max(kk[0], run)
+        return [(x[0], y[0], run, 1)], run
     d = [0.0]
     for i in range(1, n):
         d.append(d[-1] + math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]))
     L = d[-1]
     if L < 1e-6:
-        return [(x[0], y[0], kk[0], 1)]
-    m = max(1, round(L / step))
-    out, prev = [], 0
-    for i in range(m + 1):
-        s = L if i == m else L * i / m
-        j = min(max(bisect.bisect_left(d, s), 1), n - 1)
-        nr = j - 1 if (s - d[j - 1] <= d[j] - s) else j
-        nr = max(nr, prev)
-        prev = nr
-        den = d[j] - d[j - 1]
-        t = (s - d[j - 1]) / den if den > 0 else 0.0
-        t = min(max(t, 0.0), 1.0)
-        out.append((x[j - 1] + t * (x[j] - x[j - 1]), y[j - 1] + t * (y[j] - y[j - 1]), kk[nr], int(i == m)))
-    return out
+        run = max(kk[0], run)
+        return [(x[0], y[0], run, 1)], run
+    m = max(2, math.ceil(L / step) + 1)
+    dl = L / (m - 1)
+    out, cur = [], run
+    for i in range(m):
+        s = L if i == m - 1 else i * dl
+        j = max(bisect.bisect_right(d, s) - 1, 0)              # np.interp: the last d <= s
+        if j >= n - 1:
+            px, py = x[n - 1], y[n - 1]
+        else:
+            den = d[j + 1] - d[j]
+            px = (x[j + 1] - x[j]) / den * (s - d[j]) + x[j]
+            py = (y[j + 1] - y[j]) / den * (s - d[j]) + y[j]
+        i1 = min(bisect.bisect_left(d, s), n - 1)
+        i0 = max(i1 - 1, 0)
+        nr = i0 if abs(d[i0] - s) <= abs(d[i1] - s) else i1
+        cur = max(cur, kk[nr])
+        out.append((px, py, cur, int(i == m - 1)))
+    return out, cur
 
 
 def sample_chunks(samples, charset, recipe):
-    """samples: dicts of the sample format (text, strokes [[x, y, t..]], spans); -> chunks (dicts of float32 / int arrays)"""
+    """samples: dicts of the sample format (text, strokes [[x, y, t..]], spans). -> (chunks (dicts of float32 / int arrays), the writer's
+    x-height: the unit of the model's frame). As the model's data was prepared (gen17: prep.build, stats.measure): the writer's
+    x-height is the median over the samples of the median height of their small letters with strokes of their own; a sample's baseline
+    the median bottom of its small letters; y up from it, in x-heights; strokes by their first character; a stroke several characters
+    share is cut into parts of equal arc length in their order; each stroke resampled (_resample_stroke); then mc_chunks."""
     cls = set(charset)
-    lines = []
+    lines, heights = [], []
     for s in samples:
         text = s["text"]
         if len(s["spans"]) != len(text) or not s["strokes"]:
             continue
         ns = len(s["strokes"])
         own = [[] for _ in range(ns)]
+        allc = [0] * ns
         for c, sp in enumerate(s["spans"]):
             for i in sp:
-                if 0 <= i < ns and len(own[i]) < 8:
-                    own[i].append(c)
-        pts = []   # (x, y, label, end)
+                if 0 <= i < ns:
+                    allc[i] += 1
+                    if text[c] != " ":
+                        own[i].append(c)
+        strokes = []   # (points [(x, y)], labels)
         for i, st in enumerate(s["strokes"]):
             q = [(p[0], p[1]) for p in st]
             total = sum(math.hypot(q[j][0] - q[j - 1][0], q[j][1] - q[j - 1][1]) for j in range(1, len(q)))
-            cum = 0.0
+            cum, lab = 0.0, []
             for j, (px, py) in enumerate(q):
                 if j:
                     cum += math.hypot(px - q[j - 1][0], py - q[j - 1][1])
@@ -86,37 +95,50 @@ def sample_chunks(samples, charset, recipe):
                 elif len(own[i]) > 1:
                     part = int(math.floor(cum / total * len(own[i]))) if total > 0 else 0
                     c = own[i][min(part, len(own[i]) - 1)]
-                if c >= 0 and (text[c] == " " or text[c] not in cls):
-                    c = -1
-                pts.append((px, py, c, int(j + 1 == len(q))))
-        y0, y1 = {}, {}
-        for px, py, c, _ in pts:
-            if c >= 0:
-                y0[c] = min(y0.get(c, math.inf), py)
-                y1[c] = max(y1.get(c, -math.inf), py)
-        bs = [y1[c] for c in sorted(y1) if _on_base(text[c])]
-        hs = [y1[c] - y0[c] for c in sorted(y1) if text[c] in LOW]
-        lines.append(dict(text=text, pts=pts, base=_median(bs), xh=_median(hs)))
-    xall = _median([L["xh"] for L in lines if L["xh"] > 0 and math.isfinite(L["xh"])])
+                lab.append(c)
+            strokes.append((q, lab))
+        y1 = {}
+        for q, lab in strokes:
+            for (px, py), c in zip(q, lab):
+                if c >= 0:
+                    y1[c] = max(y1.get(c, -math.inf), py)
+        base = _median([y1[c] for c in sorted(y1) if text[c] in LOW])
+        hs = []
+        for c, sp in enumerate(s["spans"]):
+            if text[c] in LOW and sp and all(0 <= i < ns and allc[i] == 1 for i in sp):
+                ys = [p[1] for i in sp for p in s["strokes"][i]]
+                if ys:
+                    hs.append(max(ys) - min(ys))
+        xh = _median(hs)
+        if xh > 0 and math.isfinite(xh):
+            heights.append(xh)
+        lines.append(dict(text=text, strokes=strokes, base=base))
+    wxh = _median(heights)
+    if not (wxh > 0 and math.isfinite(wxh)):
+        return [], float("nan")
     out = []
     for L in lines:
-        xh = L["xh"] if (L["xh"] > 0 and math.isfinite(L["xh"])) else xall
-        if not (xh > 0 and math.isfinite(xh)) or not math.isfinite(L["base"]):
-            continue
-        out += _line_chunks(L, xh, cls, recipe)
-    return out
+        if math.isfinite(L["base"]):
+            out += _line_chunks(L, wxh, cls, recipe)
+    return out, wxh
 
 
 def _line_chunks(L, xh, cls, recipe):
     text, step = L["text"], recipe["step"]
     maxc, maxp = int(recipe["ref_chars"]), int(recipe["ref_points"])
-    rs, piece = [], []
-    for px, py, c, e in L["pts"]:
-        if c >= 0:
-            piece.append((px / xh, (L["base"] - py) / xh, c))
-        if (e or c < 0) and piece:
-            rs += _resample_piece([p[0] for p in piece], [p[1] for p in piece], [p[2] for p in piece], step)
-            piece = []
+    kept = []
+    for q, lab in L["strokes"]:
+        if not q or not any(c >= 0 for c in lab):
+            continue
+        good = [i for i, c in enumerate(lab) if c >= 0]   # a point without a character takes that of the nearest one that has
+        kept.append((q, [c if c >= 0 else lab[min(good, key=lambda g: abs(g - i))] for i, c in enumerate(lab)]))
+    order = sorted(range(len(kept)), key=lambda i: min(kept[i][1]))
+    x0 = min(p[0] for q, _ in kept for p in q) if kept else 0.0
+    rs, run = [], -1
+    for i in order:
+        q, lab = kept[i]
+        pts, run = _resample_stroke([(p[0] - x0) / xh for p in q], [(L["base"] - p[1]) / xh for p in q], lab, step, run)
+        rs += pts
     nc = len(text)
     cnt = [0] * nc
     for _, _, c, _ in rs:

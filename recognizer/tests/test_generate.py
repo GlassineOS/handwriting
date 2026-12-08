@@ -91,8 +91,17 @@ class Generate(unittest.TestCase):
         self.assertEqual(json.loads(one)["provenance"]["generator"]["draft"], 2)
 
     def test_geometry_options(self):
-        a = json.loads(self.gen(drafts=1).stdout)
-        b = json.loads(self.gen(drafts=1, extra=("--xh", "0.9", "--baseline", "2")).stdout)
+        # the model's unit is the writer's x-height, measured on the reference ink (the trace has it)
+        tr = self.d / "geo.jsonl"
+        a = json.loads(self.gen(drafts=1, extra=("--trace", str(tr))).stdout)
+        xh = json.loads(tr.read_text().splitlines()[0])["style"]["xh"]
+        self.assertGreater(xh, 0)
+        c = json.loads(self.gen(drafts=1, extra=("--xh", repr(xh))).stdout)
+        self.assertEqual(len(a["strokes"]), len(c["strokes"]))
+        for p, q in zip(a["strokes"][0][:20], c["strokes"][0][:20]):
+            self.assertAlmostEqual(p[0], q[0], places=6)
+            self.assertAlmostEqual(p[1], q[1], places=6)
+        b = json.loads(self.gen(drafts=1, extra=("--xh", repr(2 * xh), "--baseline", "2")).stdout)
         self.assertEqual(len(a["strokes"]), len(b["strokes"]))
         pa, pb = a["strokes"][0][0], b["strokes"][0][0]
         self.assertAlmostEqual(pb[0], 2 * pa[0], places=5)

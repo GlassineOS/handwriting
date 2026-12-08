@@ -3,6 +3,7 @@
 // extensions (NEON on aarch64, SSE on x86). A job's result does not depend on the batch it
 // ran in or on the number of threads: every dot product sums in one fixed order.
 #include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <pthread.h>
 #include <sched.h>
@@ -800,15 +801,6 @@ void hw_gen_chunks_free(struct hw_gen_chunk *c, size_t n)
 	free(c);
 }
 
-/* the letter model's classes of letters (letters.c): which stand on the baseline, which are x-height */
-static int is_xl(unsigned c) { return c && c < 128 && strchr("acemnorsuvwxz", (int)c); }
-static int is_descl(unsigned c) { return c < 128 && strchr("gjpqy", (int)c) && c; }
-static int is_capl(unsigned c) { return c >= 'A' && c <= 'Z' && c != 'Q' && c != 'J'; }
-static int on_base(unsigned c)
-{
-	return (c >= 'a' && c <= 'z' && !is_descl(c) && c != 'f') || is_capl(c) || (c >= '0' && c <= '9');
-}
-
 static int cmpd(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
 
 /* the median as numpy's: the mean of the two in the middle; NAN of none (sorts v) */
@@ -858,35 +850,54 @@ static int rpush(struct rpts *r, double x, double y, int lab, int end)
 	return 0;
 }
 
-/* a stroke piece (points q, labels kk, n >= 1) resampled `step` apart by arc length; the label of a
- * new point is that of the nearest original point, never going back */
-static int resample_piece(struct rpts *out, const double *x, const double *y, const int *kk, size_t n, double step)
+/* A stroke (points, labels kk, n >= 1) resampled as the data preparation did (prep.resample): at
+ * least 2 points, no more than `step` apart, evenly along the arc; a new point takes the label of
+ * the nearest original point by arc length; labels never go back below `*run` (the last label of the
+ * strokes before), which is updated. The last point ends the stroke. */
+static int resample_stroke(struct rpts *out, const double *x, const double *y, const int *kk, size_t n, double step, int *run)
 {
-	if (n == 1) return rpush(out, x[0], y[0], kk[0], 1);
+	if (n == 1) {
+		int l = kk[0] > *run ? kk[0] : *run;
+		*run = l;
+		return rpush(out, x[0], y[0], l, 1);
+	}
 	double *d = malloc(n * sizeof *d);
 	if (!d) return -1;
 	d[0] = 0;
 	for (size_t i = 1; i < n; i++) d[i] = d[i - 1] + hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
 	double L = d[n - 1];
 	int rc = 0;
-	if (L < 1e-6) rc = rpush(out, x[0], y[0], kk[0], 1);
-	else {
-		long m = (long)nearbyint(L / step);
-		if (m < 1) m = 1;
-		int near_prev = 0;
-		for (long i = 0; i <= m && !rc; i++) {
-			double s = i == m ? L : L * (double)i / (double)m;
-			size_t j = 0, lo = 0, hi = n;       /* first index with d >= s */
-			while (lo < hi) { size_t mid = (lo + hi) / 2; if (d[mid] < s) lo = mid + 1; else hi = mid; }
-			j = lo < 1 ? 1 : lo > n - 1 ? n - 1 : lo;
-			int nr = (s - d[j - 1] <= d[j] - s) ? (int)j - 1 : (int)j;
-			if (nr < near_prev) nr = near_prev;
-			near_prev = nr;
-			double den = d[j] - d[j - 1], t = den > 0 ? (s - d[j - 1]) / den : 0;
-			if (t < 0) t = 0;
-			if (t > 1) t = 1;
-			rc = rpush(out, x[j - 1] + t * (x[j] - x[j - 1]), y[j - 1] + t * (y[j] - y[j - 1]), kk[nr], i == m);
+	if (L < 1e-6) {
+		int l = kk[0] > *run ? kk[0] : *run;
+		*run = l;
+		rc = rpush(out, x[0], y[0], l, 1);
+	} else {
+		long m = (long)ceil(L / step) + 1;
+		if (m < 2) m = 2;
+		double dl = L / (double)(m - 1);
+		int cur = *run;
+		for (long i = 0; i < m && !rc; i++) {
+			double s = i == m - 1 ? L : (double)i * dl;
+			/* np.interp: the last original point with d <= s, the segment after it */
+			size_t lo = 0, hi = n;
+			while (lo < hi) { size_t mid = (lo + hi) / 2; if (d[mid] <= s) lo = mid + 1; else hi = mid; }
+			size_t j = lo ? lo - 1 : 0;
+			double px, py;
+			if (j >= n - 1) { px = x[n - 1]; py = y[n - 1]; }
+			else {
+				double den = d[j + 1] - d[j];
+				px = (x[j + 1] - x[j]) / den * (s - d[j]) + x[j];
+				py = (y[j + 1] - y[j]) / den * (s - d[j]) + y[j];
+			}
+			/* the nearest original point (first index with d >= s, or the one before it) */
+			size_t a = 0, b = n;
+			while (a < b) { size_t mid = (a + b) / 2; if (d[mid] < s) a = mid + 1; else b = mid; }
+			size_t i1 = a > n - 1 ? n - 1 : a, i0 = i1 ? i1 - 1 : 0;
+			size_t nr = fabs(d[i0] - s) <= fabs(d[i1] - s) ? i0 : i1;
+			if (kk[nr] > cur) cur = kk[nr];
+			rc = rpush(out, px, py, cur, i == m - 1);
 		}
+		*run = cur;
 	}
 	free(d);
 	return rc;
@@ -894,9 +905,16 @@ static int resample_piece(struct rpts *out, const double *x, const double *y, co
 
 struct sline { struct rpts r; unsigned *cps; size_t nc; int use; double xh, base; };
 
-/* one sample into points in the frame: x-heights, y up from the baseline; strokes cut into
- * pieces by character, resampled. xh and base are set from the sample's own letters. */
-static int sample_points(const struct hw_gen *g, const struct hw_sample *s, struct sline *L)
+/* the data preparation's small letters (the writer's x-height and baseline are measured on them) */
+static int is_xlet(unsigned c) { return c && c < 128 && strchr("acemnorsuvwxz", (int)c); }
+
+/* One sample's points as they are (y down, em), with the character each belongs to (-1: none; the
+ * label of a character the model doesn't know stays), and what is measured on them as the data
+ * preparation measured it (gen17: prep.build, stats.measure): the baseline = the median bottom of
+ * the small letters, and the sample's x-height = the median height of the small letters whose strokes
+ * are theirs alone (xh NAN if none). A stroke several characters share is cut into parts of
+ * equal arc length in their order (the preparation's fallback when no aligner is at hand). */
+static int sample_points(const struct hw_sample *s, struct sline *L)
 {
 	L->nc = strlen(s->text) + 1;
 	L->cps = malloc(L->nc * sizeof *L->cps);
@@ -905,21 +923,33 @@ static int sample_points(const struct hw_gen *g, const struct hw_sample *s, stru
 	L->xh = NAN; L->base = NAN;
 	if (s->nspans != L->nc || !s->nstrokes) return 0;
 	size_t ns = s->nstrokes;
-	/* which characters each stroke is of */
-	int *own = calloc(ns * 8, sizeof *own);       /* up to 8 owners per stroke; more are ignored */
-	int *no = calloc(ns, sizeof *no);
-	int *lab = NULL;
-	if (!own || !no) { free(own); free(no); return -1; }
+	int *no = calloc(ns, sizeof *no), *all = calloc(ns, sizeof *all);   /* no: the characters a stroke is of; all: the same with spaces */
+	size_t *off = malloc((ns + 1) * sizeof *off);
+	int *own = NULL, *fill = NULL, *lab = NULL;
+	if (!no || !all || !off) { free(no); free(all); free(off); return -1; }
 	for (size_t c = 0; c < L->nc; c++) {
 		if (!s->spans[c]) continue;
-		for (int *q = s->spans[c]; *q >= 0; q++)
-			if ((size_t)*q < ns && no[*q] < 8) own[(size_t)*q * 8 + no[*q]++] = (int)c;
+		for (int *q = s->spans[c]; *q >= 0; q++) {
+			if ((size_t)*q >= ns) continue;
+			all[*q]++;
+			if (L->cps[c] != ' ') no[*q]++;
+		}
 	}
-	/* labels per point: the character, -1 none */
+	off[0] = 0;
+	for (size_t i = 0; i < ns; i++) off[i + 1] = off[i] + (size_t)no[i];
+	own = malloc((off[ns] + 1) * sizeof *own);
+	fill = calloc(ns, sizeof *fill);
+	if (!own || !fill) { free(own); free(fill); free(no); free(all); free(off); return -1; }
+	for (size_t c = 0; c < L->nc; c++) {
+		if (!s->spans[c] || L->cps[c] == ' ') continue;
+		for (int *q = s->spans[c]; *q >= 0; q++)
+			if ((size_t)*q < ns) own[off[*q] + (size_t)fill[*q]++] = (int)c;
+	}
+	free(fill);
 	size_t tot = 0;
 	for (size_t i = 0; i < ns; i++) tot += s->strokes[i].n;
 	lab = malloc((tot ? tot : 1) * sizeof *lab);
-	if (!lab) { free(own); free(no); return -1; }
+	if (!lab) { free(own); free(no); free(all); free(off); return -1; }
 	size_t o = 0;
 	for (size_t i = 0; i < ns; i++) {
 		const struct hw_ink *k = &s->strokes[i];
@@ -929,44 +959,52 @@ static int sample_points(const struct hw_gen *g, const struct hw_sample *s, stru
 		for (size_t p = 0; p < k->n; p++) {
 			if (p) cum += hypot(k->x[p] - k->x[p - 1], k->y[p] - k->y[p - 1]);
 			int c = -1;
-			if (no[i] == 1) c = own[i * 8];
+			if (no[i] == 1) c = own[off[i]];
 			else if (no[i] > 1) {
 				int part = total > 0 ? (int)floor(cum / total * no[i]) : 0;
 				if (part >= no[i]) part = no[i] - 1;
-				c = own[i * 8 + part];
+				c = own[off[i] + (size_t)part];
 			}
-			if (c >= 0 && (L->cps[c] == ' ' || !hw_gen_class(g, L->cps[c]))) c = -1;
 			lab[o++] = c;
 		}
 	}
-	/* baseline and x-height from this sample's letters (y down: the bottom is the larger y) */
+	/* baseline: the median over the small letters of the bottom of their points (y down: the larger y);
+	 * x-height: the median over the small letters with strokes of their own of the height of those strokes */
 	struct dv bs = { 0 }, hs = { 0 };
 	{
-		double *y0 = malloc(L->nc * sizeof *y0), *y1 = malloc(L->nc * sizeof *y1);
-		if (!y0 || !y1) { free(y0); free(y1); free(own); free(no); free(lab); return -1; }
-		for (size_t c = 0; c < L->nc; c++) { y0[c] = INFINITY; y1[c] = -INFINITY; }
+		double *y1 = malloc(L->nc * sizeof *y1);
+		if (!y1) { free(own); free(no); free(all); free(off); free(lab); return -1; }
+		for (size_t c = 0; c < L->nc; c++) y1[c] = -INFINITY;
 		o = 0;
 		for (size_t i = 0; i < ns; i++)
 			for (size_t p = 0; p < s->strokes[i].n; p++, o++)
-				if (lab[o] >= 0) {
-					double yy = s->strokes[i].y[p];
-					if (yy < y0[lab[o]]) y0[lab[o]] = yy;
-					if (yy > y1[lab[o]]) y1[lab[o]] = yy;
-				}
+				if (lab[o] >= 0 && s->strokes[i].y[p] > y1[lab[o]]) y1[lab[o]] = s->strokes[i].y[p];
+		for (size_t c = 0; c < L->nc; c++)
+			if (y1[c] > -INFINITY && is_xlet(L->cps[c])) dpush(&bs, y1[c]);
+		free(y1);
 		for (size_t c = 0; c < L->nc; c++) {
-			if (y0[c] > y1[c]) continue;
-			if (on_base(L->cps[c])) dpush(&bs, y1[c]);
-			if (is_xl(L->cps[c])) dpush(&hs, y1[c] - y0[c]);
+			if (!is_xlet(L->cps[c]) || !s->spans[c]) continue;
+			int alone = 1, any = 0;
+			double lo = INFINITY, hi = -INFINITY;
+			for (int *q = s->spans[c]; *q >= 0; q++) {
+				if ((size_t)*q >= ns || all[*q] != 1) { alone = 0; break; }
+				for (size_t p = 0; p < s->strokes[*q].n; p++) {
+					double yy = s->strokes[*q].y[p];
+					if (yy < lo) lo = yy;
+					if (yy > hi) hi = yy;
+					any = 1;
+				}
+			}
+			if (alone && any) dpush(&hs, hi - lo);
 		}
-		free(y0); free(y1);
 	}
 	L->base = median(bs.v, bs.n);
-	L->xh = median(hs.v, hs.n);
+	double xh = median(hs.v, hs.n);
+	L->xh = xh > 0 ? xh : NAN;
 	free(bs.v); free(hs.v);
-	free(own); free(no);
+	free(own); free(no); free(all); free(off);
 	L->r = (struct rpts){ 0 };
 	L->use = 1;
-	/* stash the raw points for the second pass (xh may come from the other samples) */
 	o = 0;
 	for (size_t i = 0; i < ns; i++)
 		for (size_t p = 0; p < s->strokes[i].n; p++, o++)
@@ -974,7 +1012,6 @@ static int sample_points(const struct hw_gen *g, const struct hw_sample *s, stru
 	free(lab);
 	return 0;
 }
-
 
 static void sline_free(struct sline *L)
 {
@@ -1003,20 +1040,57 @@ static int sample_chunks(const struct hw_gen *g, struct sline *L, struct cacc *a
 	const double step = g->r.step;
 	struct rpts rs = { 0 };
 	int rc = 0;
-	/* pieces: contiguous labelled points of one stroke */
+	/* the strokes with a character, in the order of their first character (as the preparation orders them), into the
+	 * frame (x-heights, y up from the baseline, x from the leftmost point) and resampled */
 	{
-		size_t cap = L->r.n + 1, m = 0;
-		double *px = malloc(cap * sizeof *px), *py = malloc(cap * sizeof *py);
-		int *pl = malloc(cap * sizeof *pl);
-		if (!px || !py || !pl) { free(px); free(py); free(pl); return -1; }
-		for (size_t i = 0; i < L->r.n && !rc; i++) {
-			if (L->r.lab[i] >= 0) {
-				px[m] = L->r.x[i] / L->xh; py[m] = (L->base - L->r.y[i]) / L->xh; pl[m] = L->r.lab[i]; m++;
-			}
-			int flush = L->r.end[i] || L->r.lab[i] < 0;
-			if (flush && m) { rc = resample_piece(&rs, px, py, pl, m, step); m = 0; }
+		size_t nst = 0;
+		for (size_t i = 0; i < L->r.n; i++) nst += L->r.end[i];
+		if (L->r.n && !L->r.end[L->r.n - 1]) nst++;
+		size_t *beg = malloc((nst + 1) * sizeof *beg), *ord = malloc((nst + 1) * sizeof *ord);
+		int *mn = malloc((nst + 1) * sizeof *mn);
+		if (!beg || !ord || !mn) { free(beg); free(ord); free(mn); return -1; }
+		size_t k = 0, a = 0, nk = 0;
+		double x0 = INFINITY;
+		for (size_t i = 0; i < L->r.n; i++) {
+			if (!L->r.end[i] && i + 1 < L->r.n) continue;
+			int m = INT_MAX;
+			for (size_t p = a; p <= i; p++) if (L->r.lab[p] >= 0 && L->r.lab[p] < m) m = L->r.lab[p];
+			beg[k] = a; mn[k] = m; k++;
+			if (m != INT_MAX) for (size_t p = a; p <= i; p++) if (L->r.x[p] < x0) x0 = L->r.x[p];
+			a = i + 1;
 		}
-		free(px); free(py); free(pl);
+		beg[k] = L->r.n;
+		for (size_t i = 0; i < k; i++) if (mn[i] != INT_MAX) ord[nk++] = i;
+		/* stable insertion sort by first character */
+		for (size_t i = 1; i < nk; i++) {
+			size_t v = ord[i], j = i;
+			while (j && mn[ord[j - 1]] > mn[v]) { ord[j] = ord[j - 1]; j--; }
+			ord[j] = v;
+		}
+		int run = -1;
+		for (size_t u = 0; u < nk && !rc; u++) {
+			size_t b0 = beg[ord[u]], b1 = beg[ord[u] + 1], n = b1 - b0;
+			double *px = malloc(n * sizeof *px), *py = malloc(n * sizeof *py);
+			int *pl = malloc(n * sizeof *pl);
+			if (!px || !py || !pl) { free(px); free(py); free(pl); rc = -1; break; }
+			for (size_t p = 0; p < n; p++) {
+				size_t q = b0 + p;
+				int l = L->r.lab[q];
+				if (l < 0) {                     /* a point without: the nearest one with (the first of the nearest) */
+					size_t best = 0, bd = (size_t)-1;
+					for (size_t t = 0; t < n; t++) {
+						if (L->r.lab[b0 + t] < 0) continue;
+						size_t dd = t > p ? t - p : p - t;
+						if (dd < bd) { bd = dd; best = t; }
+					}
+					l = L->r.lab[b0 + best];
+				}
+				px[p] = (L->r.x[q] - x0) / L->xh; py[p] = (L->base - L->r.y[q]) / L->xh; pl[p] = l;
+			}
+			rc = resample_stroke(&rs, px, py, pl, n, step, &run);
+			free(px); free(py); free(pl);
+		}
+		free(beg); free(ord); free(mn);
 		if (rc) { free(rs.x); free(rs.y); free(rs.lab); free(rs.end); return -1; }
 	}
 	const int maxc = (int)g->r.ref_chars, maxp = (int)g->r.ref_points;
@@ -1089,28 +1163,31 @@ out:
 	return rc;
 }
 
-long hw_gen_chunks(const struct hw_gen *g, const struct hw_sample *s, size_t ns, struct hw_gen_chunk **out, char *err,
-		   size_t errlen)
+long hw_gen_chunks(const struct hw_gen *g, const struct hw_sample *s, size_t ns, struct hw_gen_chunk **out, double *xh,
+		   char *err, size_t errlen)
 {
 	*out = NULL;
+	if (xh) *xh = NAN;
 	struct sline *L = calloc(ns ? ns : 1, sizeof *L);
 	struct cacc acc = { 0 };
 	struct dv xs = { 0 };
 	long ret = -1;
 	if (!L) { snprintf(err, errlen, "out of memory"); return -1; }
 	for (size_t i = 0; i < ns; i++) {
-		if (sample_points(g, &s[i], &L[i])) { snprintf(err, errlen, "out of memory"); goto done; }
-		if (L[i].use && L[i].xh > 0 && isfinite(L[i].xh)) dpush(&xs, L[i].xh);
+		if (sample_points(&s[i], &L[i])) { snprintf(err, errlen, "out of memory"); goto done; }
+		if (L[i].use && L[i].xh > 0 && isfinite(L[i].xh) && dpush(&xs, L[i].xh)) { snprintf(err, errlen, "out of memory"); goto done; }
 	}
-	double xall = median(xs.v, xs.n);
+	/* the writer's x-height: the median over the samples of theirs; the unit of the model's frame */
+	double wxh = median(xs.v, xs.n);
+	if (!(wxh > 0) || !isfinite(wxh)) { snprintf(err, errlen, "no reference ink the generator can use (lines with small letters and their strokes per character)"); goto done; }
 	for (size_t i = 0; i < ns; i++) {
-		if (!L[i].use) continue;
-		if (!(L[i].xh > 0) || !isfinite(L[i].xh)) L[i].xh = xall;
-		if (!(L[i].xh > 0) || !isfinite(L[i].xh) || !isfinite(L[i].base)) continue;
+		if (!L[i].use || !isfinite(L[i].base)) continue;
+		L[i].xh = wxh;
 		if (sample_chunks(g, &L[i], &acc)) { snprintf(err, errlen, "out of memory"); goto done; }
 	}
 	if (!acc.n) { snprintf(err, errlen, "no reference ink the generator can use (lines with small letters and their strokes per character)"); goto done; }
 	*out = acc.c;
+	if (xh) *xh = wxh;
 	ret = (long)acc.n;
 	acc.c = NULL;
 done:
@@ -1244,9 +1321,11 @@ int hw_gen_style(const struct hw_gen *g, const struct hw_sample *s, size_t ns, s
 		 size_t errlen)
 {
 	struct hw_gen_chunk *c;
-	long n = hw_gen_chunks(g, s, ns, &c, err, errlen);
+	double xh;
+	long n = hw_gen_chunks(g, s, ns, &c, &xh, err, errlen);
 	if (n < 0) return -1;
 	int rc = hw_gen_style_chunks(g, c, (size_t)n, out, err, errlen);
+	if (!rc) out->xh = xh;
 	hw_gen_chunks_free(c, (size_t)n);
 	return rc;
 }

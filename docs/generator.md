@@ -15,8 +15,8 @@ writer are in `train/`; the engine only reads the file.
 (`-` reads standard input). Each line needs its text and, for every character, the strokes it
 is written with (`spans`). `--model` is a generator file or a directory holding
 `generator.ghg`. The output is `N` sample lines (default 1), one per draft, on standard
-output: `source` `synthetic`, `spans_source` `exact`, units `em`, the x-height `--xh` em (0.45)
-and the baseline `--baseline` em down from the top (1.0), points 5 ms apart with 0.11 s between
+output: `source` `synthetic`, `spans_source` `exact`, units `em`, the x-height `--xh` em (default: the writer's own, measured on the
+reference ink, see Style) and the baseline `--baseline` em down from the top (1.0), points 5 ms apart with 0.11 s between
 strokes, a span per code point of the text (a space has none), and
 `provenance.generator` = the model's hash, the draft's number and the seed. Exit 0 when at least
 one draft came out; 1 when the model or reference ink can't be read, the text has a character
@@ -38,11 +38,15 @@ best of `--reps`, default 3).
 
 ## What the engine does
 
-**Style.** Reference lines are put in the model's frame: x-heights (the median height of the
-line's small letters), y up from the baseline, x from the chunk's left edge. A stroke shared by
-several characters is cut into parts of equal arc length in their order; strokes are resampled
-0.2 x-heights apart. Whole words are grouped into chunks of at most 14 characters and 420
-points. A style encoder (a bidirectional LSTM over each segment of at most 1000 points,
+**Style.** Reference lines are put in the model's frame as the model's training data was
+prepared: the unit is the writer's x-height (the median over the lines of the median height of
+their small letters whose strokes are theirs alone), y is up from the line's baseline (the median
+bottom of its small letters, `acemnorsuvwxz`), x from the chunk's left edge. Strokes are ordered by
+their first character; a stroke shared by several characters is cut into parts of equal arc length
+in their order (the preparation's fallback where no aligner is at hand); each stroke is resampled
+to at most 0.2 x-heights between points. Whole words are grouped into chunks of at most 14
+characters and 420 points. Lines without a small letter with ink of its own are not used for the
+writer's x-height, lines without small letters at all not at all. A style encoder (a bidirectional LSTM over each segment of at most 1000 points,
 standardised) gives a vector per character; their weighted mean is the style vector `w`. A
 13-number descriptor of the writer's proportions (lower-case, capital, ascender, digit and
 descender heights, letter width, slant, with a presence flag for each) is measured from the same

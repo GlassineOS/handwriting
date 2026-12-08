@@ -86,9 +86,9 @@ def main():
                                          for j, q in zip(jobs, res)])
     # reference ink: chunks and style
     samples = mkrefs.lines(REFS["lines"], REFS["seed"])
-    chunks = genref.sample_chunks(samples, cs, rec)
+    chunks, xh = genref.sample_chunks(samples, cs, rec)
     w, d = genref.style(m, cs, chunks, rec)
-    out["style"] = dict(nchunks=len(chunks), sizes=[len(c["x"]) for c in chunks], nchars=[len(c["cp"]) for c in chunks],
+    out["style"] = dict(xh=xh, nchunks=len(chunks), sizes=[len(c["x"]) for c in chunks], nchars=[len(c["cp"]) for c in chunks],
                         x=r(np.concatenate([c["x"] for c in chunks]), 5), y=r(np.concatenate([c["y"] for c in chunks]), 5),
                         end=np.concatenate([c["end"] for c in chunks]).tolist(), k=np.concatenate([c["k"] for c in chunks]).tolist(),
                         w=r(w), dsc=r(d))
