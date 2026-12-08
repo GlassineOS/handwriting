@@ -100,11 +100,11 @@ generator isn't installed and what it would add.
   A run can be started from the generated lines page while the device charges, at the lowest priority
   and stopping when the charger is unplugged.
 - **FR-002**: Generation has two limits the person can see and change on the generated lines page: the
-  most device time it uses in a day and the most space generated lines and kits take (defaults: see
-  Open questions). At a limit it stops and says so; nothing is dropped to make room except by the
+  most device time it uses in a day and the most space generated lines and kits take (defaults:
+  90 minutes a day and 200 MiB). At a limit it stops and says so; nothing is dropped to make room except by the
   person (FR-014) or by FR-012.
-- **FR-003**: Generation needs a minimum of the person's real samples, kept in the generator's package
-  with the style's own minimum (spec 007 FR-008). With fewer, nothing is generated and the page tells
+- **FR-003**: Generation needs at least 20 of the person's real samples and a ready style
+  (spec 007 FR-008). With fewer, nothing is generated and the page tells
   the person how many more are needed, which samples count and where to write them (Scenario 2).
 
 ### The generator's quality steps
@@ -140,8 +140,8 @@ in your hand (spec 007 FR-035).
   FR-009), and serve every language that reads with it. A kit holds lines in the languages the base
   model reads, with texts from the person's own prompts and words and from text of those languages,
   weighted to the characters the recognizer reads worst for them, within the characters the generator
-  can write. It never holds more generated lines than real samples times a factor kept in the
-  generator's package, so they cannot swamp what the person really wrote.
+  can write. It never holds more than 5 generated lines per real sample, so they cannot swamp what the
+  person really wrote.
 - **FR-010**: Generated ink never trains the generator, the style (spec 007 FR-006), the letter model,
   Autograph's own letters, a base model, a contribution or a preference; a generated line is never
   used to work out a style. The adaptation of FR-008 is the one thing that learns from it.
@@ -198,7 +198,7 @@ in your hand (spec 007 FR-035).
 
 | Contract | Owned / consumed | Version | Spec location |
 |---|---|---|---|
-| Generator package (quality steps, minimum samples, factor of FR-009) | consumed from spec 007 | additive to its package format | spec 007 FR-001 to FR-003; this spec |
+| Generator package (quality steps) | consumed from spec 007 | additive to its package format | spec 007 FR-001 to FR-003; this spec |
 | Recognizer interface (kit status and removal, generated lines for adaptation, budget and limits) | owned | minor bump | docs/recognizer.md |
 | Sample format (`synthetic` generated lines with generator version, use and origin) | owned | additive, minor bump of v1 | docs/samples.md |
 | Pair set format | consumed (spec 009) | unchanged | spec 009 |
@@ -250,7 +250,7 @@ Host level, with a stand-in generator:
 
 ## Success criteria
 
-Targets are proposals for the owner (Open questions), measured on the host from recorded stroke files.
+Targets are measured on the host from recorded stroke files.
 
 - **SC-001**: On a held-back set of a person's own writing that no generated line was made from, the
   recognizer's character error with real samples plus generated lines is lower than with real samples
@@ -271,13 +271,6 @@ Targets are proposals for the owner (Open questions), measured on the host from 
 - **SC-008**: Rejected drafts are under 5 % of the lines kept (self-crossings, over-long strokes,
   oversized letters), on a fixed set of lines.
 - **SC-009**: A person with too few samples sees, at one look at the page, how many more they need.
-
-## Open questions
-
-1. **Device-time budget per night** and the space limit. (Proposed: 90 minutes and 200 MiB.)
-2. **The bars**: spot rate 65 % or lower (SC-003) and the 10 % error gain (SC-001): right?
-3. **Minimum real samples** for generating lines for adaptation: the style's own minimum (20), or more?
-4. **Generated-to-real factor** (FR-009): how many generated lines per real sample at most?
 
 ## Design boards
 
