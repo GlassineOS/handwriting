@@ -5,6 +5,7 @@
 
 #include <stddef.h>
 #include "gen.h"
+#include "genq.h"
 #include "sample.h"
 
 struct dv { double *v; size_t n, cap; };
@@ -22,5 +23,10 @@ struct sline { struct rpts r; unsigned *cps; size_t nc; int use; double xh, base
 int hw_gen_sample_points(const struct hw_sample *s, struct sline *L);
 void hw_gen_sline_free(struct sline *L);
 int hw_gen_is_xlet(unsigned c);        /* the small letters acemnorsuvwxz */
+
+/* a draft as a sample line (gencli.c): em units, the model's unit the x-height xh em, the baseline `base` em
+ * down, provenance.generator = model hash, draft number, seed (and the quality counts of q, drafts). malloc'd. */
+char *hw_gen_draft_line(const struct hw_gen_draft *d, const char *text, const char *lang, double xh, double base,
+			const struct hw_gen *g, int number, unsigned long long seed, const struct hw_genq_report *q, int drafts);
 
 #endif

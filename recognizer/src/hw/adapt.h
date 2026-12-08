@@ -33,7 +33,13 @@ struct hw_adapt_opts {
 	int verbose;
 	int requested;          /* the person asked in a client: charging is enough, idle isn't needed */
 	int progress;           /* tab-separated progress lines on stdout (docs/recognizer.md) */
+	int nokit;              /* learn from the real samples alone (spec 010: the kit's generated lines are left out) */
+	int measure;            /* spec 010 SC-001: print the held-back error with and without the kit, write nothing */
 };
+
+/* one sample in five (by its id) is held back: never learned from, the adaptation's check.
+ * The kit keeps its style and its texts away from them too. */
+int hw_held_back(const char *id);
 
 /* An adaptation belongs to a base model, so to the language that has it: for a language reading
  * with another's base model (a layer) that language. hw_lang_base (recog.h); -1 when no base
