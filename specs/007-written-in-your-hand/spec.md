@@ -392,7 +392,7 @@ reaches a contribution.
 - **FR-036**: Text in your hand is generated ink: marked as generated (FR-028), made once and kept by
   text, size, style and generator (FR-030), never part of an export of Autograph (FR-017), dropped
   with the generator or the samples it comes from. Whatever it writes follows the generator's quality
-  steps in spec 010 (FR-009 to FR-012 there): several drafts and the most consistent kept, broken
+  steps in spec 010 (FR-004 to FR-007 there): several drafts and the most consistent kept, broken
   drafts rejected, i, j and umlaut marks in the person's own way, words spaced as the person spaces
   them, punctuation from real handwriting.
 - **FR-037**: Without the generator, with the style not ready, or for a character the generator can't

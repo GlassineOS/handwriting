@@ -26,7 +26,7 @@ by the recognizer's adaptation under the rules below, and by nothing else that l
 |---|---|
 | generated line | a line of ink the generator wrote in the person's style, with its text known (spec 007's generated ink) |
 | piece | one text to write: a line, a phrase or a word |
-| draft | one try of the generator at one piece, before the checks of FR-006 to FR-009 |
+| draft | one try of the generator at one piece, before the checks of FR-004 to FR-007 |
 | kit | the generated lines kept for one base model's adaptation |
 | real samples | what the person wrote with the pen and confirmed (spec 001 FR-007, spec 002) |
 | held-back samples | the part of the real samples adaptation keeps aside to check itself against (spec 001 FR-009) |
@@ -84,7 +84,7 @@ generator isn't installed and what it would add.
   as covered; the recognizer learns it from real samples alone.
 - **Charger unplugged or the person writes while generating**: generation stops at once, the piece in
   work is dropped, finished lines are kept.
-- **A limit reached** (FR-005): generation stops and the page says so.
+- **A limit reached** (FR-002): generation stops and the page says so.
 - **A new generator or style version**: lines made by an earlier one are replaced in the background.
 - **A language no base model reads**: no kit (adaptation belongs to a base model, spec 001 FR-009).
 - **A guest's session, a private field**: no generated lines (spec 007 FR-006, spec 002 FR-017).
@@ -112,31 +112,31 @@ generator isn't installed and what it would add.
 These hold for every piece the generator writes: for kits, for pairs (FR-015) and for Autograph's text
 in your hand (spec 007 FR-035).
 
-- **FR-006**: For each piece the generator makes several drafts and keeps the one most consistent with
+- **FR-004**: For each piece the generator makes several drafts and keeps the one most consistent with
   the person's own letters: the draft closest, by likeness (spec 007 FR-009), to their real writing of
   the same letters and joins. A piece with no draft consistent enough is not kept.
-- **FR-007**: Drafts that look broken are rejected before that choice: strokes that cross themselves
+- **FR-005**: Drafts that look broken are rejected before that choice: strokes that cross themselves
   where the person's letters don't, strokes far longer than the person's for the same characters,
   letters or words far larger or smaller than they write them, and ink the recognizer cannot read as
   its text where it reads the person's own ink of that text. A piece with every draft rejected is not
   kept and is counted; the page shows the count.
-- **FR-008**: The dots of i and j and the marks over umlauts are restored in the person's own way of
+- **FR-006**: The dots of i and j and the marks over umlauts are restored in the person's own way of
   making them (shape, size, distance, dot or dash or flick), as read from their real samples; a piece
-  whose marks can't be restored that way is rejected (FR-007).
-- **FR-009**: Words are spaced as the person spaces them, in proportion to their letters, not by a
+  whose marks can't be restored that way is rejected (FR-005).
+- **FR-007**: Words are spaced as the person spaces them, in proportion to their letters, not by a
   fixed width. Punctuation comes from real handwriting: a mark is the person's own where they wrote
   it, otherwise the generator's mark in their style, never a typeset one.
 
 ### Generated lines for recognition
 
-- **FR-004**: Generated lines teach only the recognizer's adaptation, in addition to the real samples
+- **FR-008**: Generated lines teach only the recognizer's adaptation, in addition to the real samples
   it learns from. The adaptation's held-back samples are real samples only: no generated line is held
   back or used to check, and the style a kit's lines are written in is worked out without the
   held-back samples of the adaptation they are for (nor is any of them a text of a line). The
   adaptation is kept only when its character error on the held-back real samples is lower than that of
   the head in use, as before; when one with generated lines does not pass, one from real samples
   alone is tried before the run fails.
-- **FR-005**: Kits belong to the base model of the adaptation they serve, as adaptations do (spec 001
+- **FR-009**: Kits belong to the base model of the adaptation they serve, as adaptations do (spec 001
   FR-009), and serve every language that reads with it. A kit holds lines in the languages the base
   model reads, with texts from the person's own prompts and words and from text of those languages,
   weighted to the characters the recognizer reads worst for them, within the characters the generator
@@ -144,7 +144,7 @@ in your hand (spec 007 FR-035).
   generator's package, so they cannot swamp what the person really wrote.
 - **FR-010**: Generated ink never trains the generator, the style (spec 007 FR-006), the letter model,
   Autograph's own letters, a base model, a contribution or a preference; a generated line is never
-  used to work out a style. The adaptation of FR-004 is the one thing that learns from it.
+  used to work out a style. The adaptation of FR-008 is the one thing that learns from it.
 - **FR-011**: Generated lines are marked as generated wherever kept, listed, exported or passed on:
   in the store with the person's data (sample format `source` `synthetic`, with the generator's
   version and the lines' use, docs/samples.md), and as "Generated" wherever they are listed. They are
@@ -175,7 +175,7 @@ in your hand (spec 007 FR-035).
   the person asks (not in the background), in a style worked out without the pair's own ink, which is
   held back as spec 009 FR-005 says. The pair set is of spec 009's format with the generator's
   version, is the person's data as spec 009 FR-007 says, and a pair made on the device cannot be told
-  from one made elsewhere. The quality steps of FR-006 to FR-009 apply to the imitation.
+  from one made elsewhere. The quality steps of FR-004 to FR-007 apply to the imitation.
 
 ### Where it stays
 
@@ -188,17 +188,17 @@ in your hand (spec 007 FR-035).
 ## Key entities
 
 - **Generated line**: generated ink with its text, language, use, generator version and the samples it
-  was written from (FR-005, FR-011, FR-012).
-- **Kit**: the generated lines kept for one base model's adaptation (FR-004, FR-005).
-- **Piece and draft**: a text to write and its tries, with the reasons drafts were rejected (FR-006 to
-  FR-009).
+  was written from (FR-009, FR-011, FR-012).
+- **Kit**: the generated lines kept for one base model's adaptation (FR-008, FR-009).
+- **Piece and draft**: a text to write and its tries, with the reasons drafts were rejected (FR-004 to
+  FR-007).
 - **Limits**: device time per day and space (FR-001, FR-002).
 
 ## Contracts
 
 | Contract | Owned / consumed | Version | Spec location |
 |---|---|---|---|
-| Generator package (quality steps, minimum samples, factor of FR-005) | consumed from spec 007 | additive to its package format | spec 007 FR-001 to FR-003; this spec |
+| Generator package (quality steps, minimum samples, factor of FR-009) | consumed from spec 007 | additive to its package format | spec 007 FR-001 to FR-003; this spec |
 | Recognizer interface (kit status and removal, generated lines for adaptation, budget and limits) | owned | minor bump | docs/recognizer.md |
 | Sample format (`synthetic` generated lines with generator version, use and origin) | owned | additive, minor bump of v1 | docs/samples.md |
 | Pair set format | consumed (spec 009) | unchanged | spec 009 |
@@ -246,7 +246,7 @@ Host level, with a stand-in generator:
 
 - The device charges long enough, often enough, for a night's generation to fit the budget.
 - Lines that pass the quality steps are close enough to the person's hand to help adaptation rather
-  than mislead it; held-back real samples decide, every time (FR-004).
+  than mislead it; held-back real samples decide, every time (FR-008).
 
 ## Success criteria
 
@@ -277,7 +277,7 @@ Targets are proposals for the owner (Open questions), measured on the host from 
 1. **Device-time budget per night** and the space limit. (Proposed: 90 minutes and 200 MiB.)
 2. **The bars**: spot rate 65 % or lower (SC-003) and the 10 % error gain (SC-001): right?
 3. **Minimum real samples** for generating lines for adaptation: the style's own minimum (20), or more?
-4. **Generated-to-real factor** (FR-005): how many generated lines per real sample at most?
+4. **Generated-to-real factor** (FR-009): how many generated lines per real sample at most?
 
 ## Design boards
 
