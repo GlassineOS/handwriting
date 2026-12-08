@@ -5,8 +5,8 @@
 // to follow the recipe the owner judged best in a blind test (recipe S) step for step; the numbers in
 // it are measurements of real handwriting, not choices.
 //
-// Several drafts, one choice per chunk, after Kotani, Tellex and Tompkin, "Generating Handwriting
-// via Decoupled Style Descriptors", ECCV 2020: their sampling picks one draft; the checks here are our own.
+// The model these steps work around is that of Kotani, Tellex and Tompkin, "Generating Handwriting via
+// Decoupled Style Descriptors" (ECCV 2020), in our own implementation; the steps are this project's.
 #ifndef HW_GENQ_H
 #define HW_GENQ_H
 

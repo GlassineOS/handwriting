@@ -113,6 +113,12 @@ repository or its tests.
 
 ## Quality steps (recipe S; spec 010 FR-004 to FR-007, spec 007 FR-036)
 
+What is here is recipe S, the one the owner judged best in a blind test: it covers FR-004's choice
+of the most consistent draft, FR-005's broken-ink checks (crossings, long strokes, letter size), FR-006's
+dots of i and j and FR-007's word spacing. Not yet here: FR-004's "a piece with no draft consistent
+enough is not kept" (the best is always kept), FR-005's rejection by the recognizer's reading, FR-006's
+marks over umlauts, FR-007's real punctuation, and FR-005's counting of rejected pieces on a page.
+
 The default of `generate` follows the recipe the owner judged best in a blind test (recipe S),
 step for step. Per chunk (whole words of at most 10 characters), with `--drafts` drafts (8; the
 original drew 12):

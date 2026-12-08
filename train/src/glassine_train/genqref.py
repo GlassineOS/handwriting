@@ -8,8 +8,8 @@ random numbers it drew, its decisions and its line) and recomputes every decisio
 The cuts and thresholds are measurements of real handwriting (p99 of chunks of at most 10 characters;
 p95 of the letters' z), see genq.h.
 
-The letter distances and the choice follow Kotani, Tellex and Tompkin, "Generating Handwriting via
-Decoupled Style Descriptors" (ECCV 2020) only in that several drafts are drawn; the checks are our own.
+The model they work around is that of Kotani, Tellex and Tompkin, "Generating Handwriting via Decoupled Style
+Descriptors" (ECCV 2020); the steps are this project's own.
 """
 
 import math
