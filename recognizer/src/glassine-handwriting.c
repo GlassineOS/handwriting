@@ -52,6 +52,7 @@
 #include "hw/chars.h"
 #include "hw/words.h"
 #include "hw/gen.h"
+#include "hw/kit.h"
 
 #define VERSION 1
 #define MAX_LINE (4 << 20)      /* bytes of one request line */
@@ -2126,12 +2127,25 @@ static void background_adapt(void)
 	sched_setscheduler(0, SCHED_IDLE, &sp);
 #endif
 	for (int k = 0; k < nd; k++) {
-		struct hw_adapt_opts o = { langs[k], 0, 40, 10, 5, 32, 8, 1e-3f, 0, 0, 0 };
+		struct hw_adapt_opts o = { langs[k], 0, 40, 10, 5, 32, 8, 1e-3f, 0, 0, 0, 0, 0 };
 		hw_adapt_run(&o);
 	}
 	/* the letter model, when its samples, markings or preferences changed */
 	struct hw_letters_opts lo = { 0, 0, 0, 0 };
 	hw_letters_run(&lo);
+	/* the kits' generated lines, as adaptation runs (spec 010 FR-001): the next adaptation learns from them */
+	for (int k = 0; k < nd; k++) {
+		char b[36];
+		int dup = 0;
+		if (hw_adapt_lang(langs[k], b, sizeof b)) continue;
+		for (int j = 0; j < k && !dup; j++) {
+			char b2[36];
+			dup = !hw_adapt_lang(langs[j], b2, sizeof b2) && !strcmp(b, b2);
+		}
+		if (dup) continue;
+		struct hw_kit_opts ko = { langs[k], 0, 0, 0, 0 };
+		hw_kit_run(&ko);
+	}
 	_exit(0);
 }
 
@@ -2166,6 +2180,12 @@ static int serve(int idle_s, int adapt)
 		if (got == 0) break;
 		len += (size_t)got;
 		in[len] = 0;
+		/* the person writes: a kit run in the background stops at once (spec 010 FR-001), asked at most once a second */
+		{
+			static time_t paused;
+			time_t tn = time(NULL);
+			if (tn != paused && !hw_store_writer()) { paused = tn; hw_kit_pause(); }
+		}
 		/* whole lines: collect, then answer; of several reads of one session only the
 		 * newest. Batches of MAX_BATCH until no whole line is left. */
 		char *s = in;
@@ -2220,7 +2240,7 @@ static void usage(void)
 	      "       glassine-handwriting writer new | list | remove WRITER\n"
 	      "       glassine-handwriting samples stats|list [-c CLIENT]|erase [-c CLIENT]|delete ID|export [-c CLIENT] FILE|import FILE\n"
 	      "       glassine-handwriting learning [on|off]\n"
-	      "       glassine-handwriting adapt [-f] [-r] [--plan] [--progress] [-l LANG] [--min-train N] [--min-held N] [--epochs N] [--rank N] [--lr X]\n"
+	      "       glassine-handwriting adapt [-f] [-r] [--plan] [--progress] [--no-kit] [--measure] [-l LANG] [--min-train N] [--min-held N] [--epochs N] [--rank N] [--lr X]\n"
 	      "       glassine-handwriting adaptation [show|revert] [-l LANG]\n"
 	      "       glassine-handwriting charging\n"
 	      "       glassine-handwriting languages\n"
@@ -2234,6 +2254,8 @@ static void usage(void)
 	      "       glassine-handwriting calibrate [-l LANG] FILE\n"
 	      "       glassine-handwriting model [status] [-l LANG] | check [-l LANG] [-k KIND] FILE | install [-l LANG] [-k KIND] FILE\n"
 	      "       glassine-handwriting model use recognizer|aligner shipped|local | remove recognizer|aligner [-l LANG]\n"
+	      "       glassine-handwriting kit status|list [-l LANG] | show ID | remove ID | remove --all [-l LANG] | switch [on|off]\n"
+	      "       glassine-handwriting kit limits [--minutes N] [--mib N] | run [-f] [-r] [--progress] [--max-lines N] [-l LANG] | spot [--set ID] [--limit N] [FILE]\n"
 	      "       glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT [--drafts N] [--seed S] [--raw] [--bench] ...\n", stderr);
 }
 
@@ -3076,6 +3098,113 @@ static int cmd_model(int argc, char **argv)
 	return 2;
 }
 
+static int cmd_kit(int argc, char **argv)
+{
+	const char *lang = "en", *sub = argc > 0 ? argv[0] : "status";
+	if (hw_store_writer()) { fputs("writer-store\n", stderr); return 2; }
+	struct hw_kit_opts ko = { "en", 0, 0, 0, 0 };
+	int all = 0, na = 0;
+	const char *pos[4];
+	const char *setid = NULL;
+	long minutes = -1, mib = -1, limit = 100;
+	for (int i = argc > 0 ? 1 : 0; i < argc; i++) {
+		const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
+		if (!strcmp(a, "-l") && v) lang = argv[++i];
+		else if (!strcmp(a, "-f")) ko.force = 1;
+		else if (!strcmp(a, "-r")) ko.requested = 1;
+		else if (!strcmp(a, "--progress")) ko.progress = 1;
+		else if (!strcmp(a, "--all")) all = 1;
+		else if (!strcmp(a, "--max-lines") && v) ko.max_lines = atol(argv[++i]);
+		else if (!strcmp(a, "--minutes") && v) minutes = atol(argv[++i]);
+		else if (!strcmp(a, "--mib") && v) mib = atol(argv[++i]);
+		else if (!strcmp(a, "--set") && v) setid = argv[++i];
+		else if (!strcmp(a, "--limit") && v) limit = atol(argv[++i]);
+		else if (a[0] != '-' && na < 4) pos[na++] = a;
+		else { usage(); return 2; }
+	}
+	if (!valid_lang(lang)) { usage(); return 2; }
+	ko.lang = lang;
+	if (!strcmp(sub, "status") && !na) {
+		struct hw_kit_status s;
+		if (hw_kit_status(lang, &s)) return 1;
+		const char *state = !s.generator ? "no-generator" : s.generator < 0 ? "generator-unusable" : !s.learning ? "learning-off"
+		    : !s.enabled ? "off" : !s.base ? "no-model" : s.real < s.need ? "waiting"
+		    : s.secs_today >= s.secs_limit ? "limit-time" : s.bytes_all >= s.bytes_limit ? "limit-space"
+		    : s.lines >= s.target ? "done" : "ready";
+		printf("state\t%s\n", state);
+		printf("generator\t%s\t%s\n", s.generator > 0 ? "usable" : s.generator < 0 ? "unusable" : "missing", s.generator_id);
+		printf("switch\t%s\n", s.enabled ? "on" : "off");
+		printf("samples\t%ld\t%ld\t%ld\n", s.real, s.need, s.real < s.need ? s.need - s.real : 0L);
+		printf("lines\t%ld\t%ld\t%lld\n", s.lines, s.target, s.bytes);
+		printf("last\t%lld\n", s.last);
+		printf("rejected\t%ld\n", s.rejected);
+		printf("time\t%ld\t%ld\n", s.secs_today, s.secs_limit);
+		printf("space\t%lld\t%lld\n", s.bytes_all, s.bytes_limit);
+		printf("stop\t%s\t%lld\n", s.stop[0] ? s.stop : "-", s.stop_time);
+		return 0;
+	}
+	if (!strcmp(sub, "list") && !na) {
+		struct hw_kit_list l;
+		if (hw_kit_list(lang, &l)) return 1;
+		for (size_t i = 0; i < l.n; i++) printf("%s\t%s\t%lld\t%s\n", l.l[i].id, l.l[i].lang, l.l[i].time, l.l[i].text);
+		hw_kit_list_free(&l);
+		return 0;
+	}
+	if (!strcmp(sub, "show") && na == 1) {
+		char *j = hw_kit_line(pos[0]);
+		if (!j) return 1;
+		puts(j);
+		free(j);
+		return 0;
+	}
+	if (!strcmp(sub, "remove") && (na == 1 || all)) {
+		if (all) {
+			long n = hw_kit_remove_all(argc > 2 && !strcmp(argv[argc - 2], "-l") ? lang : NULL);
+			if (n < 0) return 1;
+			printf("%ld\n", n);
+			return 0;
+		}
+		int r = hw_kit_remove(pos[0]);
+		if (r < 0) return 1;
+		puts(r ? "removed" : "none");
+		return 0;
+	}
+	if (!strcmp(sub, "switch") && na <= 1) {
+		if (!na) { puts(hw_kit_enabled() ? "on" : "off"); return 0; }
+		if (strcmp(pos[0], "on") && strcmp(pos[0], "off")) { usage(); return 2; }
+		return hw_conf_set("generation", pos[0]) ? 1 : 0;
+	}
+	if (!strcmp(sub, "limits") && !na) {
+		char v[24];
+		if (minutes >= 0) { snprintf(v, sizeof v, "%ld", minutes); if (hw_conf_set("generation_minutes", v)) return 1; }
+		if (mib >= 0) { snprintf(v, sizeof v, "%ld", mib); if (hw_conf_set("generation_mib", v)) return 1; }
+		printf("minutes\t%ld\nmib\t%ld\n", hw_kit_minutes(), hw_kit_mib());
+		return 0;
+	}
+	if (!strcmp(sub, "run") && !na) {
+		if (ko.requested && nice(19) == -1) {}
+		return hw_kit_run(&ko) < 0 ? 1 : 0;
+	}
+	if (!strcmp(sub, "spot") && na <= 1) {
+		char p[4096];
+		if (na) snprintf(p, sizeof p, "%s", pos[0]);
+		else {
+			const char *x = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
+			if (x && *x) snprintf(p, sizeof p, "%s/glassine/handwriting-spot/answers.jsonl", x);
+			else snprintf(p, sizeof p, "%s/.local/share/glassine/handwriting-spot/answers.jsonl", h ? h : "");
+		}
+		struct hw_kit_spot sp;
+		if (limit < 1 || hw_kit_spot(p, setid, limit, &sp)) { fprintf(stderr, "glassine-handwriting: %s: %s\n", p, strerror(errno)); return 1; }
+		/* SC-003: 65 % or lower over 100 first answers */
+		printf("spot\t%ld\t%ld\t%ld\t%ld\t%s\t%s\n", sp.first, sp.own, sp.imitation, sp.cant,
+		       sp.rate < 0 ? "-" : (snprintf(p, sizeof p, "%.4f", sp.rate), p),
+		       sp.first >= 100 && sp.rate >= 0 ? (sp.rate <= 0.65 ? "pass" : "fail") : "open");
+		return 0;
+	}
+	usage();
+	return 2;
+}
+
 int main(int argc, char **argv)
 {
 	/* --writer WRITER: everything is for that writer's store */
@@ -3087,7 +3216,7 @@ int main(int argc, char **argv)
 		if (argc > 1 && argv[1][0] != '-') {
 			const char *c = argv[1];
 			if (!strcmp(c, "adapt") || !strcmp(c, "adaptation") || !strcmp(c, "letters") || !strcmp(c, "font") ||
-			    !strcmp(c, "learning") || !strcmp(c, "model")) { fputs("writer-store\n", stderr); return 2; }
+			    !strcmp(c, "learning") || !strcmp(c, "model") || !strcmp(c, "kit")) { fputs("writer-store\n", stderr); return 2; }
 			if (!strcmp(c, "writer")) { usage(); return 2; }
 		}
 	} else if (argc > 1 && !strcmp(argv[1], "--writer")) { usage(); return 2; }
@@ -3103,7 +3232,7 @@ int main(int argc, char **argv)
 			return 2;
 		}
 		if (!strcmp(c, "adapt")) {
-			struct hw_adapt_opts o = { "en", 0, 40, 10, 5, 32, 8, 1e-3f, getenv("GLASSINE_HANDWRITING_DEBUG") ? 2 : 1, 0, 0 };
+			struct hw_adapt_opts o = { "en", 0, 40, 10, 5, 32, 8, 1e-3f, getenv("GLASSINE_HANDWRITING_DEBUG") ? 2 : 1, 0, 0, 0, 0 };
 			int plan = 0;
 			for (int i = 2; i < argc; i++) {
 				const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
@@ -3111,6 +3240,8 @@ int main(int argc, char **argv)
 				else if (!strcmp(a, "-r")) o.requested = 1;
 				else if (!strcmp(a, "--progress")) o.progress = 1;
 				else if (!strcmp(a, "--plan")) plan = 1;
+				else if (!strcmp(a, "--no-kit")) o.nokit = 1;
+				else if (!strcmp(a, "--measure")) { o.measure = 1; o.force = 1; }
 				else if (!strcmp(a, "-l") && v) { o.lang = v; i++; }
 				else if (!strcmp(a, "--min-train") && v) { o.min_train = atoi(v); i++; }
 				else if (!strcmp(a, "--min-held") && v) { o.min_held = atoi(v); i++; }
@@ -3149,6 +3280,7 @@ int main(int argc, char **argv)
 		if (!strcmp(c, "calibrate")) return cmd_calibrate(argc - 2, argv + 2);
 		if (!strcmp(c, "model")) return cmd_model(argc - 2, argv + 2);
 		if (!strcmp(c, "generate")) return hw_gen_cli(argc - 2, argv + 2);
+		if (!strcmp(c, "kit")) return cmd_kit(argc - 2, argv + 2);
 		usage();
 		return 2;
 	}

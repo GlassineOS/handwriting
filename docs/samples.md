@@ -17,7 +17,7 @@ the person sees as a contribution and their contributor number.
 | `spans_source` | string | yes | `exact` (known at creation: generator, prompted writing) or `inferred` (from an alignment, or none: a prompted sample of a language no model reads is kept with every span empty) |
 | `source` | string | yes | `synthetic`, `confirmed` (picked alternative), `corrected` (the person edited the text), `prompted` (written to a shown text) |
 | `units` | object | yes | How to read a point; see below |
-| `provenance` | object | synthetic only | Fonts used: name, licence, source, upstream commit |
+| `provenance` | object | synthetic only | Fonts used: name, licence, source, upstream commit. Ink of the generator has `generator` (`model`, `draft`, `seed`, `drafts`, `quality`; docs/generator.md) and, in a kit, `kit` (`use` `adaptation`, `base`, `style`, `origin`: the sample ids it was written from). Ink with `generator` is no sample: refused by a confirm, an import, a donation and as a style (spec 007 FR-028, spec 010) |
 | `fonts` | list of strings | synthetic only | Font id per character of `text` |
 | `licence` | string | donated only | Licence the person chose for the sample (`CC0-1.0` or `CC-BY-4.0`) |
 | `donor` | string | donated only | The donor ID: a random UUID, the same in every sample and every donation of one person (until they ask for a new one), so samples can be counted per writer; nothing about the person or the device |

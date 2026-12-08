@@ -9,7 +9,7 @@ PREFIX ?= /usr
 # -ffp-contract=fast: fused multiply-add in the engine (-std=c11 would turn it off)
 XCFLAGS = -std=c11 -ffp-contract=fast -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE $(shell pkg-config --cflags json-c)
 LIBS = $(shell pkg-config --libs json-c) -lm -pthread
-HW = model gen genal genread genq gencli ctc sample recog store adapt gesture words chars letters spacing ttf base size neaten lookalike calib cut aligner setword local
+HW = model gen genal genread genq gencli kit ctc sample recog store adapt gesture words chars letters spacing ttf base size neaten lookalike calib cut aligner setword local
 OBJ = $(OUT)/featurize.o $(HW:%=$(OUT)/%.o)
 HDR = $(wildcard src/hw/*.h)
 PY ?= python3
@@ -55,6 +55,7 @@ check: $(OUT)/test-engine $(OUT)/test-gen $(OUT)/test-genq $(OUT)/test-genal $(O
 	$(OUT)/test-genal $(OUT)/gen-refs.jsonl $(OUT)/gen-rec.ghm $(OUT)/gen-rec-noh.ghm
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_generate.py
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_genq.py
+	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_kit.py
 	$(PY) tests/test_train_sync.py $(OUT)/test-engine
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_recognizer.py
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_letters.py
