@@ -24,7 +24,7 @@ characters the person did write can write the characters they didn't, and whole 
 lines they never wrote. The approach follows "Generating Handwriting via Decoupled Style
 Descriptors" by Atsunobu Kotani, Stefanie Tellex and James Tompkin (ECCV 2020).
 
-This spec adds four things that rest on it, each a better way to show text in ink:
+This spec adds five things that rest on it, each a better way to show text in ink:
 
 - **letters in your style**: every character the letter model doesn't cover yet comes out in
   the person's style instead of the base's print, in Autograph and at Neatest;
@@ -33,6 +33,8 @@ This spec adds four things that rest on it, each a better way to show text in in
 - **typed words in your hand**: words without ink in a writing region (spec 005: typed in text
   mode or given by the app) can be shown as ink in the person's hand instead of set in their
   font;
+- **Autograph in your hand**: Autograph can write whole text as ink in the person's hand, with
+  the variation their own writing has, instead of setting it in the font (FR-035 to FR-037);
 - **another hand**: text that came from elsewhere (another app, a synced server) can be shown in
   a made-up hand clearly unlike the person's, so they see at a glance they didn't write it.
 
@@ -63,6 +65,7 @@ Terms used below:
 | rewritten word | a word at Neatest replaced by generated ink of its text in the person's style |
 | text from elsewhere | text in a writing region that neither the person's pen nor their typing on this device made |
 | another hand | a shipped made-up style for text from elsewhere, clearly unlike the person's |
+| text in your hand | Autograph's text written whole as generated ink in the person's style, each occurrence of a letter its own drawing |
 | likeness | how close ink is to the person's own writing of the same text, measured against their held-back samples (FR-009) |
 
 ## User scenarios
@@ -338,9 +341,11 @@ reaches a contribution.
 ### Generated ink is never the person's
 
 - **FR-028**: Generated ink is marked as generated wherever it is kept or passed on, and is never
-  data about the person's hand: never a sample, never part of adaptation, the letter model, the
-  style, base training or a contribution. Generated ink that reaches a sample path (a confirm, an
-  import, a contribution) is refused, or kept marked and left out of all of these, as neatened ink
+  data about the person's hand: never a sample, never part of the letter model, the style, base
+  training, a contribution or a preference. The one use of generated ink as training data is the
+  recognizer's adaptation, under spec 010 (generated lines, kept apart, never in the adaptation's
+  held-back set); nothing else learns from it. Generated ink that reaches a sample path (a confirm,
+  an import, a contribution) is refused, or kept marked and left out of all of these, as neatened ink
   is (spec 003 FR-024). A word shown in generated ink has no ink of its own for spec 005 FR-014.
 - **FR-029**: Generated ink is never read to make a value: the text it was written from is the
   value, and a confirmation of it stores nothing. Strokes the person writes onto a word drawn
@@ -375,6 +380,25 @@ reaches a contribution.
 
 - **FR-034**: Making generated ink never delays the ink under the pen (spec 003 FR-019) or a
   reading, and never makes the device less responsive: it runs below the recognizer's priority.
+
+### Autograph in your hand
+
+- **FR-035**: With the generator usable and the style ready, Autograph can write whole text as ink in
+  the person's hand: each occurrence of a letter is its own drawing in their style, with joins, word
+  spacing and marks as the person writes them, so the same letter is not the same shape each time.
+  This is offered where Autograph's text is shown as ink (the font page's write-along field and
+  preview, and apps that can take ink); where an app or the person wants the font, or cannot take ink,
+  Autograph is the font of spec 003, with letters in your style (FR-011 to FR-016).
+- **FR-036**: Text in your hand is generated ink: marked as generated (FR-028), made once and kept by
+  text, size, style and generator (FR-030), never part of an export of Autograph (FR-017), dropped
+  with the generator or the samples it comes from. Whatever it writes follows the generator's quality
+  steps in spec 010 (FR-009 to FR-012 there): several drafts and the most consistent kept, broken
+  drafts rejected, i, j and umlaut marks in the person's own way, words spaced as the person spaces
+  them, punctuation from real handwriting.
+- **FR-037**: Without the generator, with the style not ready, or for a character the generator can't
+  write, Autograph is as spec 003 says, and one plain sentence on the font page says why (FR-005).
+  Whether text in your hand is used by default once the style is ready is the person's setting on the
+  font page.
 
 ## Key entities
 
@@ -443,7 +467,11 @@ Host level, with a stand-in generator where the real one isn't needed:
   other hand too close to a recorded person's style another one is used, and with none the
   app's fallback is announced;
 - no generated stroke becomes a sample, shapes the letter model or the style, or reaches a
-  contribution, through a confirmation, an import or a contribution;
+  contribution, through a confirmation, an import or a contribution; its one use as training data is
+  the recognizer's adaptation under spec 010;
+- text in your hand: with a ready style, Autograph's text comes as ink in which a repeated letter is
+  not the same drawing each time, marked generated, kept once, and absent from an exported Autograph;
+  without the generator it is the font;
 - the same text, size, style and generator give the same ink byte for byte; drawing a field
   again, scrolling it and handing back its saved state make no generated ink again; a style
   change makes kept words again in the background and shows them only on the next drawing anew.
@@ -455,7 +483,7 @@ package removed, it shows the base's letters and the sentence of FR-005.
 ## Out of scope
 
 - Generated ink as training data for base models (the recognizer, the aligner): a later decision,
-  under the repository's rules on models and data.
+  under the repository's rules on models and data. (Its use in a person's own adaptation is spec 010.)
 - Writing in another real person's hand, or sharing the person's style; styles from a guest's
   store.
 - Training or tailoring the generator itself on the device beyond working out the style.
@@ -495,6 +523,9 @@ package removed, it shows the base's letters and the sentence of FR-005.
 - **SC-008**: Drawing a view whose generated ink is kept takes no longer than drawing it with the
   words set in the font, within 10 %.
 - **SC-009**: No generated stroke is ever stored as a sample or contributed (host tests).
+- **SC-010**: In a blind check, the person judges text in your hand to be more their own than the
+  same text set in Autograph's font in at least 8 of 10 lines, and no letter occurring twice in a
+  line is the same drawing.
 
 ## Design boards
 
@@ -505,4 +536,5 @@ and "write a few more prompts"; the generator row on the Autograph tab with its 
 and not installed (the sentence of FR-005 and the way to install); the export page's sentence on
 letters left out; the handwriting settings with "Typed words in my hand"; the writing page at
 Neatest with Rewrite and "Show rewritten", rewritten words picked out and the count of rewritten
-words; a field with a typed word in the person's hand beside their ink.
+words; a field with a typed word in the person's hand beside their ink; Autograph's text in your hand beside
+the font, and the font page's setting that chooses between them.

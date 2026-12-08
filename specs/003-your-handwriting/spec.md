@@ -608,7 +608,9 @@ their letters in the person's style where there are any (spec 007 FR-015).
   input, whatever the app keeps. An app may keep raw strokes, neatened ones or both in its
   own documents; neatened ink it keeps is marked as neatened, and neatened ink that reaches
   a sample (a confirm, an import, a contribution) is refused, or kept marked and left out of
-  adaptation, the letter model, base training and contributions.
+  adaptation, the letter model, base training and contributions. Generated ink (spec 007) is not
+  neatened ink: its rules are spec 007 FR-028's, and its one use as training data is the
+  recognizer's adaptation under spec 010.
 - **FR-017**: A word the recognizer can't read, or reads with low confidence, gets only the
   line-level corrections; the other words of the line keep their neatening. A word missing
   from the dictionary is not by itself low confidence, and with the confirmed text a word
