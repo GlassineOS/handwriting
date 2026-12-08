@@ -9,7 +9,8 @@ writer are in `train/`; the engine only reads the file.
     glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT
         [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG]
         [--xh EM] [--baseline EM] [--bias B] [--adv P] [--pen P]
-        [--stats FILE] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]
+        [--stats FILE] [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]]
+        [--keep-rejected] [--score-cut X] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]
 
 By default it writes the piece with the quality steps below: `--drafts` drafts (default 8), one line out.
 `--raw` writes the drafts as they come (`N` lines, default 1; the rest of this section), for tests and
@@ -25,7 +26,7 @@ strokes, a span per code point of the text (a space has none), and
 `provenance.generator` = the model's hash, the draft's number and the seed. Exit 0 when at least
 one draft came out; 1 when the model or reference ink can't be read, the text has a character
 the model can't write (`the generator can't write U+00E9`), a word is too long for a chunk, or no
-draft is usable; 2 for a wrong command line.
+draft is usable; 2 for a wrong command line; 3 when the piece is not kept (below, "What a piece keeps"): no line, and not a failure.
 
 ## Drafts
 
@@ -46,8 +47,8 @@ best of `--reps`, default 3).
 prepared: the unit is the writer's x-height (the median over the lines of the median height of
 their small letters whose strokes are theirs alone), y is up from the line's baseline (the median
 bottom of its small letters, `acemnorsuvwxz`), x from the chunk's left edge. Strokes are ordered by
-their first character; a stroke shared by several characters is cut into parts of equal arc length
-in their order (the preparation's fallback where no aligner is at hand); each stroke is resampled
+their first character; a stroke shared by several characters is cut among them by the recognizer's alignment
+("Letter labels", below), by equal parts of its arc length where that gives nothing; each stroke is resampled
 to at most 0.2 x-heights between points. Whole words are grouped into chunks of at most 14
 characters and 420 points. Lines without a small letter with ink of its own are not used for the
 writer's x-height, lines without small letters at all not at all. A style encoder (a bidirectional LSTM over each segment of at most 1000 points,
@@ -101,7 +102,8 @@ reference of a file; the C engine is checked against it.
 
 ## Tests
 
-`make -C recognizer check` runs `tests/test-genq.c` (the quality steps on made-up ink),
+`make -C recognizer check` runs `tests/test-genal.c` (the labels from the alignment, with random-weight recognizers: where
+they may differ from arc length and what they keep), `tests/test-genq.c` (the quality steps on made-up ink),
 `tests/test_genq.py` (every decision against the Python mirror) and `tests/test-gen.c` (file refusals; teacher-forced decoder,
 style encoder, free-running decoder with given noise, reference-ink chunks and style, each
 against `tests/data/generator-tiny.json`, recorded from the torch reference on a random-weight
@@ -115,9 +117,9 @@ repository or its tests.
 
 What is here is recipe S, the one the owner judged best in a blind test: it covers FR-004's choice
 of the most consistent draft, FR-005's broken-ink checks (crossings, long strokes, letter size), FR-006's
-dots of i and j and FR-007's word spacing. Not yet here: FR-004's "a piece with no draft consistent
-enough is not kept" (the best is always kept), FR-005's rejection by the recognizer's reading, FR-006's
-marks over umlauts, FR-007's real punctuation, and FR-005's counting of rejected pieces on a page.
+dots of i and j and FR-007's word spacing; on top of it FR-004's consistency cut, FR-005's rejection by the
+recognizer's reading (optional) and FR-006's marks over umlauts (below). Not yet here: FR-007's real
+punctuation, and the counting of pieces that were not kept on a page (the line's caller counts the exit 3).
 
 The default of `generate` follows the recipe the owner judged best in a blind test (recipe S),
 step for step. Per chunk (whole words of at most 10 characters), with `--drafts` drafts (8; the
@@ -142,8 +144,8 @@ original drew 12):
    them - mean) / std of the person's leave-one-out distances (the std at least half of the pooled one;
    with fewer than 3 of their letters the pooled mean and std). The lowest score wins, the lowest draft
    number on a tie; a chunk with no scorable letter scores 0.
-4. **Fallback.** A chunk every draft of which is rejected keeps them all for step 3 (counted:
-   `provenance.generator.quality.all_rejected`).
+4. **Fallback.** A chunk every draft of which is rejected keeps them all for step 3 with `--keep-rejected` (recipe
+   S; counted: `provenance.generator.quality.all_rejected`); by default the piece is not kept (below).
 5. **Spacing.** The chosen chunks are put side by side, then each chunk after the first is moved so its
    gap to the one before is a word gap drawn from the person's own (left edge of a word less right
    edge of the one before, dot strokes left out, at least 0.2 x-heights). With no gap measured on the
@@ -165,13 +167,61 @@ and the median height, the global ones, and the pooled dot habit; `glassine-trai
 (`--raw`) but not a quality piece.
 
 **Differences from the original (all measured in the work that added this; see the pull request).**
-Where a shared stroke's characters are not given, the reference ink is split by arc length (as
-for the style); the original had per-point labels. A letter the person never wrote has no score
+Where the recognizer can't align a shared stroke (no recognizer model at hand, a letter it doesn't know, a
+stroke too short) the reference ink is split by arc length; the original had per-point labels. A letter the person never wrote has no score
 (the original compared it with pooled letters' shapes, which are ink and can't be shipped). The drafts
 are one sampling pass each (the original retried a chunk up to 8 times with other biases and
 dropped runaway ones by a ratio of points to the characters' caps; here the decoder's own point limit
 ends a chunk). A reference line without a measurable baseline (fewer than 2 small letters) is left out of the reference chunks; the original fell back to the data set's ruled guide line there, which a device does not have. The original drops a piece without 2 small letters measured; here its frame is unit 1,
 baseline 0 (`plain_frame`).
+
+## Letter labels from the recognizer (spec 010 FR-004's letters, 007 FR-035)
+
+The generator's style and the person's letters are cut from reference ink with the character each point
+belongs to. Strokes the samples give one character are that character's. A stroke several characters
+share (a joined word written in one go) is cut among them: the recognizer reads the whole line once
+(`hw_run_at`, the line's x-height and baseline), and the stroke's own frames are aligned (CTC, forced) to the
+stroke's characters in order (`hw_ctc_align`). The recognizer's spike for a letter comes about a frame after
+the letter's ink starts, so a letter is over `HW_GEN_ALIGN_LEAD` (1) frame before the first frame of the
+next one's own, rather than at the middle between the two (`genal.h`; the offset was measured, see the pull
+request). A stroke where the recognizer lacks a character, the stroke is too short for its characters (fewer
+than two points each), the frames don't fit the characters or the cut gives a character fewer than two points
+keeps the equal-arc-length cut. The recognizer is the installed model of the sample's language
+(`--recognizer FILE` reads another), or none: then every cut is by arc length. `--align arc` and
+`GLASSINE_HANDWRITING_GENALIGN=arc|off` choose the old cut. Reading the lines costs about 9 ms a line once per style
+(on a 24-core computer, 40 lines: 0.35 s), the labels are kept for the second pass over the same lines.
+
+## Rejection by reading (FR-005, optional)
+
+`--reject-misread [CUT]` reads each draft's chunk, as it is written, with the recognizer (`--recognizer FILE` or
+the installed one) and rejects the draft when its best reading, spaces left out, is further from the chunk's text
+than CUT of the text's characters (edit distance; default `HW_GENREAD_CUT` 0.45, the 99th percentile of the
+same distance on real chunks of other writers: the person's own ink of that text is read as its text but for that
+share). The rejection is one more reason in the step of the anti-broken checks (`rejected`, `rej_read` in the
+trace, the line's `quality` counts them). A chunk with a character the recognizer lacks is not read (not
+rejected). It is off by default: it costs about 10 ms a draft and changes the choice rarely (see the pull request).
+
+## What a piece keeps (FR-004, FR-005, FR-006)
+
+By the spec's rules a piece is not kept (exit 3, no line, the reason on standard error, `{"not_kept": 1, ...}` in
+the trace) when a chunk of it has every draft rejected, when the best draft of a chunk is not consistent enough
+(its style score above `HW_GENQ_P99_SCORE`, the 99th percentile of the same score of real chunks of the person's
+other lines against their reference lines) or when the marks of an umlaut can't be restored (no ink of its base
+vowel). `--keep-rejected` and `--score-cut 0` are recipe S's: a chunk every draft of which is rejected keeps
+them all for the choice, and every piece is kept (the counts stay in `quality`). `hw_genq_policy_set` is the
+same for a caller of the library.
+
+## Umlauts (FR-006)
+
+The generator writes ä ö ü Ä Ö Ü as their base vowel (the model's characters are the same for every index of the
+text), the letter is drafted and scored as that vowel, and the marks are put last as the person makes theirs:
+measured on the umlauts of their own reference lines (small strokes above the vowel's body, found as the
+dots of i and j are), the median gap above the body, the offset, the size (a dot, a dash: its length), the
+share written before the body, one mark or two and, for two, their distance as a share of the vowel's width.
+With fewer than 3 umlauts of their own the person's i and j dots are used with two marks 0.6 of the vowel's
+width apart (0.3 to 0.9 x-heights; `provenance.generator.quality.um_marks` counts them, and the pooled
+dot habit is used when they have none of those either). Each mark is three points; the left mark is written first
+7 times in 10 (the original's); random numbers (six per umlaut) are the line's, recorded in `--qtrace`.
 
 `--qtrace FILE` writes one JSON object: every draft's chunks, each candidate's x-height, measures,
 rejection and score, the choice, the person's statistics, the random numbers and the line. The

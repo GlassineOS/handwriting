@@ -9,7 +9,9 @@
 #include <sys/stat.h>
 #include <time.h>
 #include "gen.h"
+#include "genal.h"
 #include "genq.h"
+#include "genread.h"
 #include "model.h"
 
 static double now_s(void)
@@ -23,7 +25,8 @@ static void usage(void)
 {
 	fputs("usage: glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT\n"
 	      "           [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG] [--xh EM] [--baseline EM]\n"
-	      "           [--bias B] [--adv P] [--pen P] [--stats FILE] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n", stderr);
+	      "           [--bias B] [--adv P] [--pen P] [--stats FILE]\n"
+	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--keep-rejected] [--score-cut X] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n", stderr);
 }
 
 /* the draft as a sample line (docs/samples.md): em units, the model's unit the x-height xh em, the baseline `base` em down */
@@ -74,8 +77,13 @@ static char *draft_line(const struct hw_gen_draft *d, const char *text, const ch
 		json_object_object_add(qo, "chunks", json_object_new_int(q->chunks));
 		json_object_object_add(qo, "rejected", json_object_new_int(q->rejected));
 		json_object_object_add(qo, "all_rejected", json_object_new_int(q->all_rejected));
+		if (hw_genread_on()) {
+			json_object_object_add(qo, "rej_read", json_object_new_int(q->rej_read));
+			json_object_object_add(qo, "read_chunks", json_object_new_int(q->read_chunks));
+		}
 		json_object_object_add(qo, "off_first", json_object_new_int(q->off_first));
 		json_object_object_add(qo, "dots", json_object_new_int(q->dots));
+		if (q->um_marks) json_object_object_add(qo, "um_marks", json_object_new_int(q->um_marks));
 		json_object_object_add(gen, "quality", qo);
 	}
 	json_object_object_add(pv, "generator", gen);
@@ -127,6 +135,11 @@ int hw_gen_cli(int argc, char **argv)
 	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL };
 	double xh = 0, base = 1.0;      /* xh 0: the writer's own, measured on the reference ink */
 	int bench = 0, reps = 3;
+	const char *recf = NULL;
+	int alm = -1;                   /* letter labels: -1 the default */
+	int misread = 0;
+	double rcut = 0, scut = -1;
+	int keep_rej = 0;
 	for (int i = 0; i < argc; i++) {
 		const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
 		if (!strcmp(a, "--model") && v) model = argv[++i];
@@ -148,6 +161,15 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--trace") && v) tracef = argv[++i];
 		else if (!strcmp(a, "--reps") && v) reps = atoi(argv[++i]);
 		else if (!strcmp(a, "--bench")) bench = 1;
+		else if (!strcmp(a, "--recognizer") && v) recf = argv[++i];
+		else if (!strcmp(a, "--reject-misread")) { misread = 1; if (v && (v[0] == '.' || (v[0] >= '0' && v[0] <= '9'))) rcut = atof(argv[++i]); }
+		else if (!strcmp(a, "--keep-rejected")) keep_rej = 1;
+		else if (!strcmp(a, "--score-cut") && v) scut = atof(argv[++i]);
+		else if (!strcmp(a, "--align") && v) {
+			v = argv[++i];
+			alm = !strcmp(v, "arc") ? HW_GEN_ALIGN_ARC : !strcmp(v, "local") ? HW_GEN_ALIGN_LOCAL : -2;
+			if (alm == -2) { usage(); return 2; }
+		}
 		else { usage(); return 2; }
 	}
 	if (!raw && !drafts_set) o.drafts = HW_GENQ_DRAFTS;
@@ -156,6 +178,23 @@ int hw_gen_cli(int argc, char **argv)
 		return 2;
 	}
 	char err[256];
+	if (recf || alm >= 0) {
+		if (hw_gen_align_use(recf, alm >= 0 ? alm : HW_GEN_ALIGN_LOCAL, err, sizeof err)) {
+			fprintf(stderr, "glassine-handwriting: %s: %s\n", recf, err);
+			return 1;
+		}
+	}
+	if (keep_rej || scut >= 0) {
+		struct hw_genq_policy pol;
+		hw_genq_policy_get(&pol);
+		if (keep_rej) pol.keep_rejected = 1;
+		if (scut >= 0) pol.score_cut = scut;
+		hw_genq_policy_set(&pol);
+	}
+	if (misread && hw_genread_use(recf, lang, rcut, err, sizeof err)) {
+		fprintf(stderr, "glassine-handwriting: reading: %s\n", err);
+		return 1;
+	}
 	char *mp = model_path(model);
 	struct hw_gen *g = NULL;
 	if (!mp || hw_gen_load(&g, mp, err, sizeof err)) {
@@ -237,9 +276,11 @@ int hw_gen_cli(int argc, char **argv)
 		for (int r = 0; r < (bench ? reps : 1); r++) {
 			free(fin.x); free(fin.y); free(fin.end); free(fin.ch); free(fin.per);
 			t0 = now_s();
-			if (hw_genq_write(g, &st, ref, pool, text, &o, &fin, &rep, r ? NULL : qt, err, sizeof err)) {
+			int wr = hw_genq_write(g, &st, ref, pool, text, &o, &fin, &rep, r ? NULL : qt, err, sizeof err);
+			if (wr) {
 				fprintf(stderr, "glassine-handwriting: %s\n", err);
 				hw_genq_ref_free(ref); hw_genq_pool_free(pool); if (qt) fclose(qt);
+				if (wr > 0) rc = 3;     /* not kept (FR-004, FR-005): no line, and not a failure */
 				goto out;
 			}
 			double t = now_s() - t0;
@@ -247,8 +288,8 @@ int hw_gen_cli(int argc, char **argv)
 		}
 		if (qt) fclose(qt);
 		if (bench) {
-			printf("bench\tstyle_ms\t%.1f\tletters_ms\t%.1f\tchunks\t%d\tdrafts\t%d\tthreads\t%d\tbest_ms\t%.1f\tdraw_ms\t%.1f\tselect_ms\t%.1f\n", t_style * 1e3, t_ref * 1e3,
-			       rep.chunks, rep.drafts, o.threads < 1 ? 1 : o.threads, best * 1e3, rep.draw_ms, rep.select_ms);
+			printf("bench\tstyle_ms\t%.1f\tletters_ms\t%.1f\tchunks\t%d\tdrafts\t%d\tthreads\t%d\tbest_ms\t%.1f\tdraw_ms\t%.1f\tselect_ms\t%.1f\tread_ms\t%.1f\tread_chunks\t%d\n", t_style * 1e3, t_ref * 1e3,
+			       rep.chunks, rep.drafts, o.threads < 1 ? 1 : o.threads, best * 1e3, rep.draw_ms, rep.select_ms, rep.read_ms, rep.read_chunks);
 		} else {
 			char *l = draft_line(&fin, text, lang, xh > 0 ? xh : st.xh, base, g, 0, (unsigned long long)o.seed, &rep, o.drafts);
 			puts(l);
