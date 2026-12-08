@@ -3,7 +3,8 @@
 Exports the checkpoint to ONNX (and checks it against the run's evaluation), converts it to
 the recognizer's ghm file, writes README (recipe, data, results) and LICENSES, adds the
 language's prompts.txt, and packs glassine-handwriting-model-LANG-VERSION.tar.gz with a
-.sha512 beside it. The same inputs give the same bytes.
+.sha512 beside it, and the reads the checkpoint makes of the recognizer's fixture ink (refreads.py)
+in NAME.refreads.jsonl for `make check-model REFERENCE=...`. The same inputs give the same bytes.
 """
 
 import argparse
@@ -554,4 +555,14 @@ def main(argv=None):
         for f in FILES:
             shutil.copyfile(stage / f, mdir / f)
         path, sha = pack(stage, name, a.out)
-    print(f"{path}\nsha512 {sha}\nmodel dir {mdir.parent} (make -C recognizer check-model MODEL_DIR=...)")
+        # what the checkpoint's ONNX reads of the recognizer's fixture ink, for check-model to hold
+        # the converted file to (a model reading the reference height; a version 1 model has none)
+        refs = a.out / f"{name}.refreads.jsonl"
+        if suffix:
+            from .refreads import refreads, write
+            write(refs, refreads(onnx, alphabet))
+    print(f"{path}\nsha512 {sha}\nmodel dir {mdir.parent}")
+    if suffix:
+        print(f"reference reads {refs}\n(make -C recognizer check-model MODEL_DIR={mdir.parent} REFERENCE={refs})")
+    else:
+        print("(make -C recognizer check-model MODEL_DIR=...)")

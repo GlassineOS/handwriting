@@ -38,13 +38,16 @@ check: $(OUT)/test-engine $(OUT)/glassine-handwriting
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_neaten.py
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_relay.py
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_setword.py
+	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_check_model.py
 	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/test_local.py
 
 # with a trained model: MODEL_DIR holds en/recognizer.ghm (tools/onnx2ghm.py); check_model.py
-# also runs the contract tests with it (test_recognizer.py Contract, the size given to a version 2 model)
+# also runs the contract tests with it (test_recognizer.py Contract, the size given to a version 2 model).
+# REFERENCE: the reads of the model before conversion (glassine-train refreads; release writes it
+# beside the tarball): the converted model must read the fixture ink the same
 check-model: $(OUT)/glassine-handwriting
-	@test -n "$(MODEL_DIR)" || { echo "make check-model MODEL_DIR=dir (with en/recognizer.ghm)"; exit 2; }
-	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/check_model.py $(MODEL_DIR)
+	@test -n "$(MODEL_DIR)" || { echo "make check-model MODEL_DIR=dir [REFERENCE=READS.jsonl] (with en/recognizer.ghm)"; exit 2; }
+	HW_BIN=$(OUT)/glassine-handwriting $(PY) tests/check_model.py $(MODEL_DIR) $(if $(REFERENCE),--reference $(REFERENCE))
 
 install: $(OUT)/glassine-handwriting
 	install -Dm755 $(OUT)/glassine-handwriting $(DESTDIR)$(PREFIX)/bin/glassine-handwriting

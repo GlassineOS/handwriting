@@ -1075,8 +1075,12 @@ def main(argv=None):
     if argv[:1] == ["release"]:  # its own options: glassine-train release --help
         from .release import main as release
         return release(argv[1:])
+    if argv[:1] == ["refreads"]:
+        from .refreads import main as refreads
+        return refreads(argv[1:])
     ap = argparse.ArgumentParser(prog="glassine-train", epilog="glassine-train release --help: "
-                                 "a trained run as a base model package (models/README.md)")
+                                 "a trained run as a base model package (models/README.md); "
+                                 "glassine-train refreads: the reference reads of check-model")
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("data", help="fetch text, render train/val/test datasets")
     d.add_argument("--train-lines", type=int, default=300_000)
