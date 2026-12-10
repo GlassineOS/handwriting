@@ -161,6 +161,19 @@ class Generating(KitCase):
         self.assertEqual(st["generator"][0], "usable")
         self.assertEqual(st["state"], ["ready"])
 
+    def test_style_from_the_longest_texts(self):
+        """the style is worked out from the longest real texts with small letters, not held back, at most 40"""
+        self.samples(80)
+        self.run_kit("--max-lines", "1")
+        meta = (self.kit_dir() / "meta").read_text().splitlines()
+        chosen = set(next(ln for ln in meta if ln.startswith("s\t")).split("\t")[2].split(","))
+        text = {r[0]: r[5] for r in self.ids()}
+        ok = {i for i, t in text.items() if not held(i) and any(c in "acemnorsuvwxz" for c in t)}
+        self.assertEqual(len(chosen), 40)
+        self.assertLessEqual(chosen, ok)
+        shortest = min(len(text[i]) for i in chosen)
+        self.assertTrue(all(len(text[i]) <= shortest for i in ok - chosen))
+
     def test_generated_ink_is_refused_as_a_sample_a_style_or_a_contribution(self):
         self.samples(30)
         self.run_kit("--max-lines", "1")
