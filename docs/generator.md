@@ -77,8 +77,11 @@ byte-identical to the one-vector style) keeps, per character class, the mean of 
 and their number (`hw_gen_style.wc`, `wcn`; classes below `HW_GEN_PLCLASS`). At a decoder step whose current character has at
 least one reference occurrence the style input is `(1-A) w + A w_class`, in the direct copy and in the `cb . w` term;
 other characters keep `w`. `hw_gen_opts.per_letter` carries it; `GLASSINE_HW_GEN_PER_LETTER=A` sets it where no option is
-given (the quality steps in `genq.c`, so the kit reaches it). Experimental: it is not part of the recipe, not trained for
-(the decoder saw `w` only), and not measured to help. After the idea of conditioning on per-character style in
+given (the quality steps in `genq.c`, so the kit reaches it). Experimental: it is not part of the recipe and the default stays 0.
+The shipped decoder saw `w` only. A training round with a style vector per step (the class vectors mixed in per line, same file
+format) did not make the style carry more of the writer than a control trained equally long with `w` alone, so no model is
+shipped for it. The torch reference has it too (`genref.style_classes`, `genref.per_letter`, a style vector per step in
+`Generator.dec_in`), and `tests/test-gen.c` holds the engine's class vectors and its decoding with them to that reference. After the idea of conditioning on per-character style in
 Kotani, Tellex and Tompkin, "Generating Handwriting via Decoupled Style Descriptors", ECCV 2020; this is our own implementation.
 
 ## The model file (ghg, version 1)
