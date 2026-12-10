@@ -32,6 +32,7 @@
 #include "gen.h"
 #include "gen_int.h"
 #include "genq.h"
+#include "genread.h"
 #include "kit.h"
 #include "model.h"
 #include "recog.h"
@@ -130,6 +131,11 @@ static long conf_num(const char *key, long def)
 
 long hw_kit_minutes(void) { return conf_num("generation_minutes", HW_KIT_MINUTES); }
 long hw_kit_mib(void) { return conf_num("generation_mib", HW_KIT_MIB); }
+int hw_kit_reading(void)
+{
+	char v[16];
+	return hw_conf_get("generation_read", v, sizeof v) && !strcmp(v, "on");
+}
 
 void hw_kit_generator_dir(char *out, size_t n)
 {
@@ -1157,6 +1163,9 @@ int hw_kit_run(const struct hw_kit_opts *o)
 		if (sc && *sc) pol.score_cut = atof(sc);
 		hw_genq_policy_set(&pol);
 	}
+	/* the reading check (FR-005, setting `generation_read`): a chunk the base model reads too far from its text is not kept */
+	if (hw_kit_reading() && hw_genread_use(NULL, base, 0, err, sizeof err))
+		fprintf(stderr, "glassine-handwriting: kit %s: reading: %s (lines are written without it)\n", o->lang, err);
 	if (hw_genq_ref_build(g, pool, ss, nss, &w.ref, err, sizeof err)) {
 		fprintf(stderr, "glassine-handwriting: kit %s: the letters: %s\n", o->lang, err);
 		snprintf(k.stop, sizeof k.stop, "style"); k.stoptime = (long long)time(NULL);
