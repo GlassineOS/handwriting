@@ -136,6 +136,10 @@ in your hand (spec 007 FR-035).
   adaptation is kept only when its character error on the held-back real samples is lower than that of
   the head in use, as before; when one with generated lines does not pass, one from real samples
   alone is tried before the run fails.
+- **FR-008a**: A kit's style is worked out from the person's everyday writing, of any quality, as the
+  recognizer meets it: the longest of their usable real samples, whatever they marked as nicest or
+  chose. It is not the style of writing shown as theirs (spec 007 FR-006a), which prefers their nicest
+  writing; ink that teaches the recognizer only their best hand would teach it less of the hand it reads.
 - **FR-009**: Kits belong to the base model of the adaptation they serve, as adaptations do (spec 001
   FR-009), and serve every language that reads with it. A kit holds lines in the languages the base
   model reads, with texts from the person's own prompts and words and from text of those languages,

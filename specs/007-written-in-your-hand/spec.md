@@ -120,6 +120,8 @@ GlassineOS/planner spec 002), **When** an appointment made on a phone arrives, *
 title is shown written in a hand that is plainly not the person's. **When** the person writes
 after it with the pen, **Then** their words are their ink beside it; a word they change in text
 mode is theirs from then on (their font, or their hand with Scenario 3's setting).
+**When** the person chose to see that calendar in their own hand, **Then** the title is written in
+their hand instead, from their nicest writing (FR-006a), and is still generated ink, marked as such.
 
 ### Scenario 6 – Without the generator (Priority: P1)
 
@@ -210,6 +212,14 @@ reaches a contribution.
   allow, whole words and sentences. Never from a guest's store, from generated or neatened ink,
   or from a private field. No step of it happens anywhere but on the device: the generator ships
   ready, and only the style is learned, from the samples where they are.
+- **FR-006a**: Writing shown as the person's that they did not write (letters in your style, typed words
+  in your hand, text in your hand, text from elsewhere the person chose to see in their hand, FR-026)
+  is written in a style that prefers
+  the writing they rated as their nicest, as the best version of their letters does (spec 003 FR-035):
+  samples written to "Write it your best", with a letter marked as a favourite, or chosen in "Which one
+  is nicer?" count for more, quick ones and ones not chosen for less, and a sample with a letter left
+  out with its variant is not used; longer texts still count for more than short ones. Their everyday
+  writing, of any quality, is what teaches the recognizer (spec 010 FR-008a).
 - **FR-007**: The style is worked out under the conditions of adaptation (spec 001 FR-009:
   charging and idle, or when the person asks on the font page), at the lowest priority, with its
   progress shown and the device usable meanwhile. It is worked out again when samples were added
@@ -326,7 +336,8 @@ reaches a contribution.
   letters drawn as ink), and plainly not anyone's own: neat, upright and even.
 - **FR-026**: An app can hand a writing region text as **from elsewhere** (spec 005 FR-025: with
   its value and saved state, or the text alone), and ask for text from elsewhere to be shown in
-  another hand. Each word keeps that mark until the person changes it in text mode: a changed or
+  another hand or in the person's own hand (the style of FR-006a; for text they chose to see as theirs,
+  such as a calendar of their own, GlassineOS/planner spec 002). Each word keeps that mark until the person changes it in text mode: a changed or
   added word is the person's (their font, or FR-018), and ink written into the region is the
   person's ink as always. The mark is a style attribute of the words (spec 008 FR-019) and
   part of the saved state, so it survives the app being closed
@@ -427,7 +438,7 @@ reaches a contribution.
 | Handwriting capabilities (generator usable, style ready, another hand available) | owned | additive | spec 004 FR-003 |
 | Sample format (generated ink refused or marked) | owned | minor bump of v1 | docs/samples.md |
 | Autograph and neatening | owned by spec 003, extended where it points here | — | spec 003 |
-| Text from elsewhere in another hand | consumed by GlassineOS/planner spec 002 (synced entries) | — | planner spec 002 |
+| Text from elsewhere in another hand or the person's | consumed by GlassineOS/planner spec 002 (synced entries, per calendar) | — | planner spec 002 |
 | System packages (installing and removing the generator) | consumed | — | GlassineOS/shell settings |
 
 ## Device scope and risk
