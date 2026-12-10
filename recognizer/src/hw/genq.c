@@ -750,6 +750,7 @@ static int find_marks(const struct prep *P, size_t c, unsigned char *used, struc
 }
 
 /* the gaps between consecutive words (left edge of the next less the right edge of the one), dot strokes left out; -> count */
+#define WORD_GAP_MIN (-1.0)    /* x-heights: writers overlap words a little, a wrapped row is several x-heights back */
 static size_t word_gaps(const struct prep *P, const unsigned char *used, double *ext)
 {
 	int nw = P->nwords;
@@ -768,7 +769,8 @@ static size_t word_gaps(const struct prep *P, const unsigned char *used, double 
 		}
 	}
 	for (int w = 0; w + 1 < nw; w++)
-		if (has[w] && has[w + 1]) ext[ne++] = L[w + 1] - R[w];
+		/* a next word that starts far left of the one before is on the next row of a wrapped sample, not a gap */
+		if (has[w] && has[w + 1] && L[w + 1] - R[w] > WORD_GAP_MIN) ext[ne++] = L[w + 1] - R[w];
 	free(L); free(R); free(has);
 	return ne;
 }

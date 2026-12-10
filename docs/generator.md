@@ -150,7 +150,7 @@ original drew 12):
    `provenance.generator.quality.all_rejected`); with `--drop-rejected` the piece is not kept (below).
 5. **Spacing.** The chosen chunks (one per word, so every space of the text) are put side by side, then each chunk after the first is moved so its
    gap to the one before is a word gap drawn from the person's own (left edge of a word less right
-   edge of the one before, dot strokes left out, at least 0.2 x-heights). With no gap measured on the
+   edge of the one before, dot strokes left out; a gap of -1 x-height or less is the next row of a wrapped sample and is not counted; at least 0.2 x-heights). With no gap measured on the
    samples (single-word lines) the generator's own 0.9 join stays.
 6. **Dots.** Every i and j without a dot stroke near its body (a small stroke, 0.5 x-heights at most,
    0.05 to 1.5 above the body, within 0.4 of its x range) gets one: three points, the person's median
