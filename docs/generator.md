@@ -57,12 +57,14 @@ standardised) gives a vector per character; their weighted mean is the style vec
 descender heights, letter width, slant, with a presence flag for each) is measured from the same
 chunks.
 
-**Text.** The text is split at spaces into chunks of whole words of at most 10 characters.
-Each chunk is written after the primer `so`, which is dropped again. The decoder reads the
+**Text.** The text is split at spaces into chunks of one word each (the model draws the space
+between words too narrow and words merge, so the gap is left to the spacing step). A word longer than
+10 characters is a chunk of its own, as before; only a word of more than 46 characters less the
+primer is refused. Each chunk is written after the primer `so`, which is dropped again. The decoder reads the
 current, previous and next character, the style vector and the descriptor, and per step emits
 a mixture over the next point (20 mixtures), a pen-lift and an advance probability. The pointer
 moves to the next character when the advance probability passes its threshold or after 130
-points. Chunks are placed left to right 0.9 x-heights apart. `hw_gen_draw` returns each draft
+points. Chunks (words) are placed left to right 0.9 x-heights apart. `hw_gen_draw` returns each draft
 with the character every point belongs to.
 
 **Kernels.** The summation order does not depend on the batch size, so up to 16 drafts are decoded
@@ -122,7 +124,7 @@ recognizer's reading (optional) and FR-006's marks over umlauts (below). Not yet
 punctuation, and the counting of pieces that were not kept on a page (the line's caller counts the exit 3).
 
 The default of `generate` follows the recipe the owner judged best in a blind test (recipe S),
-step for step. Per chunk (whole words of at most 10 characters), with `--drafts` drafts (8; the
+step for step. Per chunk (one word; the thresholds below were measured on chunks of up to 10 characters, which one-word chunks are a subset of), with `--drafts` drafts (8; the
 original drew 12):
 
 1. **Drafts.** The decoder writes the piece `N` times (draft numbers 0 .. N-1); each chunk of each
@@ -146,7 +148,7 @@ original drew 12):
    number on a tie; a chunk with no scorable letter scores 0.
 4. **Fallback.** A chunk every draft of which is rejected keeps them all for step 3 (recipe S; counted:
    `provenance.generator.quality.all_rejected`); with `--drop-rejected` the piece is not kept (below).
-5. **Spacing.** The chosen chunks are put side by side, then each chunk after the first is moved so its
+5. **Spacing.** The chosen chunks (one per word, so every space of the text) are put side by side, then each chunk after the first is moved so its
    gap to the one before is a word gap drawn from the person's own (left edge of a word less right
    edge of the one before, dot strokes left out, at least 0.2 x-heights). With no gap measured on the
    samples (single-word lines) the generator's own 0.9 join stays.

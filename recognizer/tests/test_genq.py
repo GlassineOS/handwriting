@@ -25,7 +25,7 @@ sys.path.insert(0, str(HERE))
 import mkgq  # noqa: E402
 import mkrefs  # noqa: E402
 
-TEXTS = ["hello little jolly world", "jig is a fine pin", "wow it is big and bright", "quick brown fox jumps"]
+TEXTS = ["hello little jolly world", "jig is an fine pin", "wow it is big and bright", "quick brown fox jumps"]
 # recipe S's policy: every piece is kept (the default keeps a chunk's rejected drafts; the consistency cut is off here)
 RECIPE = ("--score-cut", "0")
 
@@ -196,7 +196,7 @@ class Quality(unittest.TestCase):
 
     def test_a_piece_without_a_consistent_draft_is_not_kept(self):
         # the spec's default: no draft of a chunk good enough, the piece is not kept: exit 3, no line, counted by the caller
-        seen = dict(rejected=0, kept=0, cut=0)
+        seen = dict(rejected=0, kept=0, cut=0, default=0)
         for text in TEXTS:
             for seed in range(1, 7):
               for nd in ("1", "3", "8"):
@@ -303,7 +303,7 @@ class Quality(unittest.TestCase):
                 self.assertGreaterEqual(sum(1 for k in s["spans"][ci] if len(s["strokes"][k]) == 3), 2, text[ci])
 
     def test_words_are_spaced_as_the_person_spaces_them(self):
-        T = self.trace("quick brown fox jumps over", 3)
+        T = self.trace("quack brown fox hunts over", 3)
         self.assertGreaterEqual(len(T["wgaps"]), 1)
         self.assertEqual(len(T["gap_draws"]), T["nchunks"] - 1)
         for i in T["gap_draws"]:
@@ -317,6 +317,29 @@ class Quality(unittest.TestCase):
                     lo[k] = min(lo.get(k, x), x)
                     hi[k] = max(hi.get(k, x), x)
         for k in range(1, T["nchunks"]):
+            g = (lo[k] - hi[k - 1]) / T["xh"]
+            self.assertAlmostEqual(g, max(0.2, T["wgaps"][int(T["gap_draws"][k - 1])]), places=3)
+
+    def test_every_word_is_its_own_chunk_and_its_gap_is_the_persons(self):
+        # short words that used to share a chunk (at most 10 characters): the model drew their space, too narrow;
+        # now each word is a chunk and the gap to the one before is drawn from the person's own gaps
+        text = "hello an old fox hunts"
+        words = text.split(" ")
+        T = self.trace(text, 5)
+        self.assertEqual(T["nchunks"], len(words))
+        self.assertEqual(len(T["gap_draws"]), len(words) - 1)
+        pos = 0
+        for w, ch in zip(words, T["chunks"]):
+            self.assertEqual((ch["first"], ch["last"]), (pos, pos + len(w)), w)
+            pos += len(w) + 1
+        fin = T["final"]
+        lo, hi = {}, {}
+        for x, c in zip(fin["x"], fin["ch"]):
+            for k, ch in enumerate(T["chunks"]):
+                if ch["first"] <= c < ch["last"]:
+                    lo[k] = min(lo.get(k, x), x)
+                    hi[k] = max(hi.get(k, x), x)
+        for k in range(1, len(words)):
             g = (lo[k] - hi[k - 1]) / T["xh"]
             self.assertAlmostEqual(g, max(0.2, T["wgaps"][int(T["gap_draws"][k - 1])]), places=3)
 
@@ -336,14 +359,14 @@ class Quality(unittest.TestCase):
         # the random model draws i and j without dots now and then: the person's habit (measured on their samples, pooled if
         # they have too few) gives them one, three points, drawn after the body's last stroke or before its first
         for seed in range(1, 12):
-            T = self.trace("jig is a fine pin", seed)
+            T = self.trace("jig is an fine pin", seed)
             if T["dot_draws"]:
                 break
         else:
             self.fail("no missing dot in 11 tries")
         self.assertEqual(len(T["dot_draws"]) % 4, 0)
         self.assertIn("gap", T["dots"])
-        s = json.loads(self.gen(text="jig is a fine pin", seed=seed).stdout)
+        s = json.loads(self.gen(text="jig is an fine pin", seed=seed).stdout)
         self.assertEqual(s["provenance"]["generator"]["quality"]["dots"], len(T["dot_draws"]) // 4)
         # the restored dot is three points, a stroke of the i or j's own
         n3 = sum(1 for c, sp in enumerate(s["spans"]) if s["text"][c] in "ij" for k in sp if len(s["strokes"][k]) == 3)

@@ -39,7 +39,7 @@ struct hw_gen_recipe {
 	float adv, pen;                 /* thresholds on the advance and pen-lift probabilities */
 	float maxpc;                    /* points per character at most (the advance is forced) */
 	float ref_chars, ref_points;    /* a reference chunk: characters, points at most */
-	float gen_chars;                /* a text's chunk: characters at most (whole words) */
+	float gen_chars;                /* a reference chunk's words are grouped to this many characters at most when a text's chunks are one word each (kept for the file format) */
 	float gap;                      /* between chunks, x-heights */
 	float step;                     /* point spacing of reference ink, x-heights */
 	float enc_points;               /* the encoder's segment, points at most */
@@ -129,8 +129,8 @@ struct hw_gen_draft {
 	int *ch;
 	int *per;
 	int ok;                         /* 0: nothing usable came out */
-	/* the chunks it was written in (whole words of at most gen_chars characters, placed one after the other):
-	 * chunk c holds the points cpt[c] .. cpt[c+1] and the text's code points cfirst[c] .. clast[c] (spaces between its words included) */
+	/* the chunks it was written in (one word each, placed one after the other):
+	 * chunk c holds the points cpt[c] .. cpt[c+1] and the text's code points cfirst[c] .. clast[c]  */
 	size_t nchunks;
 	int *cpt, *cfirst, *clast;
 };

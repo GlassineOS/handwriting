@@ -1379,8 +1379,7 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 			np++;
 		}
 	}
-	int maxchunk = (int)r->gen_chars;
-	/* words (indices into the text), grouped */
+	/* words (indices into the text), one chunk each */
 	struct tchunk *tc = NULL;
 	size_t ntc = 0, tcap = 0;
 	int ret = -1;
@@ -1399,20 +1398,20 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 		while (j < nch && cps[j] != ' ') j++;
 		int wl = (int)(j - i);
 		if (wl + np > HW_GEN_MAXNC - 2) { snprintf(err, errlen, "a word of %d characters doesn't fit", wl); goto done; }
-		struct tchunk *cur = ntc ? &tc[ntc - 1] : NULL;
-		if (!cur || cur->n + wl > maxchunk) {
-			if (ntc == tcap) {
-				tcap = tcap ? tcap * 2 : 8;
-				struct tchunk *p = realloc(tc, tcap * sizeof *p);
-				if (!p) { snprintf(err, errlen, "out of memory"); goto done; }
-				tc = p;
-			}
-			cur = &tc[ntc++];
-			cur->n = 0;
+		/* One word, one chunk: the model draws a space between words too narrow, so the gap is left to the spacing
+		 * step (the person's own word gaps in genq, gen.gap in hw_gen_draw). A word longer than gen_chars is a chunk
+		 * of its own as it always was (an error only above HW_GEN_MAXNC - 2 less the primer). */
+		if (ntc == tcap) {
+			tcap = tcap ? tcap * 2 : 8;
+			struct tchunk *p = realloc(tc, tcap * sizeof *p);
+			if (!p) { snprintf(err, errlen, "out of memory"); goto done; }
+			tc = p;
 		}
+		struct tchunk *cur = &tc[ntc++];
+		cur->n = 0;
 		for (size_t q = i; q < j; q++) {
 			cur->c[cur->n] = (int)q;
-			cur->spb[cur->n] = (q == i && cur->n > 0) ? 1 : 0;
+			cur->spb[cur->n] = 0;
 			cur->n++;
 		}
 		i = j;
