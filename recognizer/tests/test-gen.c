@@ -326,6 +326,39 @@ int main(int argc, char **argv)
 		hw_gen_drafts_free(s1, 1);
 		hw_gen_drafts_free(big, 21);
 	}
+	/* per-letter style (experimental): 0 is the default, byte for byte; 1 changes a text that shares letters with the references
+	 * and only that (a text of letters without reference occurrences, primer included, is unchanged) */
+	{
+		struct hw_gen_opts z = o, one = o;
+		z.per_letter = 0; one.per_letter = 1;
+		CHECK(!hw_gen_draw(g, &st, text, &z, &s1, err, sizeof err), "draw per-letter 0");
+		for (int i = 0; i < 5; i++) same_draft(&a[i], &s1[i], "per-letter 0 against the default");
+		hw_gen_drafts_free(s1, 5);
+		struct hw_gen_draft *p1;
+		int nref = 0;
+		for (size_t q = 0; q < hw_gen_nchars(g); q++) nref += st.wcn[hw_gen_class(g, hw_gen_char(g, q))] > 0;
+		CHECK(nref > 0, "no letter of the references has a vector");
+		CHECK(!hw_gen_draw(g, &st, text, &one, &p1, err, sizeof err), "draw per-letter 1: %s", err);
+		int diff = 0;
+		for (int i = 0; i < 5; i++) diff += p1[i].n != a[i].n || memcmp(p1[i].x, a[i].x, a[i].n * 4);
+		CHECK(diff >= 3, "per-letter 1 changed %d of 5 drafts of a text that shares letters", diff);
+		hw_gen_drafts_free(p1, 5);
+		char free_txt[64] = "", prim[2] = "";
+		size_t m = 0;
+		for (size_t q = 0; q < hw_gen_nchars(g) && m < 20; q++) {
+			uint32_t cp = hw_gen_char(g, q);
+			if (cp < 0x80 && !st.wcn[hw_gen_class(g, cp)]) { if (!prim[0]) prim[0] = (char)cp; else if (m < 12) free_txt[m++] = (char)cp; }
+		}
+		if (prim[0] && m >= 2) {
+			struct hw_gen_opts zf = z, of = one;
+			zf.primer = of.primer = prim;
+			struct hw_gen_draft *f0, *f1;
+			CHECK(!hw_gen_draw(g, &st, free_txt, &zf, &f0, err, sizeof err), "draw unshared 0: %s", err);
+			CHECK(!hw_gen_draw(g, &st, free_txt, &of, &f1, err, sizeof err), "draw unshared 1: %s", err);
+			for (int i = 0; i < 5; i++) same_draft(&f0[i], &f1[i], "per-letter 1, no shared letter");
+			hw_gen_drafts_free(f0, 5); hw_gen_drafts_free(f1, 5);
+		} else fprintf(stderr, "per-letter: every letter of the test model is in the references; unshared case skipped\n");
+	}
 	/* what it refuses */
 	{
 		struct hw_gen_draft *x;

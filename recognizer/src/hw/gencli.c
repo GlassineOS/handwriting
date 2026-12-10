@@ -26,7 +26,7 @@ static void usage(void)
 {
 	fputs("usage: glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT\n"
 	      "           [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG] [--xh EM] [--baseline EM]\n"
-	      "           [--bias B] [--adv P] [--pen P] [--stats FILE]\n"
+	      "           [--bias B] [--adv P] [--pen P] [--per-letter A] [--stats FILE]\n"
 	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--drop-rejected] [--score-cut X] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n", stderr);
 }
 
@@ -133,7 +133,7 @@ int hw_gen_cli(int argc, char **argv)
 {
 	const char *model = NULL, *refs = NULL, *text = NULL, *lang = "en", *tracef = NULL, *qtracef = NULL, *statsf = NULL;
 	int raw = 0, drafts_set = 0;
-	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL };
+	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, 0 };
 	double xh = 0, base = 1.0;      /* xh 0: the writer's own, measured on the reference ink */
 	int bench = 0, reps = 3;
 	const char *recf = NULL;
@@ -152,6 +152,7 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--qtrace") && v) qtracef = argv[++i];
 		else if (!strcmp(a, "--raw")) raw = 1;
 		else if (!strcmp(a, "--seed") && v) o.seed = strtoull(argv[++i], NULL, 10);
+		else if (!strcmp(a, "--per-letter") && v) { o.per_letter = (float)atof(argv[++i]); if (!(o.per_letter >= 0 && o.per_letter <= 1)) { usage(); return 2; } }
 		else if (!strcmp(a, "--first") && v) o.first = atoi(argv[++i]);
 		else if (!strcmp(a, "--threads") && v) o.threads = atoi(argv[++i]);
 		else if (!strcmp(a, "--xh") && v) xh = atof(argv[++i]);
@@ -312,6 +313,7 @@ int hw_gen_cli(int argc, char **argv)
 		hw_gen_drafts_free(dr, (size_t)o.drafts);
 		dr = NULL;
 		t0 = now_s();
+		if (!(o.per_letter > 0)) o.per_letter = hw_gen_per_letter_env();
 		if (hw_gen_draw(g, &st, text, &o, &dr, err, sizeof err)) { fprintf(stderr, "glassine-handwriting: %s\n", err); goto out; }
 		double t = now_s() - t0;
 		if (!r || t < t_draw) t_draw = t;

@@ -1129,6 +1129,7 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 	memset(rep, 0, sizeof *rep);
 	memset(out, 0, sizeof *out);
 	struct hw_gen_opts o = *opts;
+	if (!(o.per_letter > 0)) o.per_letter = hw_gen_per_letter_env();     /* experimental; the kit reaches it this way */
 	if (o.drafts < 1) o.drafts = HW_GENQ_DRAFTS;
 	int nd = o.drafts;
 	rep->drafts = nd;

@@ -69,6 +69,18 @@ with the character every point belongs to.
 in lockstep (and spread over threads) with the result of decoding each alone. Per-job random numbers
 come from the seed, the draft's number and the chunk.
 
+## Per-letter style (experimental)
+
+The style encoder gives one vector per reference character, at the character's last point; the engine averages them
+into one `w` for the whole line, so a person's own y or G is averaged away. `--per-letter A` (A in [0,1], default 0,
+byte-identical to the one-vector style) keeps, per character class, the mean of those vectors (scaled by `bn_s`/`bn_t` like `w`)
+and their number (`hw_gen_style.wc`, `wcn`; classes below `HW_GEN_PLCLASS`). At a decoder step whose current character has at
+least one reference occurrence the style input is `(1-A) w + A w_class`, in the direct copy and in the `cb . w` term;
+other characters keep `w`. `hw_gen_opts.per_letter` carries it; `GLASSINE_HW_GEN_PER_LETTER=A` sets it where no option is
+given (the quality steps in `genq.c`, so the kit reaches it). Experimental: it is not part of the recipe, not trained for
+(the decoder saw `w` only), and not measured to help. After the idea of conditioning on per-character style in
+Kotani, Tellex and Tompkin, "Generating Handwriting via Decoupled Style Descriptors", ECCV 2020; this is our own implementation.
+
 ## The model file (ghg, version 1)
 
 Little-endian. A 64-byte header: `GHGN`, then fifteen 32-bit unsigned integers: version (1),

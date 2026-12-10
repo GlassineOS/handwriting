@@ -51,6 +51,18 @@ class Generate(unittest.TestCase):
         return run("--model", str(self.model), "--style", str(self.refs), "--text", text, "--drafts", str(drafts),
                    "--seed", str(seed), *extra, ok=ok)
 
+    def test_per_letter(self):
+        # experimental: 0 is the default byte for byte (flag and environment), 1 changes the text's letters
+        base = self.gen().stdout
+        self.assertEqual(self.gen(extra=("--per-letter", "0")).stdout, base)
+        self.assertNotEqual(self.gen(extra=("--per-letter", "1")).stdout, base)
+        self.assertNotEqual(self.gen(extra=("--per-letter", "0.5")).stdout, base)
+        env = dict(os.environ, GLASSINE_HW_GEN_PER_LETTER="1")
+        p = subprocess.run([BIN, "generate", "--raw", "--model", str(self.model), "--style", str(self.refs), "--text", "hello world",
+                            "--drafts", "3", "--seed", "5"], capture_output=True, text=True, env=env)
+        self.assertEqual(p.stdout, self.gen(extra=("--per-letter", "1")).stdout)
+        self.assertEqual(self.gen(extra=("--per-letter", "2"), ok=False).returncode, 2)
+
     def test_sample_format(self):
         out = self.gen().stdout.splitlines()
         self.assertEqual(len(out), 3)

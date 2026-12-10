@@ -25,6 +25,7 @@
 #define HW_GEN_NDSC 13                  /* the descriptor: the writer's measured proportions */
 #define HW_GEN_MAXNC 48                 /* characters in one decoder job, primer included */
 #define HW_GEN_MAXCLASS 1024
+#define HW_GEN_PLCLASS 256              /* classes (below this index) the per-letter style keeps a vector for */
 #define HW_GEN_LAYERS 2
 
 struct hw_gen_cfg {
@@ -66,6 +67,10 @@ struct hw_gen_style {
 	float dsc[HW_GEN_NDSC];         /* the descriptor */
 	unsigned nchunks, nchars, npoints;
 	double xh;                      /* the writer's x-height in the samples' units: the model's unit (hw_gen_style only) */
+	/* experimental per-letter style (opts->per_letter; docs/generator.md): per character class (index below
+	 * HW_GEN_PLCLASS) the mean of the reference characters' encoder estimates, scaled like w, and their number */
+	float wc[HW_GEN_PLCLASS][HW_GEN_MAXW];
+	unsigned wcn[HW_GEN_PLCLASS];
 };
 
 /* One chunk of reference ink in the model's frame: x-heights, y up from the baseline, x from
@@ -117,7 +122,12 @@ struct hw_gen_opts {
 	const char *primer;             /* NULL: the file's */
 	void (*trace)(void *arg, const struct hw_gen_trace_job *j);
 	void *trace_arg;
+	float per_letter;               /* experimental, in [0,1]: 0 (default) the one style vector; A: at a step whose character the references
+	                                 * hold, (1-A) w + A w_class (docs/generator.md "Per-letter style") */
 };
+
+/* GLASSINE_HW_GEN_PER_LETTER=A (experiment): A clamped to [0,1], 0 if unset or not a number */
+float hw_gen_per_letter_env(void);
 
 /* One draft: a line of ink in the frame of the style (x-heights, y up from the baseline, from
  * x = 0); ch[i] the index (code points of the text) of the character point i belongs to;
@@ -152,6 +162,7 @@ struct hw_gen_job {
 	uint64_t stream;
 	const float *u, *z;
 	long nnoise;
+	const float *wk;                /* NULL, or nc rows of HW_GEN_MAXW: the style vector of each character (replaces w) */
 };
 
 struct hw_gen_run {

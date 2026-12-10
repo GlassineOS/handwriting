@@ -606,7 +606,7 @@ static int decode_batch(const struct hw_gen *g, const struct hw_gen_job **jobs, 
 		if (!d->G[b]) { ok = 0; break; }
 		for (int k = 0; k < j->nc; k++) {
 			int cur = j->ids[k], prv = k > 0 ? j->ids[k - 1] : 0, nxt = k < j->nc - 1 ? j->ids[k + 1] : 0;
-			static_gates(g, j->w, j->dsc, cur, prv, nxt, d->G[b] + (size_t)k * G4);
+			static_gates(g, j->wk ? j->wk + (size_t)k * HW_GEN_MAXW : j->w, j->dsc, cur, prv, nxt, d->G[b] + (size_t)k * G4);
 		}
 		d->gp[b] = d->G[b];
 		uint64_t s = j->stream;
@@ -738,7 +738,8 @@ static void gemm_t(const struct mat *M, const float *X, int ldx, long T, float *
 }
 
 /* the sum of the per-character estimates over one segment and how many; 0, or -1 (memory) */
-static int enc_sum(const struct hw_gen *g, const float *x, const int *cid, const float *re, long T, float *sum, double *n)
+static int enc_sum(const struct hw_gen *g, const float *x, const int *cid, const float *re, long T, float *sum, double *n,
+		   float *csum, unsigned *ccnt)
 {
 	const int E = (int)g->c.ehid, emb = (int)g->c.emb, wd = (int)g->c.wdim;
 	const int ldin = pad16(4 + emb), Ep = pad16(E), E2 = pad16(2 * E);
@@ -778,6 +779,11 @@ static int enc_sum(const struct hw_gen *g, const float *x, const int *cid, const
 		gemv(&g->e_out, 0, wd, cat, E2, u, wd, 0, 1);
 		for (int j = 0; j < wd; j++) sum[j] += u[j] + g->e_out_b[j];
 		*n += 1;
+		if (csum && cid[t] >= 2 && cid[t] < HW_GEN_PLCLASS) {
+			float *cs = csum + (size_t)cid[t] * HW_GEN_MAXW;
+			for (int j = 0; j < wd; j++) cs[j] += u[j] + g->e_out_b[j];
+			ccnt[cid[t]]++;
+		}
 	}
 	free(xin); free(hh); free(gf); free(gb); free(hf); free(hb); free(gt); free(c); free(h); free(cat); free(u);
 	return 0;
@@ -786,7 +792,7 @@ static int enc_sum(const struct hw_gen *g, const float *x, const int *cid, const
 int hw_gen_encode(const struct hw_gen *g, const float *x, const int *cid, const float *re, long T, float *pooled, float *w)
 {
 	double n;
-	if (T < 1 || enc_sum(g, x, cid, re, T, pooled, &n)) return -1;
+	if (T < 1 || enc_sum(g, x, cid, re, T, pooled, &n, NULL, NULL)) return -1;
 	for (uint32_t j = 0; j < g->c.wdim; j++) {
 		pooled[j] /= (float)(n > 1 ? n : 1);
 		w[j] = pooled[j] * g->bn_s[j] + g->bn_t[j];
@@ -1297,14 +1303,17 @@ int hw_gen_style_chunks(const struct hw_gen *g, const struct hw_gen_chunk *C, si
 	memset(out, 0, sizeof *out);
 	if (!nc) { snprintf(err, errlen, "no reference ink"); return -1; }
 	float tot[HW_GEN_MAXW] = { 0 }, sum[HW_GEN_MAXW];
+	float *csum = calloc((size_t)HW_GEN_PLCLASS * HW_GEN_MAXW, sizeof *csum);
+	unsigned ccnt[HW_GEN_PLCLASS] = { 0 };
 	double cnt = 0;
+	if (!csum) { snprintf(err, errlen, "out of memory"); return -1; }
 	size_t a = 0;
 	while (a < nc) {
 		size_t b = a, np = 0;
 		while (b < nc && (b == a || np + C[b].n <= (size_t)g->r.enc_points)) { np += C[b].n; b++; }
 		float *x = malloc(np * 4 * sizeof *x), *re = malloc(np * sizeof *re);
 		int *cid = malloc(np * sizeof *cid);
-		if (!x || !re || !cid) { free(x); free(re); free(cid); snprintf(err, errlen, "out of memory"); return -1; }
+		if (!x || !re || !cid) { free(x); free(re); free(cid); free(csum); snprintf(err, errlen, "out of memory"); return -1; }
 		size_t o = 0;
 		for (size_t ci = a; ci < b; ci++) {
 			const struct hw_gen_chunk *c = &C[ci];
@@ -1319,15 +1328,21 @@ int hw_gen_style_chunks(const struct hw_gen *g, const struct hw_gen_chunk *C, si
 			}
 		}
 		double n = 0;
-		int rc = enc_sum(g, x, cid, re, (long)np, sum, &n);
+		int rc = enc_sum(g, x, cid, re, (long)np, sum, &n, csum, ccnt);
 		free(x); free(re); free(cid);
-		if (rc) { snprintf(err, errlen, "out of memory"); return -1; }
+		if (rc) { free(csum); snprintf(err, errlen, "out of memory"); return -1; }
 		/* the segment's pooled estimate (mean over its characters) weighted by their number */
 		for (int j = 0; j < wd; j++) tot[j] += (sum[j] / (float)(n > 1 ? n : 1)) * (float)n;
 		cnt += n;
 		a = b;
 	}
 	for (int j = 0; j < wd; j++) out->w[j] = (tot[j] / (float)cnt) * g->bn_s[j] + g->bn_t[j];
+	for (int k = 2; k < HW_GEN_PLCLASS; k++) {
+		if (!ccnt[k]) continue;
+		for (int j = 0; j < wd; j++) out->wc[k][j] = (csum[(size_t)k * HW_GEN_MAXW + j] / (float)ccnt[k]) * g->bn_s[j] + g->bn_t[j];
+		out->wcn[k] = ccnt[k];
+	}
+	free(csum);
 	if (descriptor(C, nc, out->dsc)) { snprintf(err, errlen, "out of memory"); return -1; }
 	out->nchunks = (unsigned)nc;
 	for (size_t i = 0; i < nc; i++) { out->nchars += (unsigned)C[i].nchars; out->npoints += (unsigned)C[i].n; }
@@ -1358,6 +1373,16 @@ void hw_gen_drafts_free(struct hw_gen_draft *d, size_t n)
 
 struct tchunk { int first, n; int c[HW_GEN_MAXNC]; int spb[HW_GEN_MAXNC]; };   /* text indices, classes in c */
 
+float hw_gen_per_letter_env(void)
+{
+	const char *e = getenv("GLASSINE_HW_GEN_PER_LETTER");
+	if (!e || !*e) return 0.f;
+	char *end;
+	double a = strtod(e, &end);
+	if (end == e || !(a > 0)) return 0.f;
+	return a > 1 ? 1.f : (float)a;
+}
+
 int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const char *text,
 		const struct hw_gen_opts *opts, struct hw_gen_draft **out, char *err, size_t errlen)
 {
@@ -1385,6 +1410,7 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 	size_t ntc = 0, tcap = 0;
 	int ret = -1;
 	struct hw_gen_job *jobs = NULL;
+	float *wkc = NULL;
 	struct hw_gen_run *runs = NULL;
 	struct hw_gen_draft *dr = NULL;
 	for (size_t i = 0; i < nch; i++) {
@@ -1419,6 +1445,24 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 	}
 	if (!ntc) { snprintf(err, errlen, "nothing to write"); goto done; }
 	size_t nj = (size_t)nd * ntc;
+	float pl = opts->per_letter > 0 ? (opts->per_letter > 1 ? 1.f : opts->per_letter) : 0.f;
+	if (pl > 0) {
+		/* per chunk (the same for every draft): the style vector each of its characters is written with */
+		const int wd = (int)g->c.wdim;
+		wkc = calloc(ntc * (size_t)HW_GEN_MAXNC * HW_GEN_MAXW, sizeof *wkc);
+		if (!wkc) { snprintf(err, errlen, "out of memory"); goto done; }
+		for (size_t c = 0; c < ntc; c++) {
+			float *wk = wkc + c * (size_t)(HW_GEN_MAXNC * HW_GEN_MAXW);
+			int nc = np + tc[c].n;
+			for (int q = 0; q < nc; q++) {
+				int id = q < np ? primer[q] : hw_gen_class(g, cps[tc[c].c[q - np]]);
+				const float *src = style->w;
+				float a = 0;
+				if (id >= 2 && id < HW_GEN_PLCLASS && style->wcn[id]) { src = style->wc[id]; a = pl; }
+				for (int jj = 0; jj < wd; jj++) wk[(size_t)q * HW_GEN_MAXW + jj] = (1.f - a) * style->w[jj] + a * src[jj];
+			}
+		}
+	}
 	jobs = calloc(nj, sizeof *jobs);
 	dr = calloc((size_t)nd, sizeof *dr);
 	if (!jobs || !dr) { snprintf(err, errlen, "out of memory"); goto done; }
@@ -1432,6 +1476,7 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 			if (np) j->spb[np] = 1;
 			j->spb[j->nc] = 1;
 			memcpy(j->w, style->w, sizeof j->w);
+			if (pl) j->wk = wkc + c * (size_t)(HW_GEN_MAXNC * HW_GEN_MAXW);
 			memcpy(j->dsc, style->dsc, sizeof j->dsc);
 			uint64_t dn = (uint64_t)(opts->first + d);
 			j->stream = opts->seed * 0x9e3779b97f4a7c15ULL ^ (dn + 1) * 0xbf58476d1ce4e5b9ULL ^ (c + 1) * 0x94d049bb133111ebULL;
@@ -1489,6 +1534,6 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 done:
 	hw_gen_drafts_free(dr, (size_t)nd);
 	hw_gen_runs_free(runs, ntc * (size_t)nd);
-	free(jobs); free(tc); free(cps);
+	free(jobs); free(wkc); free(tc); free(cps);
 	return ret;
 }
