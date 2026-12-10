@@ -16,6 +16,7 @@
 #include "../src/hw/ctc.h"
 #include "../src/hw/featurize.h"
 #include "../src/hw/letters.h"
+#include "../src/hw/lines.h"
 #include "../src/hw/lookalike.h"
 #include "../src/hw/calib.h"
 #include "../src/hw/store.h"
@@ -671,6 +672,120 @@ static void test_chars(const char *file)
 
 /* a lone character with no guide (hw_lone_ink), and its size weights without one: no line, so a
  * p and a P are told apart by size alone, never by a place against a line */
+/* ---------------------------------------------------------------- lines (FR-002a) */
+
+/* a row of n small letters (circles of radius 0.05, so 0.1 high; the reference height is 0.1)
+ * on the line at y, from x0, one every 0.12; k, s from *at on */
+static void row_of(struct hw_ink *k, struct hw_stroke *s, int *at, int n, double x0, double y)
+{
+	for (int i = 0; i < n; i++, (*at)++) stroke_at(&k[*at], &s[*at], x0 + 0.12 * i, y, 0.05, 0, 0);
+}
+
+static void test_lines(void)
+{
+	struct hw_ink k[80];
+	struct hw_stroke s[80];
+	int lo[80];
+	double hs[2] = { 0.1, 0 };               /* the reference height, and none (the median stroke) */
+	for (int hi = 0; hi < 2; hi++) {
+		double h = hs[hi];
+		/* two lines, the second back at the margin */
+		int n = 0;
+		row_of(k, s, &n, 12, 0, 0);
+		row_of(k, s, &n, 9, 0, 0.4);
+		CHECK(hw_lines(s, (size_t)n, h, lo) == 2, "two lines: found %d", hw_lines(s, (size_t)n, h, lo));
+		for (int i = 0; i < n; i++) CHECK(lo[i] == (i < 12 ? 0 : 1), "two lines: stroke %d on line %d", i, lo[i]);
+		/* three lines */
+		row_of(k, s, &n, 10, 0, 0.8);
+		CHECK(hw_lines(s, (size_t)n, h, lo) == 3, "three lines: found %d", hw_lines(s, (size_t)n, h, lo));
+		for (int i = 0; i < n; i++) CHECK(lo[i] == (i < 12 ? 0 : i < 21 ? 1 : 2), "three lines: stroke %d on line %d", i, lo[i]);
+		/* a dot written last, above the first line: its line (also when written after line 3) */
+		stroke_at(&k[n], &s[n], 0.5, -0.12, 0.01, 0, 0);
+		n++;
+		CHECK(hw_lines(s, (size_t)n, h, lo) == 3 && lo[n - 1] == 0, "late dot: line %d", lo[n - 1]);
+		/* a cross for line 2 written after line 3 begins no line either */
+		stroke_at(&k[n], &s[n], 0.2, 0.31, 0.01, 0.35, 0.31);
+		n++;
+		CHECK(hw_lines(s, (size_t)n, h, lo) == 3 && lo[n - 1] == 1, "late cross: line %d", lo[n - 1]);
+		/* one long line: descenders, a capital and a rising baseline stay one line */
+		n = 0;
+		row_of(k, s, &n, 10, 0, 0);
+		stroke_at(&k[n], &s[n], 1.3, -0.2, 0, 1.3, 0.15);      /* a capital's stem, a descender */
+		n++;
+		row_of(k, s, &n, 10, 1.4, 0.02);
+		stroke_at(&k[n], &s[n], 2.7, 0.05, 0, 2.7, 0.3);       /* a descender at the line's end */
+		n++;
+		row_of(k, s, &n, 8, 2.8, 0.04);
+		CHECK(hw_lines(s, (size_t)n, h, lo) == 1, "one long line: found %d", hw_lines(s, (size_t)n, h, lo));
+		for (int i = 0; i < n; i++) CHECK(lo[i] == 0, "one long line: stroke %d on line %d", i, lo[i]);
+	}
+	CHECK(hw_lines(s, 0, 0.1, lo) == 0, "no ink");
+}
+
+/* the run over two lines: each line's frames as the line alone gives them, a gap that reads as a
+ * space between, the strokes counted as given; one line: hw_run_sized's run exactly */
+static void test_run_lines(const char *dir, const char *tmp)
+{
+	json_object *v = load(dir, "tiny.json"), *g;
+	json_object_object_get_ex(v, "ghm_b64", &g);
+	const char *b = json_object_get_string(g);
+	unsigned char *bin = malloc(strlen(b));
+	size_t nb = unb64(b, bin);
+	FILE *f = fopen(tmp, "wb");
+	fwrite(bin, 1, nb, f);
+	fclose(f);
+	free(bin);
+	json_object_put(v);
+	struct hw_lang l;
+	memset(&l, 0, sizeof l);
+	char err[128];
+	CHECK(!hw_model_load(&l.model, tmp, err, sizeof err), "tiny model: %s", err);
+	remove(tmp);
+	l.loaded = 1;
+	snprintf(l.lang, sizeof l.lang, "xx");
+	struct hw_ink k[40];
+	struct hw_stroke s[40];
+	int n = 0;
+	row_of(k, s, &n, 7, 0, 0);
+	row_of(k, s, &n, 5, 0, 0.4);
+	int sp = hw_class_of(&l.model, ' ');
+	struct hw_run a, b2, r;
+	CHECK(!hw_run_sized(&l, s, 7, NULL, &a) && !hw_run_sized(&l, s + 7, 5, NULL, &b2), "alone runs");
+	CHECK(!hw_run_lines(&l, s, (size_t)n, NULL, &r), "joined run");
+	int C = r.C;
+	CHECK(r.T == a.T + HW_LINE_GAP_FRAMES + b2.T && r.rows == r.T * r.down && r.nstrokes == (size_t)n,
+	      "joined sizes: T %ld (%ld + %ld), rows %ld", r.T, a.T, b2.T, r.rows);
+	CHECK(!memcmp(r.logp, a.logp, (size_t)a.T * C * sizeof *a.logp), "line 1's frames are its own");
+	CHECK(!memcmp(r.logp + (size_t)(a.T + HW_LINE_GAP_FRAMES) * C, b2.logp, (size_t)b2.T * C * sizeof *b2.logp),
+	      "line 2's frames are its own");
+	for (int f2 = 0; f2 < HW_LINE_GAP_FRAMES; f2++) {
+		const float *row = r.logp + (size_t)(a.T + f2) * C;
+		int ok = 1;
+		for (int c = 0; c < C; c++) ok &= c == sp ? row[c] == 0 : row[c] < -10;
+		CHECK(ok, "gap frame %d reads as a space", f2);
+	}
+	int lo = 1, hi = 1;
+	for (long i = 0; i < r.rows; i++) {
+		int st = r.org[i].stroke;
+		if (i < a.T * r.down) lo &= st >= 0 && st < 7;
+		else if (i >= (a.T + HW_LINE_GAP_FRAMES) * r.down) hi &= st >= 7 && st < 12;
+	}
+	CHECK(lo && hi, "strokes of the rows are the original numbers (%d %d)", lo, hi);
+	struct hw_reading rd;
+	hw_read(&l, &r, 1, &rd);
+	int sps = 0;
+	for (int i = 0; rd.n && i < rd.c[0].len; i++) sps += rd.c[0].cp[i] == ' ';
+	CHECK(sps >= 1, "the reading has the break (%d spaces)", sps);
+	/* one line: the same run as hw_run_sized's, byte for byte */
+	struct hw_run o1, o2;
+	CHECK(!hw_run_sized(&l, s, 7, NULL, &o1) && !hw_run_lines(&l, s, 7, NULL, &o2), "one line runs");
+	CHECK(o1.rows == o2.rows && o1.T == o2.T && !memcmp(o1.logp, o2.logp, (size_t)o1.T * C * sizeof *o1.logp) &&
+	      !memcmp(o1.org, o2.org, (size_t)o1.rows * sizeof *o1.org) && !memcmp(o1.feats, o2.feats, (size_t)o1.rows * o1.nfeat * sizeof *o1.feats),
+	      "one line: the run of hw_run_sized");
+	hw_run_free(&a); hw_run_free(&b2); hw_run_free(&r); hw_run_free(&o1); hw_run_free(&o2);
+	hw_model_free(&l.model);
+}
+
 static void test_lone(void)
 {
 	struct hw_ink k[3];
@@ -1264,6 +1379,8 @@ int main(int argc, char **argv)
 	test_head_grad();
 	test_words(tmp);
 	test_size();
+	test_lines();
+	test_run_lines(dir, tmp);
 	test_lone();
 	test_lookalike();
 	test_calib();

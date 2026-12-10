@@ -406,6 +406,100 @@ PURPOSES = {
 }
 
 
+class Lines(unittest.TestCase):
+    """Ink over several lines is read line by line (spec 001 FR-002a): two lines stacked read as the
+    two lines read alone, joined by a space, and each stroke of a character is one of its line's."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.envs = {"v1": Env(REAL), "ref": Env(None, ref=True)}
+
+    @classmethod
+    def tearDownClass(cls):
+        for e in cls.envs.values():
+            e.close()
+
+    @staticmethod
+    def box(strokes):
+        xs = [p[0] for q in strokes for p in q]
+        ys = [p[1] for q in strokes for p in q]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    @staticmethod
+    def moved(strokes, dx, dy, dt):
+        return [[[p[0] + dx, p[1] + dy, p[2] + dt] + list(p[3:]) for p in q] for q in strokes]
+
+    def stacked(self, texts):
+        """the made-up samples with these texts, one under the other, each back at the left margin"""
+        lines, top, t0, left = [], 0.0, 0.0, None
+        for text in texts:
+            smp = next(i for i in INK if i["text"] == text)
+            x0, y0, x1, y1 = self.box(smp["strokes"])
+            left = x0 if left is None else left
+            ts = [p[2] for q in smp["strokes"] for p in q]
+            lines.append(self.moved(smp["strokes"], left - x0, top - y0, t0 - min(ts)))
+            top += (y1 - y0) * 2.2
+            t0 += max(ts) - min(ts) + 1.0
+        return lines
+
+    def read(self, env, strokes, mode="read"):
+        c = env.start("-i", "0")
+        try:
+            c.write_sample({"lang": "en", "strokes": strokes})
+            return parse_text(c.ask("read", "s", "1"))
+        finally:
+            rc, err = c.close()
+            self.assertEqual(rc, 0, err)
+
+    def parts_in_order(self, reading, first, second):
+        """every character with a stroke of `second` comes after every one with a stroke of `first`"""
+        text, _, align = reading
+        last_first = max([i for i, seg in enumerate(align) if seg_strokes(seg) & first] or [-1])
+        first_second = min([i for i, seg in enumerate(align) if seg_strokes(seg) & second] or [len(text)])
+        return last_first < first_second
+
+    def test_two_lines_read_as_each_alone_joined_by_a_space(self):
+        """the models here are random: their nonsense reading of the two lines together may differ from
+        the two alone by a character or two where the break meets the model's own spaces (the exact
+        join is checked in test-engine: each line's frames are the line alone's)"""
+        for name, env in self.envs.items():
+            for texts in (["quick", "jumps"], ["hello", "quick", "jumps"]):
+                lines = self.stacked(texts)
+                alone = [self.read(env, ln)[0][0] for ln in lines]
+                both = self.read(env, [q for ln in lines for q in ln])[0]
+                joined = " ".join(alone)
+                self.assertLessEqual(edits(both[0], joined), max(3, len(joined) // 4), (name, texts, both[0], joined))
+                self.assertGreaterEqual(both[0].count(" "), len(lines) - 1)
+                # the parts of the reading are the lines, in the order they are written
+                ids = [set(range(sum(len(l) for l in lines[:i]), sum(len(l) for l in lines[:i + 1]))) for i in range(len(lines))]
+                for i in range(len(lines) - 1):
+                    self.assertTrue(self.parts_in_order(both, set().union(*ids[:i + 1]), ids[i + 1]), (name, texts, both))
+
+    def test_one_line_is_read_as_before(self):
+        """one line: the same reading as a one-shot recognize of it"""
+        env = self.envs["ref"]
+        line = self.stacked(["quick"])[0]
+        c = env.start("-i", "0")
+        try:
+            c.write_sample({"lang": "en", "strokes": line})
+            r = parse_text(c.ask("read", "s", "3"))
+            one = c.ask("recognize", "en", "normal", "em", "3", "", ";".join(pts(q) for q in line))
+            self.assertEqual(parse_text(one), r)
+        finally:
+            c.close()
+
+    def test_a_late_dot_joins_its_line(self):
+        """a dot written after the second line, up on the first, is read with the first"""
+        env = self.envs["ref"]
+        l1, l2 = self.stacked(["quick", "jumps"])
+        x0, y0, x1, y1 = self.box(l1)
+        t_end = max(p[2] for q in l2 for p in q) + 1.0
+        dot = [[[x0 + 0.3 * (x1 - x0) + 0.001 * i, y0 - 0.02, t_end + 0.01 * i] for i in range(4)]]
+        n1, n2 = len(l1), len(l1) + len(l2)
+        late = self.read(env, l1 + l2 + dot)[0]
+        self.assertTrue(self.parts_in_order(late, set(range(n1)) | {n2}, set(range(n1, n2))), late)
+
+
 class Samples(unittest.TestCase):
     def setUp(self):
         self.env = Env()
@@ -2163,6 +2257,36 @@ class Adaptation(unittest.TestCase):
                 c.ask("stroke", "s", q)
             self.assertEqual(c.ask("confirm", "s", "picked", ch)[2], "ok")
         c.close()
+
+    def test_a_sample_over_two_lines_teaches_line_by_line(self):
+        """spec 001 FR-002a: a sample written over two lines is two items, each with the part of the
+        text its strokes were written for; a sample on one line is one"""
+        lines = Lines.stacked(Lines, ["quick", "jumps"])
+        c = self.env.start("-i", "0")
+        c.ask("hello", "1", "org.example.samples")
+        c.write_sample({"lang": "en", "strokes": [q for ln in lines for q in ln]})
+        self.assertEqual(c.ask("confirm", "s", "prompted", "quick jumps", "keep")[2], "ok")
+        c.write_sample(INK[3], session="t")
+        self.assertEqual(c.ask("confirm", "t", "prompted", "quick", "keep")[2], "ok")
+        c.close()
+        # a random model's alignment puts a character over both lines: the characters' strokes by hand
+        exp = self.env.dir / "two-lines.jsonl"
+        self.env.run("samples", "export", str(exp))
+        rows = [json.loads(x) for x in exp.read_text().splitlines()]
+        for r in rows[1:]:
+            smp = r["sample"]
+            if smp["text"] == "quick jumps":
+                n1 = len(lines[0])
+                smp["spans"] = [[0], [1], [2, 3], [4, 5], list(range(6, n1)), [], [n1], [n1 + 1], [n1 + 2, n1 + 3],
+                                [n1 + 4], list(range(n1 + 5, len(smp["strokes"])))]
+        exp.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.env.run("samples", "erase")
+        self.env.run("samples", "import", str(exp))
+        out = self.env.run("adapt", "-f", "--progress", "--min-train", "1", "--min-held", "1", "--epochs", "1", check=False)
+        out = out.stdout + out.stderr
+        plan = [x.split("\t") for x in out.splitlines() if x.startswith("plan\t")]
+        self.assertEqual(len(plan), 1, out)
+        self.assertEqual(int(plan[0][1]) + int(plan[0][2]), 3, plan)     # two lines and one line
 
     def test_kept_then_rejected(self):
         cur = self.env.store / "adaptation" / "en" / "current"

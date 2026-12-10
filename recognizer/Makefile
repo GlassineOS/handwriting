@@ -9,7 +9,7 @@ PREFIX ?= /usr
 # -ffp-contract=fast: fused multiply-add in the engine (-std=c11 would turn it off)
 XCFLAGS = -std=c11 -ffp-contract=fast -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE $(shell pkg-config --cflags json-c)
 LIBS = $(shell pkg-config --libs json-c) -lm -pthread
-HW = model gen genal genread genq gencli kit ctc sample recog store adapt gesture words chars letters spacing ttf base size neaten lookalike calib cut aligner setword local
+HW = model gen genal genread genq gencli kit ctc sample recog store adapt gesture words chars letters spacing ttf base size neaten lookalike lines calib cut aligner setword local
 OBJ = $(OUT)/featurize.o $(HW:%=$(OUT)/%.o)
 HDR = $(wildcard src/hw/*.h)
 PY ?= python3

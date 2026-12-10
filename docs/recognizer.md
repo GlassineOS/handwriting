@@ -408,6 +408,33 @@ unweighed). The reference below serves both; the weighing only a version 1 model
 - The measurements are kept in the store's `size` (below); reading never waits on anything but
   the samples it hasn't measured yet.
 
+## Lines of ink (FR-002a)
+
+Ink written over several lines is read line by line: one tilt, core height and baseline fitted over
+two lines read neither (the second line came out as gibberish or nothing). `src/hw/lines.c` finds the lines and joins the runs.
+
+- **Finding the lines** (`hw_lines`). `h` is the reference letter height (`hw_size_ref_height`) when
+  there is one, else the median stroke height. Pass 1, in the order the strokes were written: a
+  stroke starts a new line when its vertical middle lies more than `HW_LINE_DROP` = 0.5 h below the
+  bottom of the line so far **and** its left edge lies more than `HW_LINE_RETURN` = 3 h left of
+  that line's right edge (the return to the margin; a descender, a capital or a rising baseline on
+  one line never does both). Pass 2: every stroke goes to the line whose centre (the median of its
+  strokes' middles) is nearest, so a dot, a cross or a correction written later joins the line it
+  is on. Lines are numbered by their first stroke.
+- **Joining** (`hw_run_lines`, used wherever `hw_run_sized` read a session's or sample's whole ink).
+  One line: exactly `hw_run_sized`. More: each line's strokes run on their own (their own tilt,
+  size and baseline) and the runs are joined into one `hw_run`: frames, log-probabilities (and the
+  size's own and the calibrated ones) side by side, with `HW_LINE_GAP_FRAMES` = 2 frames between
+  that read as a space (space class 0, every other class -20), so reading, alignment, look-alikes
+  and the words work unchanged and the break is a word break. Every line's block has
+  `T * down` feature rows (the rows, then copies of its last), so frame `f` is still centred on row
+  `f * down`; `org` counts the strokes as given, the gap's rows belong to the strokes beside them.
+  `r->size` (the lone mark's weights) describes one line's ink and is not kept for several lines.
+- **Adaptation.** A sample over several lines teaches line by line: one item per line, the text its
+  characters' strokes (the sample's spans) were written for. A sample whose text can't be split so
+  (no spans, a character over two lines, more than 8 lines) is left out of the training and the
+  held-back set. Kit lines are never split.
+
 ## Neatening (spec 003 FR-013 to FR-017)
 
 **neaten** gives the session's strokes back neatened: towards the person's own letters as their
