@@ -34,6 +34,7 @@
 #include "genq.h"
 #include "genread.h"
 #include "kit.h"
+#include "letters.h"
 #include "model.h"
 #include "recog.h"
 #include "sample.h"
@@ -1002,6 +1003,26 @@ static const char *reason_of(int code)
 	}
 }
 
+/* a reference's weight for the style (spec 010 FR-008a): its weight in the letter model's best version
+ * (spec 003 FR-035) for the sample as a whole, 0 with a letter left out with its variant */
+static double style_weight(const struct hw_index_entry *e, const struct hw_mark *mk, size_t nmk,
+                           const struct hw_pref *pr, size_t npr)
+{
+	double w = !strcmp(e->written, "careful") ? HW_BEST_CAREFUL : !strcmp(e->written, "quick") ? 1 / HW_BEST_CAREFUL : 1;
+	int fav = 0;
+	for (size_t i = 0; i < nmk; i++) {
+		if (strcmp(mk[i].id, e->meta.id)) continue;
+		if (mk[i].kind == HW_MARK_WAY_OUT) return 0;
+		fav |= mk[i].kind == HW_MARK_FAVOURITE;
+	}
+	if (fav) w *= HW_BEST_FAVOURITE;
+	for (size_t i = 0; i < npr; i++) {
+		if (!strcmp(pr[i].chosen, e->meta.id)) w *= HW_BEST_CHOSEN;
+		if (!strcmp(pr[i].other, e->meta.id)) w *= HW_BEST_OTHER;
+	}
+	return w < 0.01 ? 0.01 : w > 100 ? 100 : w;
+}
+
 int hw_kit_run(const struct hw_kit_opts *o)
 {
 	char base[36], rel[200];
@@ -1024,9 +1045,16 @@ int hw_kit_run(const struct hw_kit_opts *o)
 	memset(&w, 0, sizeof w);
 	struct hw_sample *ss = NULL;
 	size_t nss = 0;
+	struct hw_mark *mk = NULL;
+	struct hw_pref *pr = NULL;
+	size_t nmk = 0, npr = 0;
 	if (gs <= 0) {
 		say(o, "skip\t%s", gs < 0 ? "generator-unusable" : "no-generator");
 		return 2;
+	}
+	/* the person's say over their letters, read before the index (which a store call may move) */
+	if (hw_marks(&mk, &nmk) || hw_prefs(&pr, &npr, NULL)) {
+		fprintf(stderr, "glassine-handwriting: kit %s: the marks can't be read: %s\n", o->lang, strerror(errno)); goto out;
 	}
 	if (plan_make(base, &p)) { fprintf(stderr, "glassine-handwriting: kit %s: the samples can't be read: %s\n", o->lang, strerror(errno)); goto out; }
 	if (p.nref < HW_KIT_MIN_SAMPLES) {
@@ -1041,28 +1069,34 @@ int hw_kit_run(const struct hw_kit_opts *o)
 	w.base_hash = l->model.hash;
 	w.g = g; w.pool = pool;
 
-	/* the style: from real prompted samples that aren't held back, at most HW_KIT_MAX_STYLE, the longest
-	 * texts first (running writing; single letters, digits and symbols say little about a hand and a
-	 * text without small letters gives the generator no baseline), then by id: the same samples, the
-	 * same style */
+	/* the style: from real prompted samples that aren't held back, at most HW_KIT_MAX_STYLE, by a score: the
+	 * sample's weight in the best version (the writing the person rated their nicest first, FR-008a) times
+	 * its text's length up to HW_KIT_STYLE_LEN (running writing; single letters, digits and symbols say
+	 * little about a hand and a text without small letters gives the generator no baseline), then the longer
+	 * text, then by id: the same samples and marks, the same style */
 	size_t *ord = malloc((p.n + 1) * sizeof *ord), no = 0;
 	size_t *tlen = malloc((p.n + 1) * sizeof *tlen);
-	if (!ord || !tlen) { free(ord); free(tlen); goto out; }
+	double *sc = malloc((p.n + 1) * sizeof *sc);
+	if (!ord || !tlen || !sc) { free(ord); free(tlen); free(sc); goto out; }
 	for (size_t i = 0; i < p.n; i++) {
 		if (!p.ref[i] || !strpbrk(p.ix[i].text, "acemnorsuvwxz")) continue;
+		double wt = style_weight(&p.ix[i], mk, nmk, pr, npr);
+		if (wt <= 0) continue;
 		unsigned cp[HW_MAX_LABELS];
 		tlen[i] = hw_utf8_decode(p.ix[i].text, cp, HW_MAX_LABELS);
+		sc[i] = wt * (double)(tlen[i] < HW_KIT_STYLE_LEN ? tlen[i] : HW_KIT_STYLE_LEN);
 		ord[no++] = i;
 	}
 	for (size_t a = 1; a < no; a++) {
 		size_t v = ord[a], b = a;
-		while (b && (tlen[ord[b - 1]] < tlen[v] ||
-		             (tlen[ord[b - 1]] == tlen[v] && strcmp(p.ix[ord[b - 1]].meta.id, p.ix[v].meta.id) > 0))) {
+		while (b && (sc[ord[b - 1]] < sc[v] ||
+		             (sc[ord[b - 1]] == sc[v] && (tlen[ord[b - 1]] < tlen[v] ||
+		              (tlen[ord[b - 1]] == tlen[v] && strcmp(p.ix[ord[b - 1]].meta.id, p.ix[v].meta.id) > 0))))) {
 			ord[b] = ord[b - 1]; b--;
 		}
 		ord[b] = v;
 	}
-	free(tlen);
+	free(tlen); free(sc);
 	ss = calloc(HW_KIT_MAX_STYLE + 1, sizeof *ss);
 	w.origin = calloc(HW_KIT_MAX_STYLE + 1, sizeof *w.origin);
 	if (!ss || !w.origin) { free(ord); goto out; }
@@ -1243,6 +1277,7 @@ out:
 	plan_free(&p);
 	for (size_t i = 0; i < nss; i++) hw_sample_free(&ss[i]);
 	free(ss); free(w.origin); free(w.style_ids);
+	free(mk); free(pr);
 	for (size_t i = 0; i < w.cs.n; i++) { free(w.cs.c[i].text); free(w.cs.c[i].lang); }
 	free(w.cs.c);
 	if (w.ref) hw_genq_ref_free(w.ref);

@@ -136,6 +136,12 @@ in your hand (spec 007 FR-035).
   adaptation is kept only when its character error on the held-back real samples is lower than that of
   the head in use, as before; when one with generated lines does not pass, one from real samples
   alone is tried before the run fails.
+- **FR-008a**: Of the real samples a kit's style may be worked out from, it prefers the writing the person
+  rated as their nicest, as Autograph's best version does (spec 003 FR-035): samples written to "Write it
+  your best", with a letter marked as a favourite, or chosen in "Which one is nicer?" come first; quick ones
+  and ones not chosen come last; a sample with a letter the person left out with its variant is not used.
+  Longer texts still count for more than short ones, so a short rated sample does not crowd out running
+  writing.
 - **FR-009**: Kits belong to the base model of the adaptation they serve, as adaptations do (spec 001
   FR-009), and serve every language that reads with it. A kit holds lines in the languages the base
   model reads, with texts from the person's own prompts and words and from text of those languages,
