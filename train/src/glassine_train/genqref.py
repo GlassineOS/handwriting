@@ -252,6 +252,9 @@ def find_dots(P):
     return out, used
 
 
+BODY_LO, BODY_HI, WORD_GAP_MIN = -0.1, 1.1, -1.0
+
+
 def word_gaps(P, used):
     keep = np.ones(len(P.lab), bool)
     for k in used:
@@ -260,9 +263,14 @@ def word_gaps(P, used):
     L_, R_ = [], []
     for w in range(P.nwords):
         ii = np.nonzero((wl == w) & keep)[0]
-        L_.append(P.q[ii, 0].min() if len(ii) else None)
-        R_.append(P.q[ii, 0].max() if len(ii) else None)
-    return [L_[w + 1] - R_[w] for w in range(P.nwords - 1) if L_[w] is not None and L_[w + 1] is not None]
+        # the word's body: its points in the x-height band (a word without one keeps its bounding box)
+        bi = ii[(P.q[ii, 1] >= BODY_LO) & (P.q[ii, 1] <= BODY_HI)]
+        jj = bi if len(bi) else ii
+        L_.append(P.q[jj, 0].min() if len(jj) else None)
+        R_.append(P.q[jj, 0].max() if len(jj) else None)
+    # a gap of WORD_GAP_MIN or less is the next row of a wrapped sample, not a gap
+    return [L_[w + 1] - R_[w] for w in range(P.nwords - 1)
+            if L_[w] is not None and L_[w + 1] is not None and L_[w + 1] - R_[w] > WORD_GAP_MIN]
 
 
 def xh_base(y, lab, chars):
@@ -308,6 +316,10 @@ def space_words(x, y, end, lab, offs, chars, word_of, wgaps, gap_idx):
         sl = slice(offs[c], offs[c + 1])
         m = keep[sl] if keep[sl].any() else np.ones(offs[c + 1] - offs[c], bool)
         left, right = x[sl][m].min(), x[sl][m].max()
+        qy = (y[sl][m] - base) / xh
+        body = (qy >= BODY_LO) & (qy <= BODY_HI)
+        if body.any():
+            left, right = x[sl][m][body].min(), x[sl][m][body].max()
         if c > 0 and len(wgaps):
             shift = (prevR + max(0.2, float(wgaps[int(next(it))])) * xh) - left
         x[sl] += shift

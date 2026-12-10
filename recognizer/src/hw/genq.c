@@ -749,16 +749,24 @@ static int find_marks(const struct prep *P, size_t c, unsigned char *used, struc
 	return 0;
 }
 
-/* the gaps between consecutive words (left edge of the next less the right edge of the one), dot strokes left out; -> count */
+/* A word's body: its points in the x-height band (y between BODY_LO and BODY_HI x-heights above the baseline). The gaps
+ * between words are measured and placed by the bodies, so a t-bar, a tail or an ascender reaching into the space does not
+ * make it look narrow. */
 #define WORD_GAP_MIN (-1.0)    /* x-heights: writers overlap words a little, a wrapped row is several x-heights back */
+#define BODY_LO (-0.1)
+#define BODY_HI 1.1
+
+/* the gaps between consecutive words (left edge of the next one's body less the right edge of the one's body, a word with
+ * no body point by its bounding box), dot strokes left out; -> count */
 static size_t word_gaps(const struct prep *P, const unsigned char *used, double *ext)
 {
 	int nw = P->nwords;
 	if (nw < 2) return 0;
 	double *L = malloc((size_t)nw * sizeof *L), *R = malloc((size_t)nw * sizeof *R);
-	char *has = calloc((size_t)nw, 1);
+	double *BL = malloc((size_t)nw * sizeof *BL), *BR = malloc((size_t)nw * sizeof *BR);
+	char *has = calloc((size_t)nw, 1), *hb = calloc((size_t)nw, 1);
 	size_t ne = 0;
-	if (!L || !R || !has) { free(L); free(R); free(has); return 0; }
+	if (!L || !R || !BL || !BR || !has || !hb) { free(L); free(R); free(BL); free(BR); free(has); free(hb); return 0; }
 	for (size_t s = 0; s < P->nst; s++) {
 		if (used[s]) continue;
 		for (size_t i = P->st[s].a; i < P->st[s].b; i++) {
@@ -766,12 +774,19 @@ static size_t word_gaps(const struct prep *P, const unsigned char *used, double 
 			int w = P->word_of[P->lab[i]];
 			if (!has[w]) { has[w] = 1; L[w] = R[w] = P->qx[i]; }
 			else { if (P->qx[i] < L[w]) L[w] = P->qx[i]; if (P->qx[i] > R[w]) R[w] = P->qx[i]; }
+			if (P->qy[i] >= BODY_LO && P->qy[i] <= BODY_HI) {
+				if (!hb[w]) { hb[w] = 1; BL[w] = BR[w] = P->qx[i]; }
+				else { if (P->qx[i] < BL[w]) BL[w] = P->qx[i]; if (P->qx[i] > BR[w]) BR[w] = P->qx[i]; }
+			}
 		}
 	}
-	for (int w = 0; w + 1 < nw; w++)
+	for (int w = 0; w + 1 < nw; w++) {
+		if (!has[w] || !has[w + 1]) continue;
+		double g = (hb[w + 1] ? BL[w + 1] : L[w + 1]) - (hb[w] ? BR[w] : R[w]);
 		/* a next word that starts far left of the one before is on the next row of a wrapped sample, not a gap */
-		if (has[w] && has[w + 1] && L[w + 1] - R[w] > WORD_GAP_MIN) ext[ne++] = L[w + 1] - R[w];
-	free(L); free(R); free(has);
+		if (g > WORD_GAP_MIN) ext[ne++] = g;
+	}
+	free(L); free(R); free(BL); free(BR); free(has); free(hb);
 	return ne;
 }
 
@@ -1328,8 +1343,14 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 			size_t a = coff[c], b = coff[c + 1];
 			int anykeep = 0;
 			for (size_t i = a; i < b; i++) anykeep |= keep[i];
-			double left = INFINITY, right = -INFINITY;
-			for (size_t i = a; i < b; i++) if (anykeep ? keep[i] : 1) { if (tx[i] < left) left = tx[i]; if (tx[i] > right) right = tx[i]; }
+			double left = INFINITY, right = -INFINITY, bl = INFINITY, br = -INFINITY;
+			for (size_t i = a; i < b; i++) if (anykeep ? keep[i] : 1) {
+				if (tx[i] < left) left = tx[i];
+				if (tx[i] > right) right = tx[i];
+				double qy = (ty[i] - base) / xh;   /* the body: the points in the x-height band (as word_gaps) */
+				if (qy >= BODY_LO && qy <= BODY_HI) { if (tx[i] < bl) bl = tx[i]; if (tx[i] > br) br = tx[i]; }
+			}
+			if (br >= bl) { left = bl; right = br; }   /* a word with no body point keeps its bounding box */
 			if (c > 0) {
 				rep->joins++;
 				if (ref->nwg) {
