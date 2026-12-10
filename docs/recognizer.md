@@ -1045,8 +1045,8 @@ learns from them.
   `generate --style` refuse a line with `provenance.generator`.
 - The style a kit is written in is worked out from real samples only: written to a shown text
   (`source` `prompted`) with strokes assigned to characters, in a language that reads with the
-  kit's base model, not held back (the id rule of the adaptation: `ID % 5 == 0`), at most 40 of them
-  (by id). A kit line's text is never a held-back sample's text; texts come from the language's
+  kit's base model, not held back (the id rule of the adaptation: `ID % 5 == 0`), with a small letter
+  (`acemnorsuvwxz`), at most 40 of them: the longest texts first, then by id. A kit line's text is never a held-back sample's text; texts come from the language's
   `prompts.txt` and `prompts/*.txt` and the person's own samples' texts, the characters they wrote
   least first, within the characters the generator and the base model have, a word at most 10
   characters.

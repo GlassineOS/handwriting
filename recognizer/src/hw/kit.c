@@ -1035,16 +1035,28 @@ int hw_kit_run(const struct hw_kit_opts *o)
 	w.base_hash = l->model.hash;
 	w.g = g; w.pool = pool;
 
-	/* the style: from real prompted samples that aren't held back, by id, at most HW_KIT_MAX_STYLE */
+	/* the style: from real prompted samples that aren't held back, at most HW_KIT_MAX_STYLE, the longest
+	 * texts first (running writing; single letters, digits and symbols say little about a hand and a
+	 * text without small letters gives the generator no baseline), then by id: the same samples, the
+	 * same style */
 	size_t *ord = malloc((p.n + 1) * sizeof *ord), no = 0;
-	if (!ord) goto out;
-	for (size_t i = 0; i < p.n; i++) if (p.ref[i]) ord[no++] = i;
-	/* ids ascending: the same samples, the same style */
+	size_t *tlen = malloc((p.n + 1) * sizeof *tlen);
+	if (!ord || !tlen) { free(ord); free(tlen); goto out; }
+	for (size_t i = 0; i < p.n; i++) {
+		if (!p.ref[i] || !strpbrk(p.ix[i].text, "acemnorsuvwxz")) continue;
+		unsigned cp[HW_MAX_LABELS];
+		tlen[i] = hw_utf8_decode(p.ix[i].text, cp, HW_MAX_LABELS);
+		ord[no++] = i;
+	}
 	for (size_t a = 1; a < no; a++) {
 		size_t v = ord[a], b = a;
-		while (b && strcmp(p.ix[ord[b - 1]].meta.id, p.ix[v].meta.id) > 0) { ord[b] = ord[b - 1]; b--; }
+		while (b && (tlen[ord[b - 1]] < tlen[v] ||
+		             (tlen[ord[b - 1]] == tlen[v] && strcmp(p.ix[ord[b - 1]].meta.id, p.ix[v].meta.id) > 0))) {
+			ord[b] = ord[b - 1]; b--;
+		}
 		ord[b] = v;
 	}
+	free(tlen);
 	ss = calloc(HW_KIT_MAX_STYLE + 1, sizeof *ss);
 	w.origin = calloc(HW_KIT_MAX_STYLE + 1, sizeof *w.origin);
 	if (!ss || !w.origin) { free(ord); goto out; }
