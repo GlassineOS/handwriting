@@ -50,7 +50,7 @@ from glassine_ui import paint as PT  # noqa: E402
 from glassine_ui import size as S  # noqa: E402
 from glassine_ui import voices  # noqa: E402
 
-from . import APP_ID, client, flow, fontview, models as M, neat as N, pages, paging as PG, prompts as P, spot as SP, writers as WR  # noqa: E402
+from . import APP_ID, client, flow, fontview, gen as GN, models as M, neat as N, pages, paging as PG, prompts as P, spot as SP, writers as WR  # noqa: E402
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
 
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
@@ -252,6 +252,9 @@ class UI:
         self.letters_then = []          # what waits for the build running now
         self.pick = None                # {"a": (id, strokes, k), "b": ..., "chosen": i}
         self.spot = None                # Which one did you write? (spec 009): {"phase": load|none|round|result, ...}
+        self.gen = None                 # Generated lines (spec 010): {"phase": load|page|list|error, "st", "lines", "charging", ...}
+        self.gen_running = False        # a run by hand that this app started is going
+        self.kit_proc = None            # ... and its process (client.Run)
         # the character sheet over the font page (spec 003 FR-031, FR-033): new_sheet()
         self.sheet = None
         self.relearn = None             # (char, done, total) while one character is learned again
@@ -297,7 +300,7 @@ class UI:
         self.picking_licence, self.licence_pick, self.saved = False, None, None
         self.earlier, self.earlier_out, self.reviewing, self.ep = [], set(), False, 0
         self.confirm, self.sets_open, self.best, self.pick, self.pick_loading = None, False, None, None, False
-        self.spot = None
+        self.spot = self.gen = None
         self.lang_open = False
         self.sample_lang, self.lang_counts, self.total_all = {}, {}, 0
         self.msg, self.loaded, self.cov_loaded = "", False, False
@@ -618,7 +621,7 @@ class UI:
         self.exporting = None
         self.best = "font" if page == "font" else None
         self.pick = None
-        self.spot = None
+        self.spot = self.gen = None
         if page != "write" and not self.demo:
             self.refresh()
         if page == "font":
@@ -943,7 +946,7 @@ class UI:
         cli, wr = self.cli, self.writer
 
         owner = not self.guest
-        self.spot = None
+        self.spot = self.gen = None
 
         def go():
             n = cli.erase()
@@ -1959,6 +1962,187 @@ class UI:
             self.msg = "The answers to this pair set are erased."
         self.redraw()
 
+    # ---------------------------------------------------------- Generated lines (spec 010)
+
+    def gen_lang(self):
+        """the language `kit status` is asked for: the first one a recognizer reads (a layer's is its base model's)"""
+        return next((l for l, _ in GN.LANGS if self.readers.get(l)), "en")
+
+    def start_gen(self):
+        """the row on the Autograph tab, the owner's session only (a guest's session has no generated lines)"""
+        if self.guest:
+            return
+        self.go("font")
+        self.best = "gen"
+        self.gen = {"phase": "load", "inks": {}, "want": set(), "gp": 0}
+        self.redraw()
+        if not self.demo:
+            self.gen_refresh()
+
+    def gen_refresh(self):
+        """the status, the lines and the charger, read again (in the worker)"""
+        cli, lang = self.cli, self.gen_lang()
+        self.busy += 1
+        ss = self.session
+
+        def get():
+            return cli.kit_status(lang), cli.kit_list(), cli.charging()
+
+        def fin(r, err):
+            self.busy -= 1
+            if ss is self.session:
+                self.gen_got(r, err)
+            self.redraw()
+        self.work.do(get, fin)
+
+    def gen_got(self, r, err):
+        g = self.gen
+        if self.best != "gen" or g is None:
+            return
+        if err:
+            print("glassine-handwriting-samples: error: %s" % err, file=sys.stderr, flush=True)
+            g.update(phase="error", error="The generated lines couldn’t be read: %s" % err)
+            return
+        st, lines, charging = r
+        g.update(st=st, lines=lines, charging=charging, phase="list" if g["phase"] == "list" else "page")
+        g["inks"] = {i: v for i, v in g["inks"].items() if i in {ln[0] for ln in lines}}
+
+    def gen_toggle(self):
+        g = self.gen
+        if not g or g.get("phase") != "page":
+            return
+        on = g["st"]["switch"] == "on"
+        if on and self.gen_running:
+            self.gen_stop()
+        cli = self.cli
+        self.run(lambda: cli.kit_switch(not on), lambda _: self.gen_refresh())
+
+    def gen_limit(self, kind, d):
+        """a step of one of the two limits, kept by the recognizer"""
+        g = self.gen
+        if not g or g.get("phase") != "page":
+            return
+        st, cli = g["st"], self.cli
+        if kind == "minutes":
+            v = GN.step("minutes", st["time"][1] // 60, d)
+            fn = lambda: cli.kit_limits(minutes=v)
+        else:
+            v = GN.step("mib", st["space"][1] // 1048576, d)
+            fn = lambda: cli.kit_limits(mib=v)
+        self.run(fn, lambda _: self.gen_refresh())
+
+    def gen_run(self):
+        """Write lines now: a run by hand, while the tablet charges; it ends by itself or at Stop"""
+        g = self.gen
+        if not g or g.get("phase") != "page" or self.gen_running or self.demo:
+            return
+        d = GN.describe(g["st"], g["lines"], g["charging"], False)
+        if not d["button"][2]:
+            return
+        try:
+            proc = self.cli.kit_run(self.gen_lang())
+        except OSError as e:
+            self.msg = "The run couldn’t start: %s" % e
+            return self.redraw()
+        self.gen_running, self.kit_proc = True, proc
+
+        def go():
+            try:
+                last = proc.wait()
+            except Exception as e:      # shown on the page, the app keeps running
+                print("glassine-handwriting-samples: error: %s" % e, file=sys.stderr, flush=True)
+                last = ("skip", ["error"])
+            GLib.idle_add(lambda: (fin(last), False)[1])
+
+        def fin(last):
+            self.gen_running, self.kit_proc = False, None
+            if last == ("skip", ["error"]):
+                self.msg = "The run ended with an error."
+            self.redraw()
+            if self.best == "gen":
+                self.gen_refresh()
+        self.redraw()
+        threading.Thread(target=go, daemon=True).start()
+
+    def gen_stop(self):
+        """Stop: the run ends within a second, the lines it has finished stay"""
+        if self.kit_proc:
+            self.kit_proc.stop()
+
+    def gen_prompts(self):
+        """Write prompts (too few samples for a style)"""
+        self.go("write")
+
+    def gen_open_list(self):
+        g = self.gen
+        if g and g.get("phase") == "page":
+            g.update(phase="list", gp=0)
+            self.redraw()
+
+    def gen_back(self):
+        g = self.gen
+        if g and g.get("phase") == "list":
+            g["phase"] = "page"
+            self.msg = ""
+            self.redraw()
+
+    def gen_page(self, d):
+        g = self.gen
+        if g:
+            g["gp"] = max(0, g.get("gp", 0) + d)
+            self.redraw()
+
+    def gen_want(self, ids):
+        """the ink of the rows shown, fetched in the background (the page's own cache, never the samples')"""
+        g = self.gen
+        if self.demo or not g:
+            return
+        miss = [i for i in ids if i not in g["inks"] and i not in g["want"]]
+        if not miss:
+            return
+        g["want"] |= set(miss)
+        cli = self.cli
+
+        def get():
+            out = {}
+            for i in miss:
+                try:
+                    out[i] = GN.ink(cli.kit_show(i).get("strokes", []))
+                except (client.Error, ValueError):
+                    out[i] = []
+            return out
+
+        def got(r):
+            if self.gen is g:
+                g["inks"].update(r)
+                g["want"] -= set(r)
+        self.run(get, got)
+
+    def gen_ask_one(self, line_id):
+        """Remove on a row: asked once"""
+        g = self.gen
+        title, text, keep, yes = GN.ask("one", len(g["lines"]) if g else 0)
+        self.confirm = (title, text, yes, lambda: self.gen_remove(line_id), keep)
+        self.redraw()
+
+    def gen_ask_all(self):
+        g = self.gen
+        title, text, keep, yes = GN.ask("all", len(g["lines"]) if g else 0)
+        self.confirm = (title, text, yes, self.gen_remove_all, keep)
+        self.redraw()
+
+    def gen_remove(self, line_id):
+        self.confirm = None
+        cli = self.cli
+        self.run(lambda: cli.kit_remove(line_id), lambda _: self.gen_refresh())
+        self.redraw()
+
+    def gen_remove_all(self):
+        self.confirm = None
+        cli = self.cli
+        self.run(cli.kit_remove_all, lambda _: self.gen_refresh())
+        self.redraw()
+
     # ---------------------------------------------------------- donation
 
     def turn_on(self):
@@ -2879,7 +3063,8 @@ SCREENS = ("wizard.welcome", "wizard.try", "wizard.try-done", "wizard.samples", 
            "write.sets", "samples.list", "samples.detail", "samples.delete", "coverage", "learn.few", "learn.waiting",
            "learn.running", "learn.better", "learn.kept", "best.write", "best.quick", "best.careful",
            "best.pick", "best.spot", "best.spot-char", "best.spot-sentence", "best.spot-result", "best.spot-none",
-           "best.spot-unused", "font.none", "font.learning", "font.current", "font.installed", "font.outdated",
+           "best.spot-unused", "gen.ready", "gen.run", "gen.wait", "gen.off", "gen.limit", "gen.limit-space", "gen.few",
+           "gen.none", "gen.list", "gen.remove", "gen.remove-all", "font.none", "font.learning", "font.current", "font.installed", "font.outdated",
            "font.rename", "font.relearn", "font.style-calligraphy", "font.style-brush", "font.along",
            "alphabet.lower", "alphabet.german", "alphabet.punct", "alphabet.more", "char.versions", "char.samples", "char.write", "char.pick", "char.missing",
            "char.sample", "char.redo", "char.delete", "char.version-samples",
@@ -3031,6 +3216,43 @@ def demo_spot(ui, sub):
     ui.spot = {"phase": "round", "set": s, "round": rd}
 
 
+def demo_gen(ui, sub):
+    """Generated lines: the boards' made-up numbers and lines (no one's ink, nothing from a recognizer)"""
+    spec = {"limit": (90, 71.4, 584, 291), "limit-space": (52, 200, 1311, 829)}.get(sub, (34, 38.4, 412, 188))
+    minutes, mib, en, de = spec
+    state = {"off": "off", "limit": "limit-time", "limit-space": "limit-space", "few": "waiting",
+             "none": "no-generator"}.get(sub, "ready")
+    now = time.localtime()
+    last = time.mktime(now[:3] + (3, 12, 0, 0, 0, -1))
+    st = {"state": state, "generator": ("missing" if sub == "none" else "usable", "0" * 16),
+          "switch": "off" if sub == "off" else "on", "samples": (12, 20, 8) if sub == "few" else (60, 20, 0),
+          "lines": (en + de, 3000, int(mib * 1048576)), "last": int(last), "rejected": 17,
+          "time": (minutes * 60, 5400), "space": (int(mib * 1048576), 200 * 1048576), "stop": ("-", 0)}
+    texts = [("The train left at seven and came back late", "en"), ("Please put the green book on the shelf", "en"),
+             ("Wir treffen uns morgen am Bahnhof", "de"), ("A quiet garden in the early morning", "en"),
+             ("Der Apfel fällt nicht weit vom Stamm", "de"), ("Pack my box with five dozen jugs", "en")]
+    total = 0 if sub in ("few", "none") else en + de
+    lines = []
+    left = {"en": en - 3, "de": de - 2}     # the boards' six rows hold three English and two German of the first five
+    pool = ["en"] * left["en"] + ["de"] * left["de"]
+    pool = [pool[(i * 7) % len(pool)] for i in range(len(pool))] if pool and len(pool) % 7 else pool
+    for i in range(total):                  # oldest first; the newest are the boards' rows, Today and Yesterday by turns
+        k = total - 1 - i
+        text, lang = texts[k % 6] if k < 5 else ("Line %d" % k, pool[k - 5] if k - 5 < len(pool) else "en")
+        lines.append(("%016x" % i, lang, int(time.time()) - 3600 * (k % 2) * 30 - 60 * k, text))
+    inks = {}
+    for ln in lines[-6:]:
+        ink, _ = demo_ink(ln[3], 3)
+        inks[ln[0]] = [[(p[0] / 44.0, p[1] / 44.0) for p in st_] for st_ in ink]
+    ui.page = ui.tab = "font"
+    ui.best = "gen"
+    ui.gen = {"phase": "list" if sub in ("list", "remove", "remove-all") else "page", "st": st, "lines": lines,
+              "charging": sub != "wait", "inks": inks, "want": set(), "gp": 0}
+    ui.gen_running = sub == "run"
+    if sub in ("remove", "remove-all"):
+        (ui.gen_ask_one(lines[-1][0]) if sub == "remove" else ui.gen_ask_all())
+
+
 def demo(screen, voice="white"):
     """the UI object in the state a screen of the design shows (no recognizer, no store)"""
     ui = UI(lambda: None, demo=True)
@@ -3165,6 +3387,8 @@ def demo(screen, voice="white"):
             ui.fresh, ui.result = 0, ("result", ["kept", "0.182", "0.121", "120", "28"])
         elif sub == "kept":
             ui.fresh, ui.result = 0, ("result", ["rejected", "0.121", "0.127", "120", "28"])
+    elif sec == "gen":
+        demo_gen(ui, sub)
     elif sec == "best" and sub.startswith("spot"):
         ui.page = ui.tab = "font"
         ui.best = "spot"

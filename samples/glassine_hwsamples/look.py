@@ -89,6 +89,9 @@ PT.ICONS.update({k: v for k, v in {
     "lock_open": ["changes-allow-symbolic", "system-lock-screen-symbolic"],
     "tag": ["insert-text-symbolic", "format-text-strikethrough-symbolic", "text-x-generic-symbolic"],
     "compare": ["view-dual-symbolic", "object-flip-horizontal-symbolic"],
+    "hourglass_top": ["content-loading-symbolic", "preferences-system-time-symbolic"],
+    "pause_circle": ["media-playback-pause-symbolic", "media-playback-stop-symbolic"],
+    "format_list_bulleted": ["view-list-symbolic", "format-justify-fill-symbolic"],
     "alternate_email": ["mail-unread-symbolic", "insert-text-symbolic", "text-x-generic-symbolic"],
 }.items() if k not in PT.ICONS})
 

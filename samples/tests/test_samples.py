@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-from glassine_hwsamples import APP_ID, client, flow, prompts as P, spot as SP  # noqa: E402
+from glassine_hwsamples import APP_ID, client, flow, gen as GN, prompts as P, spot as SP  # noqa: E402
 
 BIN = str(Path(os.environ.get("HW_BIN") or ROOT.parent / "recognizer" / "glassine-handwriting").resolve())
 MKMODEL = ROOT.parent / "recognizer" / "tests" / "mkmodel.py"
@@ -3128,6 +3128,375 @@ class SpotPages(PagesBase):
                         self.assertTrue(0 <= x and x + w <= size[0] + 1 and 0 <= y and y + h <= size[1] + 1,
                                         (voice, size, s, x, y, w, h))
 
+
+
+class GenKit(PagesBase):
+    """spec 010 FR-014, the generated lines page on the real recognizer: a random-weight generator and made-up
+    ink as recognizer/tests/test_kit.py has them (the page's states, the limits, the switch, a run by hand, the list,
+    each removal asked once, nothing of a line in a sample's way). Needs GTK and glassine_ui"""
+
+    def setUp(self):
+        PagesBase.setUp(self)
+        rt = ROOT.parent / "recognizer" / "tests"
+        sys.path.insert(0, str(rt))
+        self.addCleanup(sys.path.remove, str(rt))
+        import mkrefs
+        self.mkrefs = mkrefs
+        self.gen = self.e.dir / "generator"
+        self.gen.mkdir()
+        subprocess.run([sys.executable, str(rt / "mkgen.py"), str(self.gen / "generator.ghg"), "--seed", "7", "--scale", "2.0"],
+                       check=True)
+        subprocess.run([sys.executable, str(rt / "mkgq.py"), str(self.gen / "generator.ghq")], check=True)
+        self.set_env("GLASSINE_HANDWRITING_GENERATOR", str(self.gen))
+        (self.e.dir / "models" / "en" / "prompts" / "kit.txt").write_text(
+            "hello world\nlittle things\nquick brown fox\nwhile dogs jump\nhappy ink\nlazy sleepy cat\n")
+        self.store = self.e.dir / "data" / "glassine" / "handwriting"
+
+    def set_env(self, k, v):
+        os.environ[k] = v
+        self.e.env[k] = v
+
+    def charging(self, on):
+        (self.e.dir / "power" / "battery" / "status").write_text("Charging\n" if on else "Discharging\n")
+
+    def import_samples(self, n, seed=5):
+        f = self.e.dir / ("in-%d.jsonl" % seed)
+        with open(f, "w") as o:
+            o.write('{"format":"glassine-handwriting-export","version":1}\n')
+            for i, smp in enumerate(self.mkrefs.lines(n, seed)):
+                o.write(json.dumps({"sample": smp, "client": "t", "confirmed": 1000 + i, "source": "prompted"}) + "\n")
+        self.e.cli.import_(str(f))
+
+    def kit(self, *a):
+        return subprocess.run([BIN, "kit", *a], capture_output=True, text=True, env=self.e.env, check=True).stdout
+
+    def make_lines(self, n):
+        self.kit("run", "-f", "--max-lines", str(n))
+
+    def page(self, u):
+        """the page as the person sees it now (the UI's state through gen.describe)"""
+        g = u.gen
+        return GN.describe(g["st"], g["lines"], g["charging"], bool(u.gen_running))
+
+    def open_gen(self, u):
+        u.wizard_done()
+        u.start_gen()
+        self.settle(u, lambda: u.gen and u.gen["phase"] != "load")
+        return u
+
+    def paint(self, u, size=(702, 936)):
+        import cairo
+        hits = self.U.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)), u, *size)
+        return hits
+
+    def texts(self, u, size=(702, 936)):
+        """every string the page draws"""
+        from glassine_hwsamples import pages
+        seen = []
+        real = pages.PT.text
+
+        def spy(cr, text, *a, **kw):
+            seen.append(text)
+            return real(cr, text, *a, **kw)
+        with mock.patch.object(pages.PT, "text", spy):
+            self.paint(u, size)
+        return seen
+
+    def spy_rows(self, u, size):
+        """how many tags and inks the list draws (the paint probes first: a whole number of pages of rows)"""
+        from glassine_hwsamples import pages
+        n = {"tag": 0, "ink": 0}
+        tag, ink = pages.gen_tag, pages.gen_ink
+
+        def t(*a, **kw):
+            n["tag"] += 1
+            return tag(*a, **kw)
+
+        def i(*a, **kw):
+            n["ink"] += 1
+            return ink(*a, **kw)
+        with mock.patch.object(pages, "gen_tag", t), mock.patch.object(pages, "gen_ink", i):
+            self.paint(u, size)
+        return n["tag"], n["ink"]
+
+    def test_row_on_the_font_page_and_not_for_a_guest(self):
+        o = self.U.demo("font.current")
+        hits = self.paint(o)
+        self.assertIn(o.start_gen.__func__, [getattr(f, "__func__", None) for *_, f in hits.boxes])
+        g = self.U.demo("guest.write")
+        self.assertTrue(g.guest)
+        g.start_gen()
+        self.assertIsNone(g.gen)
+        self.assertNotEqual(g.best, "gen")
+
+    def test_states(self):
+        """every state of `kit status` has a page; the boards' states, and the ones no board has, close to one"""
+        self.import_samples(8)
+        u = self.make()
+        # no generator installed
+        self.set_env("GLASSINE_HANDWRITING_GENERATOR", str(self.e.dir / "nowhere"))
+        self.open_gen(u)
+        d = self.page(u)
+        self.assertEqual((u.gen["st"]["state"], d["key"]), ("no-generator", "none"))
+        self.assertEqual(d["title"], "The handwriting generator isn’t installed")
+        self.assertFalse(d["full"])
+        self.assertEqual(d["button"][:2], ("Back", "back"))
+        # not usable: no board says so; the page of the missing generator with its own sentence
+        self.set_env("GLASSINE_HANDWRITING_GENERATOR", str(self.gen))
+        (self.gen / "generator.ghq").write_bytes(b"nope")
+        u.start_gen()
+        self.settle(u, lambda: u.gen and u.gen["phase"] != "load")
+        d = self.page(u)
+        self.assertEqual((u.gen["st"]["state"], d["key"]), ("generator-unusable", "none"))
+        self.assertNotEqual(d["title"], "The handwriting generator isn’t installed")
+        subprocess.run([sys.executable, str(ROOT.parent / "recognizer" / "tests" / "mkgq.py"), str(self.gen / "generator.ghq")],
+                       check=True)
+        # too few samples: how many more, waiting not an error
+        u.start_gen()
+        self.settle(u, lambda: u.gen and u.gen["phase"] != "load")
+        d = self.page(u)
+        have = u.gen["st"]["samples"][0]
+        self.assertEqual((u.gen["st"]["state"], d["key"]), ("waiting", "few"))
+        self.assertEqual(d["text"], "Write %d more prompts so lines can be written in your hand." % (20 - have))
+        self.assertEqual(d["few"][1], "%d of 20 samples" % have)
+        self.assertEqual(d["button"][:2], ("Write prompts", "prompts"))
+        self.assertIn("Writing lines waits. Nothing is wrong.", self.texts(u))
+        u.gen_prompts()
+        self.assertEqual(u.page, "write")
+        # enough: ready while charging, waiting for the charger when not
+        self.import_samples(60, seed=6)
+        self.charging(True)
+        u = self.make()
+        self.open_gen(u)
+        d = self.page(u)
+        self.assertEqual((u.gen["st"]["state"], d["key"]), ("ready", "ready"))
+        self.assertEqual(d["button"], ("Write lines now", "run", True, True))
+        self.assertEqual([m["kind"] for m in d["meters"]], ["minutes", "mib"])
+        self.charging(False)
+        u.start_gen()
+        self.settle(u, lambda: u.gen and u.gen["phase"] != "load")
+        d = self.page(u)
+        self.assertEqual((u.gen["st"]["state"], d["key"]), ("ready", "wait"))
+        self.assertEqual(d["title"], "Waiting for the charger")
+        self.assertFalse(d["button"][2])                         # a run by hand is unavailable and says why
+        self.assertEqual(d["foot"], "A run by hand needs the charger.")
+        u.gen_run()
+        self.assertFalse(u.gen_running)
+        self.charging(True)
+        # the switch off keeps what exists; learning off is a state no board has and reads as off
+        self.make_lines(3)
+        u.start_gen()
+        self.settle(u, lambda: u.gen and u.gen["phase"] != "load")
+        u.gen_toggle()
+        self.settle(u, lambda: u.gen["st"]["switch"] == "off")
+        d = self.page(u)
+        self.assertEqual((d["key"], d["title"]), ("off", "Writing lines is off"))
+        self.assertIn("The 3 lines that exist are kept", d["text"])
+        self.assertFalse(d["button"][2])
+        u.gen_toggle()
+        self.settle(u, lambda: u.gen["st"]["switch"] == "on")
+        self.e.cli.run("learning", "off")
+        u.start_gen()
+        self.settle(u, lambda: u.gen and u.gen["phase"] != "load")
+        self.assertEqual((u.gen["st"]["state"], self.page(u)["key"]), ("learning-off", "off"))
+        self.e.cli.run("learning", "on")
+        # the limits: the time and the space, stepped as the boards step them, the states they reach
+        u.start_gen()
+        self.settle(u, lambda: u.gen and u.gen["phase"] != "load")
+        u.gen_limit("minutes", -1)
+        self.settle(u, lambda: u.gen["st"]["time"][1] == 75 * 60)
+        u.gen_limit("mib", 1)
+        self.settle(u, lambda: u.gen["st"]["space"][1] == 250 * 1048576)
+        self.assertEqual(self.kit("limits"), "minutes\t75\nmib\t250\n")
+        day = time.strftime("%Y%m%d")
+        (self.store / "kit.budget").write_text("%s %d\n" % (day, 90 * 60 * 1000))
+        u.start_gen()
+        self.settle(u, lambda: u.gen and u.gen["phase"] != "load")
+        d = self.page(u)
+        self.assertEqual((u.gen["st"]["state"], d["key"]), ("limit-time", "limit"))
+        self.assertEqual(d["title"], "Stopped for today: time limit reached")
+        self.assertIn("90 of 75 minutes", d["text"])
+        self.assertIn("90 of 75 minutes: used up", d["meters"][0]["text"])
+        (self.store / "kit.budget").write_text("20200101 1\n")
+        self.e.cli.kit_limits(mib=0)
+        u.start_gen()
+        self.settle(u, lambda: u.gen and u.gen["phase"] != "load")
+        d = self.page(u)
+        self.assertEqual((u.gen["st"]["state"], d["key"]), ("limit-space", "limit-space"))
+        self.assertEqual(d["title"], "Stopped: the space limit is reached")
+        self.assertIn("Nothing is removed by itself", d["text"])
+        self.assertTrue(d["meters"][1]["text"].endswith(": full"))
+        self.assertFalse(d["button"][2])
+        self.e.cli.kit_limits(minutes=90, mib=200)
+        self.assertEqual(GN.step("minutes", 15, -1), 15)         # the steppers stop at the boards' ends
+        self.assertEqual(GN.step("minutes", 240, 1), 240)
+        self.assertEqual(GN.step("mib", 1000, 1), 1000)
+        self.assertEqual(GN.step("mib", 50, -1), 50)
+
+    def test_done_has_nothing_to_add(self):
+        """lines enough (`done`) is the ready page with the run by hand unavailable"""
+        st = {"state": "done", "generator": ("usable", "x"), "switch": "on", "samples": (60, 20, 0), "lines": (255, 255, 9),
+              "last": 0, "rejected": 0, "time": (0, 5400), "space": (9, 209715200), "stop": ("done", 0)}
+        d = GN.describe(st, [], True, False)
+        self.assertEqual((d["key"], d["button"][2]), ("ready", False))
+
+    def test_run_by_hand(self):
+        self.import_samples(60)
+        self.charging(True)
+        self.set_env("GLASSINE_HANDWRITING_KIT_SLOW", "300")
+        u = self.make()
+        self.open_gen(u)
+        u.gen_run()
+        self.assertTrue(u.gen_running)
+        d = self.page(u)
+        self.assertEqual((d["key"], d["title"], d["button"][:2]), ("run", "Writing lines now", ("Stop", "stop")))
+        self.assertIn("Stop", self.texts(u))
+        t0 = time.time()
+        while len(self.e.cli.kit_list()) < 2 and time.time() - t0 < 30:
+            time.sleep(0.1)
+        n = len(self.e.cli.kit_list())
+        self.assertGreaterEqual(n, 2)
+        u.gen_stop()
+        self.settle(u, lambda: not u.gen_running and u.gen["st"]["stop"][0] != "-", limit=30)
+        self.assertGreaterEqual(len(u.gen["lines"]), n)           # what it had finished stays
+        self.assertEqual(self.page(u)["key"], "ready")
+        # the charger comes out during a run: it ends by itself, the page says waiting
+        u.gen_run()
+        self.assertTrue(u.gen_running)
+        time.sleep(1)
+        self.charging(False)
+        self.settle(u, lambda: not u.gen_running, limit=30)
+        self.assertEqual(self.page(u)["key"], "wait")
+
+    def test_list_marks_every_line_generated(self):
+        self.import_samples(60)
+        self.make_lines(7)
+        u = self.make()
+        self.open_gen(u)
+        u.gen_open_list()
+        self.assertEqual(u.gen["phase"], "list")
+        self.paint(u)                                            # drawing the rows asks for their ink
+        self.settle(u, lambda: len(u.gen["inks"]) >= 5)
+        for size, per in (((702, 936), 5), ((1248, 702), 4)):
+            u.gen["gp"] = 0
+            seen = self.texts(u, size)
+            tags, inks = self.spy_rows(u, size)
+            self.assertGreater(tags, 0)
+            self.assertEqual(tags, inks, size)                      # no ink is drawn without its tag
+            self.assertEqual(tags % per, 0, size)                   # a whole page of rows (the paint probes, then draws)
+            self.assertIn("Generated", self.texts(u, size))
+            ids = {ln[0] for ln in GN.rows_shown(u.gen["lines"], 0, per)}
+            self.assertTrue(all(u.gen["inks"].get(i) for i in ids if i in u.gen["inks"]))
+        u.gen["gp"] = 1
+        tags, inks = self.spy_rows(u, (702, 936))
+        self.assertEqual((tags % 2, inks), (0, tags))             # the other two rows, each with its tag
+        # the way back, and none of it in a sample's way
+        u.gen_back()
+        self.assertEqual(u.gen["phase"], "page")
+        ids = {ln[0] for ln in u.gen["lines"]}
+        self.assertTrue(ids)
+        self.assertFalse(ids & {s[0] for s in self.e.cli.samples()})
+        self.assertFalse(ids & set(u.inks.keys()))
+
+    def test_remove_one_is_asked_once(self):
+        self.import_samples(60)
+        self.make_lines(4)
+        u = self.make()
+        self.open_gen(u)
+        u.gen_open_list()
+        self.settle(u)
+        before = [s for s in self.e.cli.samples()]
+        newest = u.gen["lines"][-1][0]
+        u.gen_ask_one(newest)
+        self.assertEqual(u.confirm[0], "Remove this line?")
+        self.assertEqual(u.confirm[2], "Remove")
+        self.assertEqual(u.confirm[4], "Keep it")
+        # Keep it: nothing is removed
+        hits = self.paint(u)
+        keep = [f for *_, f in hits.boxes if f == u.cancel_confirm]
+        self.assertTrue(keep)
+        keep[0]()
+        self.assertEqual(len(self.e.cli.kit_list()), 4)
+        # Remove: that line, once, no second question
+        u.gen_ask_one(newest)
+        u.confirm[3]()
+        self.assertIsNone(u.confirm)
+        self.settle(u, lambda: len(u.gen["lines"]) == 3)
+        self.assertNotIn(newest, [ln[0] for ln in u.gen["lines"]])
+        self.assertEqual(len(self.e.cli.kit_list()), 3)
+        self.assertEqual(before, self.e.cli.samples())             # never a sample
+
+    def test_remove_all_is_asked_once(self):
+        self.import_samples(60)
+        self.make_lines(4)
+        u = self.make()
+        self.open_gen(u)
+        u.gen_open_list()
+        self.settle(u)
+        u.gen_ask_all()
+        self.assertEqual(u.confirm[0], "Remove all 4 generated lines?")
+        self.assertEqual((u.confirm[2], u.confirm[4]), ("Remove all", "Keep them"))
+        u.cancel_confirm()
+        self.assertEqual(len(self.e.cli.kit_list()), 4)
+        samples = self.e.cli.samples()
+        letters = self.e.cli.run("letters", "status", check=False)
+        u.gen_ask_all()
+        u.confirm[3]()
+        self.settle(u, lambda: not u.gen["lines"])
+        self.assertEqual(self.e.cli.kit_list(), [])
+        self.assertEqual(samples, self.e.cli.samples())
+        self.assertEqual(letters, self.e.cli.run("letters", "status", check=False))
+        self.assertIn("No generated lines.", self.texts(u))
+        d = self.page(u)
+        self.assertEqual(d["total"], 0)
+
+    def test_nothing_of_a_line_leaves_with_the_samples(self):
+        """an export, a contribution and the earlier samples never hold a generated line (the recognizer refuses
+        them; the page adds no way round)"""
+        self.import_samples(60)
+        self.make_lines(3)
+        ids = [ln[0] for ln in self.e.cli.kit_list()]
+        out = self.e.dir / "export.jsonl"
+        self.e.cli.export(str(out))
+        body = out.read_text()
+        self.assertTrue(all(i not in body for i in ids))
+        self.assertNotIn("synthetic", body)
+        self.assertTrue(all(i not in str(self.e.cli.donation_earlier()) for i in ids))
+        self.assertTrue(all(i not in [s[0] for s in self.e.cli.samples()] for i in ids))
+        # the page's client has only the kit's own verbs for lines: no donation or confirm goes through them
+        for name in dir(client.Cli):
+            if name.startswith("kit_"):
+                self.assertNotIn("donat", name)
+        r = subprocess.run([BIN, "donation", "add", ids[0]], capture_output=True, text=True, env=self.e.env)
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_screens_in_each_voice_fit(self):
+        import cairo
+        for voice in ("white", "editorial", "stationery"):
+            for size in ((702, 936), (1248, 702)):
+                for s in [x for x in self.U.SCREENS if x.startswith("gen.")]:
+                    u = self.U.demo(s, voice)
+                    hits = self.U.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)), u, *size)
+                    below = [b for b in hits.boxes if b[1] > 100]
+                    self.assertTrue(below, (voice, size, s))
+                    for x, y, w, h, _ in below:
+                        self.assertTrue(0 <= x and x + w <= size[0] + 1 and 0 <= y and y + h <= size[1] + 1,
+                                        (voice, size, s, x, y, w, h))
+
+    def test_the_boards_numbers_and_words(self):
+        """the demo screens carry the boards' figures and sentences"""
+        u = self.U.demo("gen.ready")
+        d = self.page(u)
+        self.assertEqual([x[0] for x in d["stats"]], ["412", "188", "38.4", "17"])
+        self.assertEqual([m["text"] for m in d["meters"]], ["34 of 90 minutes", "38.4 of 200 MiB"])
+        self.assertIn("Last made today, 03:12.", d["text"])
+        self.assertEqual(d["list_sub"], "600 in all, marked Generated, never counted as yours")
+        for s, key in (("run", "run"), ("wait", "wait"), ("off", "off"), ("limit", "limit"), ("limit-space", "limit-space"),
+                       ("few", "few"), ("none", "none")):
+            self.assertEqual(self.page(self.U.demo("gen." + s))["key"], key, s)
+        self.assertEqual(self.U.demo("gen.remove").confirm[0], "Remove this line?")
+        self.assertEqual(self.U.demo("gen.remove-all").confirm[0], "Remove all 600 generated lines?")
+        self.assertEqual(self.U.demo("gen.list").gen["phase"], "list")
 
 
 class Drawn(unittest.TestCase):

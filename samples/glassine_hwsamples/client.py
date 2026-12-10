@@ -539,6 +539,61 @@ class Cli:
     def donation_erase(self):
         self.run("donation", "erase")
 
+    # generated lines (contract 1.19, spec 010): kept apart from the samples, per base model
+
+    def kit_status(self, lang="en"):
+        """what the generated lines page shows (`kit status`): {"state", "generator": (usable|unusable|missing,
+        id), "switch": on|off, "samples": (real, need, more), "lines": (n, target, bytes), "last": time (0
+        never), "rejected": n, "time": (used, limit) seconds today, "space": (used, limit) bytes of all kits,
+        "stop": (reason, time)}"""
+        d = {}
+        for line in self.run("kit", "status", "-l", lang).splitlines():
+            f = line.split("\t")
+            d[f[0]] = f[1:]
+        n = lambda v: tuple(int(x) for x in v)
+        return {"state": d["state"][0], "generator": (d["generator"][0], d["generator"][1] if len(d["generator"]) > 1 else ""),
+                "switch": d["switch"][0], "samples": n(d["samples"]), "lines": n(d["lines"]), "last": int(d["last"][0]),
+                "rejected": int(d["rejected"][0]), "time": n(d["time"]), "space": n(d["space"]),
+                "stop": (d["stop"][0], int(d["stop"][1]) if len(d["stop"]) > 1 else 0)}
+
+    def kit_list(self):
+        """every generated line of every kit, in the order made: [(id, lang, time, text)]"""
+        out = []
+        for line in self.run("kit", "list").splitlines():
+            f = line.split("\t", 3)
+            if len(f) == 4:
+                out.append((f[0], f[1], int(f[2]), f[3]))
+        return out
+
+    def kit_show(self, line_id):
+        """one generated line as the recognizer keeps it (JSON: text, lang, strokes in em units, provenance)"""
+        import json
+        return json.loads(self.run("kit", "show", line_id))
+
+    def kit_remove(self, line_id):
+        """removes one generated line; True when it was there. Never a sample"""
+        return self.run("kit", "remove", line_id).strip() == "removed"
+
+    def kit_remove_all(self):
+        """removes every generated line of every kit -> how many"""
+        return int(self.run("kit", "remove", "--all").strip() or 0)
+
+    def kit_switch(self, on):
+        """generation on or off (off keeps the lines that exist)"""
+        self.run("kit", "switch", "on" if on else "off")
+
+    def kit_limits(self, minutes=None, mib=None):
+        """the daily time and the space limit, changed when given -> (minutes, MiB)"""
+        args = (["--minutes", str(int(minutes))] if minutes is not None else []) + (
+            ["--mib", str(int(mib))] if mib is not None else [])
+        d = dict(line.split("\t") for line in self.run("kit", "limits", *args).splitlines() if "\t" in line)
+        return int(d["minutes"]), int(d["mib"])
+
+    def kit_run(self, lang="en", on_line=None):
+        """a run by hand (`kit run -r`: charging is enough) -> a Run; its lines go to on_line(kind, fields)
+        from a thread of its own, wait() returns the last one: ("stop", [reason]) or ("skip", [why])"""
+        return Run(self.argv("kit", "run", "-r", "--progress", "-l", lang), self.env, on_line)
+
     # the writers' stores (contract 1.3): asked of the owner's command line only
 
     def _owner(self, *args):
@@ -573,3 +628,31 @@ class Cli:
         if p.returncode:
             raise Error(p.stderr.strip() or "writer remove failed")
         return True
+
+
+class Run:
+    """a run of `kit run` the app started: it ends by itself (the target, a limit, the charger out, the
+    person writing) or when stop() is called (SIGTERM: the piece in work is dropped, finished lines stay)"""
+
+    def __init__(self, argv, env, on_line=None):
+        self.p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+        self.last = ("skip", ["error"])
+        self.on_line = on_line
+
+    def stop(self):
+        try:
+            self.p.terminate()
+        except OSError:
+            pass
+
+    def wait(self):
+        with self.p:
+            for line in self.p.stdout:
+                f = line.rstrip("\n").split("\t")
+                if f[0] in ("stop", "skip"):
+                    self.last = (f[0], f[1:])
+                if self.on_line:
+                    self.on_line(f[0], f[1:])
+        if self.p.returncode not in (0, None) and self.last[0] != "stop":
+            self.last = ("skip", ["error"])
+        return self.last

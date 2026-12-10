@@ -126,3 +126,26 @@ Undo removes the last answer of the round; Erase all and "Erase these answers" r
 `{"format": "glassine-handwriting-spot-counts", "version": 1, "sets": [{"id", "name", "generator",
 "kinds": {"char" | "word" | "sentence": {"shown", "own", "imitation", "cant", "repeats"}}}]}`. Numbers
 only: no text, ink, pair identifier or day; a count under 5 is the string `"under 5"`.
+
+## Generated lines page (spec 010)
+
+The page on the Autograph tab (a row beside "Neaten my writing", owner only; a guest's session has none) shows
+what `glassine-handwriting kit status`, `kit list` and `charging` say, in the states of the design's boards
+(`gen.*`). It keeps nothing of its own: the limits, the switch and the lines are the recognizer's, and a
+generated line is never a sample, in Samples, Coverage, an export, a contribution or a count. Every line is
+listed with its ink and its text and the label "Generated".
+
+| `kit status` state | Board |
+|---|---|
+| `ready`, charging | ready (run by hand available) |
+| `ready`, not charging (`charging`) | wait |
+| a run the app started is alive | run (the app's own process; `kit status` does not tell a run) |
+| `off` | off |
+| `waiting` (`samples REAL NEED MORE`) | few |
+| `limit-time` / `limit-space` | limit / limit-space |
+| `no-generator` | none |
+| `done`, `learning-off`, `generator-unusable`, `no-model` | no board: ready with the run unavailable, off, none, none, each with its own sentence |
+
+Counts per language come from the `LANG` column of `kit list`; MiB used is `space` (all kits); "pieces not
+kept" is `rejected`. The limits step by 15 minutes (15 to 240) and 50 MiB (50 to 1000). Removing one line
+(`kit remove ID`) or all (`kit remove --all`) is asked once.
