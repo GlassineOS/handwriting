@@ -293,6 +293,28 @@ class Generating(KitCase):
         self.assertEqual(self.status()["stop"][0], "writing")
         self.assertGreater(len(self.lines()), n)
 
+    def test_running_line(self):
+        """kit status says the pid of a run going now (contract 1.20), any client's; a stale pid is 0"""
+        self.samples(60)
+        self.assertEqual(self.status()["running"], ["0"])
+        self.env.charging(True)
+        self.env.env["GLASSINE_HANDWRITING_KIT_SLOW"] = "400"
+        p = subprocess.Popen([os.environ["HW_BIN"], "kit", "run"], env=self.env.env, stdout=subprocess.PIPE, text=True)
+        t0 = time.time()
+        while self.status()["running"] == ["0"] and time.time() - t0 < 30:
+            time.sleep(0.1)
+        self.assertEqual(self.status()["running"], [str(p.pid)])
+        self.assertEqual(self.status()["state"][0], "ready")          # the state is not changed by it
+        p.terminate()
+        p.wait(timeout=10)
+        self.assertEqual(self.status()["running"], ["0"])
+        # a stale pid file (the process is gone, or the pid is another program's) is not a run
+        pf = self.env.store / "kit.run"
+        pf.write_text("999999\n")
+        self.assertEqual(self.status()["running"], ["0"])
+        pf.write_text("%d\n" % os.getpid())                          # alive, but not glassine-handwriting
+        self.assertEqual(self.status()["running"], ["0"])
+
     def test_removal(self):
         self.samples(60)
         self.run_kit("--max-lines", "4")

@@ -545,7 +545,7 @@ class Cli:
         """what the generated lines page shows (`kit status`): {"state", "generator": (usable|unusable|missing,
         id), "switch": on|off, "samples": (real, need, more), "lines": (n, target, bytes), "last": time (0
         never), "rejected": n, "time": (used, limit) seconds today, "space": (used, limit) bytes of all kits,
-        "stop": (reason, time)}"""
+        "stop": (reason, time), "running": pid of a run going now, any client's (0 none; 1.20, 0 for an older recognizer)}"""
         d = {}
         for line in self.run("kit", "status", "-l", lang).splitlines():
             f = line.split("\t")
@@ -554,7 +554,8 @@ class Cli:
         return {"state": d["state"][0], "generator": (d["generator"][0], d["generator"][1] if len(d["generator"]) > 1 else ""),
                 "switch": d["switch"][0], "samples": n(d["samples"]), "lines": n(d["lines"]), "last": int(d["last"][0]),
                 "rejected": int(d["rejected"][0]), "time": n(d["time"]), "space": n(d["space"]),
-                "stop": (d["stop"][0], int(d["stop"][1]) if len(d["stop"]) > 1 else 0)}
+                "stop": (d["stop"][0], int(d["stop"][1]) if len(d["stop"]) > 1 else 0),
+                "running": int(d["running"][0]) if "running" in d else 0}
 
     def kit_list(self):
         """every generated line of every kit, in the order made: [(id, lang, time, text)]"""

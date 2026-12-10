@@ -139,7 +139,7 @@ listed with its ink and its text and the label "Generated".
 |---|---|
 | `ready`, charging | ready (run by hand available) |
 | `ready`, not charging (`charging`) | wait |
-| a run the app started is alive | run (the app's own process; `kit status` does not tell a run) |
+| `kit status` `running PID` is not 0 (a run of any client, this app's or not; contract 1.20) | run; Stop ends the app's own run, or sends SIGTERM to another client's pid when it is the same user's, else Stop is off |
 | `off` | off |
 | `waiting` (`samples REAL NEED MORE`) | few |
 | `limit-time` / `limit-space` | limit / limit-space |

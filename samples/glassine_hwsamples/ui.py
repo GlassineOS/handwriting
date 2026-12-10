@@ -27,6 +27,7 @@ import math
 import os
 import queue
 import random
+import signal
 import statistics
 import sys
 import threading
@@ -2037,7 +2038,7 @@ class UI:
         if not g or g.get("phase") != "page" or self.gen_running or self.demo:
             return
         d = GN.describe(g["st"], g["lines"], g["charging"], False)
-        if not d["button"][2]:
+        if not d["button"][2] or d["key"] == "run":
             return
         try:
             proc = self.cli.kit_run(self.gen_lang())
@@ -2064,10 +2065,36 @@ class UI:
         self.redraw()
         threading.Thread(target=go, daemon=True).start()
 
+    def gen_foreign(self):
+        """the pid of a run another client started that is going (`kit status` running), else 0"""
+        g = self.gen
+        pid = (g or {}).get("st", {}).get("running", 0) if g and g.get("phase") == "page" else 0
+        return 0 if self.kit_proc else pid
+
+    def gen_can_stop(self):
+        """Stop works for this app's run, and for another's only when it is the same user's process"""
+        pid = self.gen_foreign()
+        if not pid:
+            return True
+        try:
+            return os.stat("/proc/%d" % pid).st_uid == os.getuid()
+        except OSError:
+            return False
+
     def gen_stop(self):
-        """Stop: the run ends within a second, the lines it has finished stay"""
+        """Stop: the run ends within a second, the lines it has finished stay. A run another client started
+        is sent SIGTERM only when it is this user's"""
         if self.kit_proc:
-            self.kit_proc.stop()
+            return self.kit_proc.stop()
+        pid = self.gen_foreign()
+        if not pid or not self.gen_can_stop():
+            return
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        if not self.demo:
+            GLib.timeout_add(1500, lambda: (self.gen_refresh() if self.best == "gen" else None, False)[1])
 
     def gen_prompts(self):
         """Write prompts (too few samples for a style)"""

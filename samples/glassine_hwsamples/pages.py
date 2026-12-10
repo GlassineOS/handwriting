@@ -1813,7 +1813,7 @@ def best_gen(cr, ui, hits, w, h):
         PG.foot(cr, by - 10)
         btn(cr, k, hits, PAD, by, "Back", ui.open_best, icon_name="arrow_back")
         return
-    d = GN.describe(g["st"], g["lines"], g["charging"], bool(ui.gen_running))
+    d = GN.describe(g["st"], g["lines"], g["charging"], bool(ui.gen_running), stoppable=ui.gen_can_stop())
     y0 = y
     y += gen_note(cr, k, PAD, y, cw, d) + 10
     # turned, two columns (the board's); a larger interface or text takes one, which the split cuts between its blocks

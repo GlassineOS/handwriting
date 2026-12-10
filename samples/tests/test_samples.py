@@ -3176,7 +3176,7 @@ class GenKit(PagesBase):
     def page(self, u):
         """the page as the person sees it now (the UI's state through gen.describe)"""
         g = u.gen
-        return GN.describe(g["st"], g["lines"], g["charging"], bool(u.gen_running))
+        return GN.describe(g["st"], g["lines"], g["charging"], bool(u.gen_running), stoppable=u.gen_can_stop())
 
     def open_gen(self, u):
         u.wizard_done()
@@ -3367,6 +3367,45 @@ class GenKit(PagesBase):
         self.charging(False)
         self.settle(u, lambda: not u.gen_running, limit=30)
         self.assertEqual(self.page(u)["key"], "wait")
+
+    def test_run_started_outside_the_app(self):
+        """a run of another client shows gen.run too; Stop sends it SIGTERM (same user), and is off for another user's"""
+        import subprocess
+        self.import_samples(60)
+        self.charging(True)
+        self.set_env("GLASSINE_HANDWRITING_KIT_SLOW", "300")
+        u = self.make()
+        self.open_gen(u)
+        self.assertEqual(self.page(u)["key"], "ready")
+        p = subprocess.Popen([os.environ["HW_BIN"], "kit", "run"], env=self.e.env, stdout=subprocess.PIPE, text=True)
+        try:
+            t0 = time.time()
+            while self.e.cli.kit_status(u.gen_lang())["running"] != p.pid and time.time() - t0 < 30:
+                time.sleep(0.1)
+            u.gen_refresh()
+            self.settle(u, lambda: u.gen["st"]["running"] == p.pid)
+            self.assertFalse(u.gen_running)                          # not this app's own run
+            d = self.page(u)
+            self.assertEqual((d["key"], d["button"][:3]), ("run", ("Stop", "stop", True)))
+            u.gen_run()                                              # no second run beside it
+            self.assertFalse(u.gen_running)
+            # another user's process: Stop is disabled and sends nothing
+            real = os.getuid
+            os.getuid = lambda: real() + 1
+            try:
+                self.assertFalse(self.page(u)["button"][2])
+                u.gen_stop()
+            finally:
+                os.getuid = real
+            time.sleep(0.5)
+            self.assertIsNone(p.poll())
+            u.gen_stop()                                             # the same user's: SIGTERM
+            p.wait(timeout=10)
+            self.settle(u, lambda: u.gen["st"]["running"] == 0, limit=30)
+            self.assertNotEqual(self.page(u)["key"], "run")
+        finally:
+            if p.poll() is None:
+                p.kill()
 
     def test_list_marks_every_line_generated(self):
         self.import_samples(60)

@@ -1,4 +1,4 @@
-# The handwriting recognizer (contract version 1.19)
+# The handwriting recognizer (contract version 1.20)
 
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 
@@ -89,7 +89,7 @@ microsecond.
 | `forget ID SAMPLE` | `forget ID ok WHERE` |
 | anything wrong | `error ID REASON` (`ID` is `-` when the line has no usable id) |
 
-**hello** names the contract version (1: versions 1.1 to 1.18 only add to 1.0, so a client of any
+**hello** names the contract version (1: versions 1.1 to 1.20 only add to 1.0, so a client of any
 says and gets 1) and, optionally, the client: an application id
 (`org.glassine.keyboard`, same characters as an id, up to 63). The name is stored with each sample
 the client confirms; `samples` needs it. It is what the client says it is (the recognizer runs as
@@ -1030,7 +1030,7 @@ model reads has none: `adapt` says so on stderr and exits 1. Every failure of `a
 `--progress`) prints its reason on stderr and exits 1, never silently. An erase while it runs drops its
 result.
 
-## Generated lines (kits; contract 1.19, spec 010)
+## Generated lines (kits; contract 1.20, spec 010)
 
 When the generator (spec 007, its own package) is installed and the person has written enough, the
 recognizer writes extra lines of ink in their style and the next adaptation learns from them as well
@@ -1093,6 +1093,8 @@ kit status [-l LANG]     tab-separated lines (a layer's language means its base 
    space       USED  LIMIT             bytes, all kits
    stop        REASON  TIME            why the last run ended: done, max-lines, limit-time, limit-space, unplugged,
                                        writing, stopped, no-texts, style, changed, error; - none
+   running     PID                     the pid of a run going now (any client's; `kit.run` names a live glassine-handwriting
+                                       process), 0 none; a stale pid (process gone) is 0. Added in 1.20 (the last line)
 kit list [-l LANG]       ID LANG TIME TEXT per line, in the order made
 kit show ID              the line's JSON (the ink to show labelled "Generated")
 kit remove ID            removed | none

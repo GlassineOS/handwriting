@@ -86,7 +86,7 @@ def plural(n, one, many):
     return "%d %s" % (n, one if n == 1 else many)
 
 
-def describe(st, lines, charging, running, now=None):
+def describe(st, lines, charging, running, now=None, stoppable=True):
     """the page for a `kit status` (client.Cli.kit_status), the lines `kit list` gave, whether the tablet is
     charging and whether a run by hand started here is going -> a dict:
 
@@ -99,10 +99,12 @@ def describe(st, lines, charging, running, now=None):
     on       the switch
     rows     [(icon, label, sub)] under the note when `full` is false
     foot     the line beside the button
-    button   (label, action, enabled, primary) action: prompts back run stop
+    button   (label, action, enabled, primary) action: prompts back run stop (Stop is disabled for a run
+             of another user's: stoppable false)
     total    the number of lines
     """
     now = time.time() if now is None else now
+    running = bool(running or st.get("running"))     # a run of this app or of another client (`kit status` running)
     per = counts(lines)
     total = len(lines)
     state = st["state"]
@@ -177,7 +179,7 @@ def describe(st, lines, charging, running, now=None):
                      foot="A run by hand has nothing to add yet." if state == "done" else
                      "A run by hand stops when the charger comes out.")
         can = key == "ready" and state != "done"
-        d["button"] = ("Stop", "stop", True, False) if key == "run" else ("Write lines now", "run", can, True)
+        d["button"] = ("Stop", "stop", bool(stoppable), False) if key == "run" else ("Write lines now", "run", can, True)
         d["stats"] = [(str(per.get(c, 0)), "%s lines" % n) for c, n in LANGS] + [
             (num1(mib), "MiB used"), (str(st["rejected"]), "pieces not kept")]
         d["rejected"] = ("%s not kept" % plural(st["rejected"], "piece", "pieces"),

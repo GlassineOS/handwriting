@@ -93,6 +93,8 @@ struct hw_kit_opts {
  * person writes (hw_kit_pause) or SIGTERM. Returns 0 ended (the reason is in the status),
  * 2 nothing to do or not now, -1 an error (reason on stderr). */
 int hw_kit_run(const struct hw_kit_opts *o);
+/* the pid of a kit run that is going (kit.run names a live glassine-handwriting process), 0 none; a stale pid is none */
+long hw_kit_running(void);
 /* asks a running kit run to stop (the person is writing); 1 when one was running */
 int hw_kit_pause(void);
 
