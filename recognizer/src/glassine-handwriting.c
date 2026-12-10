@@ -3141,6 +3141,7 @@ static int cmd_kit(int argc, char **argv)
 		printf("time\t%ld\t%ld\n", s.secs_today, s.secs_limit);
 		printf("space\t%lld\t%lld\n", s.bytes_all, s.bytes_limit);
 		printf("stop\t%s\t%lld\n", s.stop[0] ? s.stop : "-", s.stop_time);
+		printf("running\t%ld\n", hw_kit_running());
 		return 0;
 	}
 	if (!strcmp(sub, "list") && !na) {

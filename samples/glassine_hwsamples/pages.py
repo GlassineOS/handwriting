@@ -5,12 +5,13 @@ function draws one page into a cairo context and adds its tap targets; none read
 writes anything itself, the UI object (ui.py) does."""
 import math
 import os
+import re
 import time
 
 import cairo
 from glassine_ui import paint as PT
 
-from . import fontview as FV, models as M, neat as N, paging as PG, prompts as P, spot as SP
+from . import fontview as FV, gen as GN, models as M, neat as N, paging as PG, prompts as P, spot as SP
 from .look import (BTN_H, GUEST_TABS, LAND, PAD, TABS, bar, btn, btn_rows, btn_w, btns_right, card, checkbox, chevron_h, chevron_row, dialog, draw_ink,
                    footer, header, icon, icon_rows, ink_bounds, lbl, note, page_head, radio, sep, soft_box, tabs)
 
@@ -1370,6 +1371,8 @@ def font_page(cr, ui, hits, w, h):
         return best_pick(cr, ui, hits, w, h)
     if ui.best == "spot":
         return best_spot(cr, ui, hits, w, h)
+    if ui.best == "gen":
+        return best_gen(cr, ui, hits, w, h)
     return best_font(cr, ui, hits, w, h)
 
 
@@ -1627,6 +1630,282 @@ def spot_result(cr, ui, hits, w, h, y, by, sp):
     btns_right(cr, k, hits, w - PAD, by, [("Done", ui.open_best, False), ("Erase these answers", ui.ask_erase_spot, False),
                                          ("Export the counts", ui.spot_export, False), ("New round", ui.spot_again, True)],
                room=cw)
+
+# ---------------------------------------------------------------- Generated lines (spec 010 FR-014)
+
+
+def gen_title(cr, k, text, x, y, maxw):
+    return PT.text(cr, text, k["packF"], x, y, k.ink, caps=(k["packVar"], "none"), ls=PT.ls_em(k["packLs"]),
+                   maxw=maxw, wrap=True)
+
+
+def gen_note(cr, k, x, y, w, d):
+    """the state at the top: an icon, what it is, what it means (and, short of samples, the bar) -> its height"""
+    tw = w - 18 - 30 - 16 - 18
+    _, h1 = PT.measure(cr, d["title"], k["packF"], maxw=tw, wrap=True)
+    _, h2 = PT.measure(cr, d["text"], k["row"], maxw=tw, wrap=True, weight=400)
+    bar_h = (4 + 14 + 6 + PT.measure(cr, "x", k["mono"])[1]) if d["few"] else 0
+    nh = 12 + h1 + 6 + h2 + (6 + bar_h if bar_h else 0) + 12
+    note(cr, k, x, y, w, nh)
+    icon(cr, d["icon"], 30, x + 18 + 15, y + 12 + 15, k.ink)
+    tx = x + 18 + 30 + 16
+    gen_title(cr, k, d["title"], tx, y + 12, tw)
+    PT.text(cr, d["text"], k["row"], tx, y + 12 + h1 + 6, k.ink, maxw=tw, wrap=True, weight=400)
+    if d["few"]:
+        n, label = d["few"]
+        by = y + 12 + h1 + 6 + h2 + 6 + 4
+        gen_cells(cr, k, tx, by, tw, n, 14, 4)
+        PT.text(cr, label, k["mono"], tx, by + 14 + 6, k.ink)
+    return nh
+
+
+def gen_cells(cr, k, x, y, w, n, h, gap):
+    """ten cells, the first n full"""
+    cw = (w - gap * 9) / 10
+    for i in range(10):
+        PT.box(cr, x + i * (cw + gap), y, cw, h, k["barR"], bg=k.ink if i < n else k.paper,
+               shadow="inset 0 0 0 1.5px " + k.ink)
+
+
+def gen_stats(cr, k, x, y, w, stats):
+    """the counts in four cells between two strong rules -> the height"""
+    cw = w / 4
+    big = re.sub(r"\d+(\.\d+)?px", "28px", k["num"], count=1)
+    sh = 0
+    for i, (n, label) in enumerate(stats):
+        cx = x + i * cw
+        _, nh = PT.text(cr, n, big, cx + 10, y + 8, k.ink)
+        _, lh = PT.text(cr, label, k["sub"], cx + 10, y + 8 + nh + 2, k.soft, maxw=cw - 20, wrap=True)
+        sh = max(sh, 8 + nh + 2 + lh + 8)
+    sep(cr, k, x, y, w, True)
+    sep(cr, k, x, y + sh, w, True)
+    for i in (1, 2, 3):
+        cr.save()
+        cr.set_source_rgba(*PT.color(k.ink))
+        cr.set_line_width(1.5)
+        cr.move_to(x + i * cw, y)
+        cr.line_to(x + i * cw, y + sh)
+        cr.stroke()
+        cr.restore()
+    return sh
+
+
+def gen_stepper(cr, k, hits, right, cy, m, ui):
+    """Limit, less, the value, more: the steppers of a meter"""
+    vw = 74
+    x = right - 44 - 6 - vw - 6 - 44
+    for i, (ic, d) in enumerate((("remove", -1), ("add", 1))):
+        bx = x if not i else right - 44
+        PT.box(cr, bx, cy - 22 + 10, 44, 44, k["btnR"], bg=k["btnBg"] if PT.color(k["btnBg"]) else k.paper, shadow=k["btnSh"])
+        icon(cr, ic, 22, bx + 22, cy + 10, k.ink)
+        hits.add(bx, cy - 22 + 10, 44, 44, lambda kind=m["kind"], d=d: ui.gen_limit(kind, d))
+    PT.text(cr, m["limit"], k["row"], x + 44 + 6 + vw / 2, cy + 10 - PT.measure(cr, "x", k["row"])[1] / 2, k.ink, weight=600,
+            align=1)
+    lw, lh = PT.measure(cr, "Limit", k["sub"])
+    PT.text(cr, "Limit", k["sub"], x + 44 + 6 + vw / 2, cy - 22 - 4 + 10 - lh + 2, k.soft, align=1)
+    return 44 + 6 + vw + 6 + 44
+
+
+def gen_meter(cr, k, hits, x, y, w, m, ui):
+    """today's time or the space against its limit, and the steppers -> the height"""
+    sw = 44 + 6 + 74 + 6 + 44
+    lw = w - 16 - 10 - 14 - sw
+    _, th = PT.measure(cr, m["text"], k["sub"], maxw=lw, wrap=True)
+    lh = PT.measure(cr, m["label"], k["row"])[1]
+    mh = max(72, 6 + lh + 6 + 12 + 6 + th + 6)
+    PT.box(cr, x, y, w, mh, k["cardR"], bg=k.paper, shadow=k["cardFlat"])
+    ty = y + (mh - (lh + 6 + 12 + 6 + th)) / 2
+    PT.text(cr, m["label"], k["row"], x + 16, ty, k.ink)
+    gen_cells(cr, k, x + 16, ty + lh + 6, lw, m["cells"], 12, 3)
+    PT.text(cr, m["text"], k["sub"], x + 16, ty + lh + 6 + 12 + 6, k.soft, maxw=lw, wrap=True)
+    gen_stepper(cr, k, hits, x + w - 10, y + mh / 2, m, ui)
+    return mh
+
+
+def gen_switch(cr, k, hits, x, y, w, d, ui):
+    """Write lines in the background, on or off -> the height"""
+    sub = "Only while the tablet charges and rests. Turning it off keeps the lines that exist."
+    tw = w - 16 - 14 - 40 - 14 - 64 - 10
+    _, h1 = PT.measure(cr, "Write lines in the background", k["row"], maxw=tw, wrap=True)
+    _, h2 = PT.measure(cr, sub, k["sub"], maxw=tw, wrap=True)
+    mh = max(64, 6 + h1 + 2 + h2 + 6)
+    PT.box(cr, x, y, w, mh, k["cardR"], bg=k.paper, shadow=k["cardFlat"])
+    PT.text(cr, "Write lines in the background", k["row"], x + 16, y + (mh - h1 - 2 - h2) / 2, k.ink, maxw=tw, wrap=True)
+    PT.text(cr, sub, k["sub"], x + 16, y + (mh - h1 - 2 - h2) / 2 + h1 + 2, k.soft, maxw=tw, wrap=True)
+    sx, sy = x + w - 10 - 64, y + (mh - 36) / 2
+    PT.text(cr, "On" if d["on"] else "Off", k["mono"], sx - 14, sy + 18 - PT.measure(cr, "On", k["mono"])[1] / 2, k.ink,
+            align=2)
+    PT.box(cr, sx, sy, 64, 36, "18px", bg=k.ink if d["on"] else None, shadow="inset 0 0 0 2px " + k.ink)
+    kx = sx + 64 - 4 - 24 if d["on"] else sx + 4
+    PT.box(cr, kx, sy + 6, 24, 24, "50%", bg=k.paper if d["on"] else k.ink)
+    hits.add(sx, sy, 64, 36, ui.gen_toggle)
+    return mh
+
+
+def gen_terms(cr, k, x, y, w):
+    tw = w - 32 - 24 - 14
+    _, th = PT.measure(cr, GN.TERMS, k["sub"], maxw=tw, wrap=True)
+    hh = 12 + max(24, th) + 12
+    soft_box(cr, k, x, y, w, hh)
+    icon(cr, "lock", 24, x + 16 + 12, y + 12 + 12, k.ink)
+    PT.text(cr, GN.TERMS, k["sub"], x + 16 + 24 + 14, y + 12, k.ink, maxw=tw, wrap=True)
+    return hh
+
+
+def gen_rows(cr, k, x, y, w, rows):
+    """what counts, what stays: icon rows between rules -> the y below"""
+    sep(cr, k, x, y, w)
+    for ic, label, sub in rows:
+        tw = w - 26 - 14
+        _, h1 = PT.measure(cr, label, k["row"], maxw=tw)
+        _, h2 = PT.measure(cr, sub, k["sub"], maxw=tw, wrap=True)
+        rh = max(56, 8 + h1 + 2 + h2 + 8)
+        icon(cr, ic, 22, x + 11, y + rh / 2, k.ink)
+        PT.text(cr, label, k["row"], x + 40, y + (rh - h1 - 2 - h2) / 2, k.ink, maxw=tw)
+        PT.text(cr, sub, k["sub"], x + 40, y + (rh - h1 - 2 - h2) / 2 + h1 + 2, k.soft, maxw=tw, wrap=True)
+        y += rh
+        sep(cr, k, x, y - 1, w)
+    return y
+
+
+def gen_foot(cr, k, hits, right, left, y, d, ui):
+    """the line beside the button, and the button (Write lines now, Stop, Write prompts, Back)"""
+    label, act, on, pri = d["button"]
+    fn = {"run": ui.gen_run, "stop": ui.gen_stop, "prompts": ui.gen_prompts, "back": ui.open_best}[act] if on else None
+    bw = btn_w(cr, k, label)
+    btn(cr, k, hits, right - bw, y, label, fn, pri=pri, w=bw)
+    if d["foot"]:
+        tw = right - bw - 10 - left
+        _, th = PT.measure(cr, d["foot"], k["sub"], maxw=tw, wrap=True)
+        PT.text(cr, d["foot"], k["sub"], left, y + (BTN_H - th) / 2, k.soft, maxw=tw, wrap=True)
+
+
+def gen_head(cr, ui, hits, w, y, title, back=None):
+    """Autograph, the title and (on the list) the way back to the page"""
+    k = ui.theme
+    _, h = lbl(cr, k, "Autograph", PAD, y + 18)
+    y += 18 + h + 8
+    tw = w - 2 * PAD
+    bw = btn_w(cr, k, back, "arrow_back") if back else 0
+    _, th = PT.measure(cr, title, k["displayS"], maxw=tw - bw - 14, wrap=True)
+    PT.text(cr, title, k["displayS"], PAD, y + max(0, (BTN_H - th) / 2) if back else y, k.ink, maxw=tw - bw - 14, wrap=True,
+            ls=PT.ls_em(k["displayLs"]))
+    if back:
+        btn(cr, k, hits, w - PAD - bw, y + (th - BTN_H) / 2 if th > BTN_H else y, back, ui.gen_back, icon_name="arrow_back", w=bw)
+        th = max(th, BTN_H)
+    return y + th + 8 + 14
+
+
+def best_gen(cr, ui, hits, w, h):
+    """Generated lines: the page (a state, the counts, the limits, the switch, the way to the list, a run by hand)
+    or the list of the lines"""
+    k = ui.theme
+    g = ui.gen or {"phase": "load"}
+    y = PG.body(cr, chrome(cr, ui, hits, w))
+    by = h - 20 - BTN_H
+    cw = w - 2 * PAD
+    if g["phase"] == "list":
+        return gen_list(cr, ui, hits, w, h, y, by, g)
+    y = gen_head(cr, ui, hits, w, y, "Generated lines")
+    if g["phase"] != "page":
+        PT.text(cr, "Looking at the generated lines…" if g["phase"] == "load" else
+                (g.get("error") or "The generated lines couldn’t be read."), k["row"], PAD, y, k.soft, maxw=cw, wrap=True)
+        PG.foot(cr, by - 10)
+        btn(cr, k, hits, PAD, by, "Back", ui.open_best, icon_name="arrow_back")
+        return
+    d = GN.describe(g["st"], g["lines"], g["charging"], bool(ui.gen_running), stoppable=ui.gen_can_stop())
+    y0 = y
+    y += gen_note(cr, k, PAD, y, cw, d) + 10
+    # turned, two columns (the board's); a larger interface or text takes one, which the split cuts between its blocks
+    land = LAND[0] and not PG.larger()
+    if d["full"]:
+        gap = 10
+        colw = (cw - gap) / 2 if land else cw
+        xb = PAD + colw + gap if land else PAD
+        ya = y
+        ya += gen_stats(cr, k, PAD, ya, colw, d["stats"]) + 12
+        for m in d["meters"]:
+            ya += gen_meter(cr, k, hits, PAD, ya, colw, m, ui) + 12
+        yb = y if land else ya
+        yb += gen_switch(cr, k, hits, xb, yb, colw, d, ui) + 12
+        yb += chevron_row(cr, k, hits, xb, yb, colw, "format_list_bulleted", "Look at the lines", d["list_sub"], ui.gen_open_list,
+                          min_h=56) + 12
+        yb += gen_terms(cr, k, xb, yb, colw) + 12
+        if land:                        # the run by hand follows the column (the board's), a part of the body
+            gen_foot(cr, k, hits, PAD + cw, xb, yb + 4, d, ui)
+            y = max(ya, yb + 4 + BTN_H)
+            PG.foot(cr, by - 10)
+        else:
+            y = yb
+            PG.foot(cr, by - 10)
+            gen_foot(cr, k, hits, PAD + cw, PAD, by, d, ui)
+    else:
+        y = gen_rows(cr, k, PAD, y, cw, d["rows"]) + 12
+        y += gen_terms(cr, k, PAD, y, cw)
+        PG.foot(cr, by - 10)
+        gen_foot(cr, k, hits, PAD + cw, PAD, by, d, ui)
+    msg_line(cr, ui, by - 40, w)
+
+
+def gen_ink(cr, k, strokes, x, y, w, h):
+    """a generated line's ink in its box: one size for all lines (em units), shrunk only to fit the width"""
+    PT.box(cr, x, y, w, h, k["cellR"], bg=k.sheet)
+    b = ink_bounds(strokes)
+    if not b:
+        return
+    s = min(h * 0.62, (w - 24) / max(b[2] - b[0], 1e-6))
+    cr.save()
+    cr.rectangle(x, y, w, h)
+    cr.clip()
+    draw_ink(cr, k, strokes, x + 12, y, w - 24, h, 2.0, scale=s)
+    cr.restore()
+
+
+def gen_tag(cr, k, x, y):
+    """the label of a generated line: always the word Generated -> its width"""
+    tw = PT.measure(cr, GN.tag(None), k["mono"])[0]
+    tgw = 7 + 16 + 5 + tw + 10
+    PT.box(cr, x, y, tgw, 26, k["cellR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
+    icon(cr, "auto_awesome", 16, x + 7 + 8, y + 13, k.ink)
+    PT.text(cr, GN.tag(None), k["mono"], x + 7 + 16 + 5, y + 13 - PT.measure(cr, "G", k["mono"])[1] / 2, k.ink)
+    return tgw
+
+
+def gen_list(cr, ui, hits, w, h, y, by, g):
+    """the lines, the newest first: ink and text, marked Generated, Remove for each, Remove all, paged"""
+    k = ui.theme
+    land = LAND[0]
+    lines = g["lines"]
+    n = len(lines)
+    per = GN.PER_PAGE[1 if land else 0]
+    pages = GN.pages_of(n, per)
+    g["gp"] = max(0, min(g.get("gp", 0), pages - 1))
+    y = gen_head(cr, ui, hits, w, y, "%s" % GN.plural(n, "generated line", "generated lines"), "Generated lines")
+    cw = w - 2 * PAD
+    rowh, inkh, metaw = (78, 38, 150) if land else (92, 42, 130)
+    shown = GN.rows_shown(lines, g["gp"], per)
+    ui.gen_want([ln[0] for ln in shown])
+    if not n:
+        PT.text(cr, "No generated lines.", k["row"], PAD, y, k.soft, maxw=cw)
+    sep(cr, k, PAD, y, cw, True)
+    now = time.time()
+    for ln in shown:
+        rw = btn_w(cr, k, "Remove", "delete")
+        lw = cw - 14 - metaw - 14 - rw
+        gen_ink(cr, k, g["inks"].get(ln[0]) or [], PAD, y + (rowh - inkh - 4 - 20) / 2, lw, inkh)
+        PT.text(cr, ln[3], k["sub"], PAD, y + (rowh - inkh - 4 - 20) / 2 + inkh + 4, k.soft, maxw=lw)
+        mx = PAD + lw + 14
+        gen_tag(cr, k, mx, y + (rowh - 26 - 6 - 20) / 2)
+        PT.text(cr, GN.row_meta(ln, now), k["sub"], mx, y + (rowh - 26 - 6 - 20) / 2 + 26 + 6, k.soft, maxw=metaw)
+        btn(cr, k, hits, PAD + cw - rw, y + (rowh - BTN_H) / 2, "Remove", lambda i=ln[0]: ui.gen_ask_one(i), icon_name="delete", w=rw)
+        y += rowh
+        sep(cr, k, PAD, y - 1, cw)
+    PG.foot(cr, by - 10)
+    pager(cr, ui, hits, PAD, by, g["gp"], pages, ui.gen_page)
+    aw = btn_w(cr, k, "Remove all")
+    btn(cr, k, hits, PAD + cw - aw, by, "Remove all", ui.gen_ask_all if n else None, w=aw)
+    msg_line(cr, ui, by - 40, w)
+
 
 
 def hand_lines(model, text, xh, maxw):
@@ -2094,7 +2373,8 @@ def nib_stepper(cr, ui, hits, x0, x1, y):
 
 # the rest of Autograph, as rows below the font's letters (spec 003 FR-042, spec 009 FR-001)
 FONT_PARTS = (("draw", "Write it your best", "start_best"), ("compare", "Which one is nicer?", "start_pick"),
-              ("help", "Which one did you write?", "start_spot"), ("edit_note", "Neaten my writing", "open_neat"))
+              ("help", "Which one did you write?", "start_spot"), ("edit_note", "Neaten my writing", "open_neat"),
+              ("auto_awesome", "Generated lines", "start_gen"))
 PART_H = 60
 
 
@@ -3605,8 +3885,8 @@ def paint_full(cr, ui, hits, w, h):
         page = PAGES.get(ui.page, samples_page)
     paged(cr, ui, hits, w, h, "full", lambda c, hh: page(c, ui, hh, w, h))
     if ui.confirm:
-        title, text, yes, fn = ui.confirm
+        title, text, yes, fn, *keep = ui.confirm
         cr.set_source_rgba(1, 1, 1, 0.6)
         cr.paint()
         dialog(cr, ui.theme, hits, w, h, title, text,
-               [("Cancel", ui.cancel_confirm, False), (yes, fn, True)])
+               [(keep[0] if keep else "Cancel", ui.cancel_confirm, False), (yes, fn, True)])

@@ -677,7 +677,7 @@ static void on_pause(int s) { (void)s; g_pause = 1; }
 
 static int pidfile_path(char *p, size_t n) { return hw_store_path(p, n, "kit.run"); }
 
-int hw_kit_pause(void)
+long hw_kit_running(void)
 {
 	char p[4096], b[32];
 	if (pidfile_path(p, sizeof p)) return 0;
@@ -690,12 +690,17 @@ int hw_kit_pause(void)
 	char c[64], buf[256] = "";
 	snprintf(c, sizeof c, "/proc/%ld/cmdline", pid);
 	FILE *cf = fopen(c, "re");
-	if (!cf) return 0;
+	if (!cf) return 0;				/* a stale pid: the process is gone */
 	size_t got = fread(buf, 1, sizeof buf - 1, cf);
 	fclose(cf);
 	buf[got] = 0;
-	if (!strstr(buf, "glassine-handwriting")) return 0;
-	return kill((pid_t)pid, SIGUSR1) == 0;
+	return strstr(buf, "glassine-handwriting") ? pid : 0;
+}
+
+int hw_kit_pause(void)
+{
+	long pid = hw_kit_running();
+	return pid > 1 && kill((pid_t)pid, SIGUSR1) == 0;
 }
 
 struct cand { char *text, *lang; double score; };
