@@ -15,6 +15,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "adapt.h"
+#include "lines.h"
 #include "calib.h"
 #include "ctc.h"
 #include "kit.h"
@@ -355,11 +356,8 @@ static int in_base(const struct hw_model *m, const struct hw_entry *e)
 /* A sample line as an item to train or check on: its features through the base model's
  * encoder, its labels. 1 made (*out), 0 not usable (a character the model can't read, too
  * short for its text, not a sample). The same for a real sample and a kit line. */
-static int build_item(const struct hw_model *m, const char *lang, int at, const char *json, struct item *out)
+static int build_one(const struct hw_model *m, const char *lang, int at, struct hw_sample s, struct item *out)
 {
-	struct hw_sample s;
-	char err[128];
-	if (hw_sample_parse(json, &s, err, sizeof err)) return 0;
 	struct item x = { 0 };
 	int ok = 1;
 	size_t nc = hw_utf8_decode(s.text, x.cp, HW_MAX_LABELS);
@@ -399,10 +397,89 @@ static int build_item(const struct hw_model *m, const char *lang, int at, const 
 
 
 	if (ok) x.text = strdup(s.text);
-	hw_sample_free(&s);
 	if (!ok || !x.text) { free(x.frames); free(x.text); return 0; }
 	*out = x;
 	return 1;
+}
+
+/* The lines of a sample's ink, each character's line by its first stroke. Returns the number of
+ * lines (1: one line or not splittable here), line_of per stroke, cline per character of the text
+ * (-1 for a space, which belongs to no line unless it lies inside one). */
+#define ITEM_LINES 8
+static int sample_lines(const struct hw_model *m, const char *lang, int at, const struct hw_sample *s, int *line_of)
+{
+	struct hw_stroke *st = calloc(s->nstrokes + 1, sizeof *st);
+	if (!st) return 1;
+	hw_sample_strokes(s, st);
+	double h = 0;
+	if (at && m->version == HW_GHM_VERSION_REF) {
+		struct hw_size_ref ref;
+		double base = s->area.set && s->area.line > 0 ? s->area.box[1] + s->area.line * 2 / 3 : NAN, b;
+		hw_size_ref_for(lang, &s->units, &s->area, base, &ref);
+		h = hw_size_ref_height(&ref, st, s->nstrokes, &b);
+	}
+	int nl = hw_lines(st, s->nstrokes, h, line_of);
+	free(st);
+	return nl;
+}
+
+/* A sample line as items: one, or for ink over several lines one per line, with the part of the
+ * text its strokes were written for (spec 001 FR-002a). A multi-line sample whose text can't be
+ * split by its spans (none, a character with no strokes, one over two lines) gives none: it is
+ * left out of the training and the held-back set. split 0: never split (a kit line is one line
+ * by its making). Returns the items made (at most ITEM_LINES). */
+static int build_items(const struct hw_model *m, const char *lang, int at, const char *json, int split, struct item *out)
+{
+	struct hw_sample s;
+	char err[128];
+	if (hw_sample_parse(json, &s, err, sizeof err)) return 0;
+	int *line_of = calloc(s.nstrokes + 1, sizeof *line_of);
+	int nl = line_of && split ? sample_lines(m, lang, at, &s, line_of) : 1;
+	int made = 0;
+	if (nl <= 1) {
+		made = build_one(m, lang, at, s, out);
+			goto done;
+	}
+	if (nl > ITEM_LINES) goto done;
+	unsigned cp[HW_MAX_LABELS];
+	size_t nc = hw_utf8_decode(s.text, cp, HW_MAX_LABELS);
+	if (!nc || nc > HW_MAX_LABELS || s.nspans != nc) goto done;
+	int cl[HW_MAX_LABELS];
+	for (size_t k = 0; k < nc; k++) {
+		cl[k] = -1;
+		if (cp[k] == ' ') continue;
+		if (!s.spans[k] || s.spans[k][0] < 0 || (size_t)s.spans[k][0] >= s.nstrokes) goto done;
+		cl[k] = line_of[s.spans[k][0]];
+		for (int *p = s.spans[k]; *p >= 0; p++)
+			if ((size_t)*p >= s.nstrokes || line_of[*p] != cl[k]) goto done;
+	}
+	for (int c = 0; c < nl; c++) {
+		/* the characters of line c, and the spaces between two of them */
+		char *text = malloc(4 * nc + 1);
+		struct hw_ink *ink = malloc((s.nstrokes + 1) * sizeof *ink);
+		if (!text || !ink) { free(text); free(ink); goto done; }
+		size_t tl = 0, ns = 0;
+		long prev = -1;
+		for (size_t k = 0; k < nc; k++) {
+			if (cp[k] == ' ') continue;
+			if (cl[k] != c) { prev = -1; continue; }
+			if (prev >= 0 && prev + 1 < (long)k) tl += hw_utf8_encode(' ', text + tl);
+			tl += hw_utf8_encode(cp[k], text + tl);
+			prev = (long)k;
+		}
+		text[tl] = 0;
+		for (size_t i = 0; i < s.nstrokes; i++) if (line_of[i] == c) ink[ns++] = s.strokes[i];
+		if (tl && ns) {
+			struct hw_sample sub = s;
+			sub.text = text; sub.strokes = ink; sub.nstrokes = ns; sub.spans = NULL; sub.nspans = 0;
+			made += build_one(m, lang, at, sub, &out[made]);
+		}
+		free(text); free(ink);
+	}
+done:
+	free(line_of);
+	hw_sample_free(&s);
+	return made;
 }
 
 int hw_adapt_plan(const char *lang, long *train, long *held, long *fresh)
@@ -476,7 +553,7 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		hw_size_ref_height(&r0, NULL, 0, &b0);
 	}
 	if (hw_samples_load(&es, &ne, &gen)) { fail(o->lang, "the samples can't be read: %s", strerror(errno)); progress(o, "error\tsamples"); return -1; }
-	struct item *tr = calloc((HW_KIT_CAP + 1) * ne + 2, sizeof *tr), *he = calloc(ne + 1, sizeof *he);
+	struct item *tr = calloc((HW_KIT_CAP + ITEM_LINES) * ne + 2, sizeof *tr), *he = calloc(ITEM_LINES * ne + 1, sizeof *he);
 	char *mine = calloc(ne + 1, 1);
 	const char **sl = calloc(ne + 1, sizeof *sl);
 	size_t ntr = 0, nhe = 0, usable = 0, nk = 0, nkfound = 0, ntot = 0;
@@ -489,10 +566,12 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 	m = &l->model;
 	for (size_t i = 0; i < ne; i++) {
 		if (!mine[i] || in_base(m, &es[i])) continue;
-		struct item x;
-		if (!build_item(m, lang, at, es[i].json, &x)) continue;
+		struct item xs[ITEM_LINES];
+		int nx = build_items(m, lang, at, es[i].json, 1, xs);
+		if (nx <= 0) continue;
 		usable++;
-		if (hw_held_back(es[i].meta.id)) he[nhe++] = x; else tr[ntr++] = x;
+		/* a sample over several lines: one item per line, all held back or all training */
+		for (int j = 0; j < nx; j++) if (hw_held_back(es[i].meta.id)) he[nhe++] = xs[j]; else tr[ntr++] = xs[j];
 	}
 	/* the kit's generated lines (spec 010): they teach, in addition to the real samples, at most
 	 * HW_KIT_CAP per real sample, and are never held back or checked on: only into tr, after the
@@ -504,10 +583,10 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 			nkfound = nkl;
 			for (size_t k = 0; k < nkl; k++) {
 				struct item x;
-				if (build_item(m, lang, at, kj[k], &x)) {
+				if (build_items(m, lang, at, kj[k], 0, &x) == 1) {
 					int held = 0;
 					for (size_t h = 0; h < nhe && !held; h++) held = !strcmp(he[h].text, x.text);
-					if (!held && ntr + nk < (HW_KIT_CAP + 1) * ne + 1) { tr[ntr + nk++] = x; continue; }
+					if (!held && ntr + nk < (HW_KIT_CAP + ITEM_LINES) * ne + 1) { tr[ntr + nk++] = x; continue; }
 					free(x.frames); free(x.text);
 				}
 			}

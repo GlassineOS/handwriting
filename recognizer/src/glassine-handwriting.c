@@ -39,6 +39,7 @@
 #include "hw/adapt.h"
 #include "hw/calib.h"
 #include "hw/gesture.h"
+#include "hw/lines.h"
 #include "hw/letters.h"
 #include "hw/local.h"
 #include "hw/aligner.h"
@@ -699,7 +700,7 @@ static int candidates(struct hw_lang *l, struct session *s, int mode, int detail
 	struct hw_run r;
 	struct hw_size_ref ref;
 	size_ref(l, s, &ref);
-	int ret = hw_run_sized(l, st, n, &ref, &r);
+	int ret = hw_run_lines(l, st, n, &ref, &r);
 	*ncand = 0;
 	if (ret == 0 && r.rows > 0) {
 		r.npoints = np;
@@ -774,8 +775,7 @@ static void gesture_chars(struct hw_lang *l, const struct session *s, size_t g, 
 	int done = 0;
 	struct hw_size_ref ref;
 	size_ref(l, s, &ref);
-	double base = NAN, h = st && l->model.version == HW_GHM_VERSION_REF ? hw_size_ref_height(&ref, st, n, &base) : 0;
-	if (st && !hw_run_at(l, st, n, h, base, &r) && r.rows > 0) {
+	if (st && !hw_run_lines_plain(l, st, n, &ref, &r) && r.rows > 0) {
 		r.npoints = np;
 		struct hw_reading rd;
 		struct hw_charspan *cs = NULL;
@@ -859,7 +859,7 @@ static void do_align(const char *id, struct session *s, const char *prompt)
 	struct hw_run r;
 	struct hw_size_ref ref;
 	size_ref(l, s, &ref);
-	if (!st || hw_run_sized(l, st, s->n, &ref, &r) || r.rows <= 0) { free(st); free(np); reply("align\t%s\tshort", id); return; }
+	if (!st || hw_run_lines(l, st, s->n, &ref, &r) || r.rows <= 0) { free(st); free(np); reply("align\t%s\tshort", id); return; }
 	r.npoints = np;
 	struct hw_charspan *cs;
 	long nc = hw_align(l, &r, cp, n, &cs);
@@ -987,7 +987,7 @@ static char *make_sample(struct hw_lang *l, const struct session *s, const char 
 	struct hw_run r;
 	struct hw_size_ref ref;
 	size_ref(l, s, &ref);
-	if (!st || hw_run_sized(l, st, s->n, &ref, &r) || r.rows <= 0) { free(st); free(np); *reason = 2; return NULL; }
+	if (!st || hw_run_lines(l, st, s->n, &ref, &r) || r.rows <= 0) { free(st); free(np); *reason = 2; return NULL; }
 	r.npoints = np;
 	struct hw_charspan *cs;
 	long nc = hw_align(l, &r, cp, n, &cs);
@@ -1531,7 +1531,7 @@ static int split_joined(struct hw_lang *l, const struct session *s, const unsign
 	struct hw_stroke *sw = m ? strokes_of(ink, m, &np) : NULL;
 	struct hw_run r;
 	int done = 0;
-	if (sw && !hw_run_sized(l, sw, m, ref, &r)) {
+	if (sw && !hw_run_lines(l, sw, m, ref, &r)) {
 		struct hw_charspan *cs = NULL;
 		long k = r.rows > 0 ? (r.npoints = np, hw_align(l, &r, cp, nc, &cs)) : -1;
 		if (k == (long)nc) {
@@ -1671,7 +1671,7 @@ static void do_neaten(const char *id, struct session *s, const char *strength, c
 			for (size_t i = 0; i < s->n; i++) if (!keep[i]) { ink[m] = s->ink[i]; map[m] = (int)i; m++; }
 			struct hw_stroke *sw = m ? strokes_of(ink, m, &np) : NULL;
 			struct hw_run r;
-			if (sw && !hw_run_sized(l, sw, m, &ref, &r)) {
+			if (sw && !hw_run_lines(l, sw, m, &ref, &r)) {
 				if (r.rows > 0) {
 					r.npoints = np;
 					hw_lookalike_lean(l, &r, s->lean, hw_lean_keep());
@@ -2816,7 +2816,7 @@ static int cmd_read(int argc, char **argv, int bench)
 		struct hw_reading rd = { 0 };
 		struct hw_size_ref sz;
 		hw_size_ref_for(l->lang, &s.units, &s.area, NAN, &sz);
-		if (!hw_run_sized(l, st, s.nstrokes, &sz, &r) && r.rows > 0) {
+		if (!hw_run_lines(l, st, s.nstrokes, &sz, &r) && r.rows > 0) {
 			r.npoints = np;
 			if (greedy) {
 				int lab[HW_MAX_LABELS];
@@ -2908,7 +2908,7 @@ static int cmd_calibrate(int argc, char **argv)
 			hw_sample_strokes(&s, st);
 			struct hw_size_ref sz;
 			hw_size_ref_for(l->lang, &s.units, &s.area, NAN, &sz);
-			if (!hw_run_sized(l, st, s.nstrokes, &sz, &r) && r.T > 0) {
+			if (!hw_run_lines(l, st, s.nstrokes, &sz, &r) && r.T > 0) {
 				if (n == cap) { cap = cap ? cap * 2 : 256; it = realloc(it, cap * sizeof *it); }
 				/* the ink's own frames (the size as reading weighs it), not calibrated */
 				it[n++] = (struct hw_calib_item){ r.logp, r.T, r.C, lab, (int)nc };
