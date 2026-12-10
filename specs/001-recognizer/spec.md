@@ -77,6 +77,12 @@ included unless they pick them one by one.
   time in milliseconds, pen pressure where the pen has it) between pen down and pen up;
   optional context: the text before the cursor, the language or languages to expect, the
   field's purpose, and a prompt when the text is known in advance (FR-007).
+- **FR-002a**: Ink written over several lines (a sentence that runs on below, a list) is read line by
+  line: each line on its own, with its own slant, size and baseline, in the order the lines are
+  written, and the readings joined with a space. Strokes added to an earlier line later (a dot, a
+  cross, a correction) belong to the line they are written on. Ink on one line is read exactly as
+  before. Samples written over several lines teach the recognizer line by line, each line with the
+  part of the text its strokes were written for.
 - **FR-003**: Output: up to a requested number of candidates (default three, at most
   sixteen; fewer when the ink has no more readings worth listing), best first,
   each with a score and its characters aligned to the strokes (which strokes, or which
