@@ -264,6 +264,68 @@ int main(int argc, char **argv)
 			float *rw = floats(at(t, "w"), NULL), *rd = floats(at(t, "dsc"), NULL);
 			double a = maxdiff(st.w, rw, c->wdim), b = maxdiff(st.dsc, rd, 13);
 			CHECK(a < 1e-4 && b < 1e-4, "style: w %.3g, descriptor %.3g from torch", a, b);
+			/* per-letter style: the class vectors and their numbers against torch, then the decoder with a style vector per
+			 * character (built by the reference as hw_gen_draw builds it) and the same noise */
+			size_t ncls;
+			int *rn = ints(at(t, "wcn"), &ncls);
+			float *rwc = floats(at(t, "wc"), NULL);
+			int nbad = 0, row = 0;
+			double dc = 0;
+			for (size_t k = 0; k < ncls && k < HW_GEN_PLCLASS; k++) {
+				nbad += (int)st.wcn[k] != rn[k];
+				if (rn[k]) dc = fmax(dc, maxdiff(st.wc[k], rwc + (size_t)row++ * c->wdim, c->wdim));
+			}
+			CHECK(!nbad && row > 0 && dc < 1e-4, "per-letter style: %d class counts differ, vectors %.3g from torch (%d classes)", nbad, dc, row);
+			json_object *pjs = at(at(fx, "decode_pl"), "jobs");
+			size_t npj = json_object_array_length(pjs);
+			struct hw_gen_job *pj = calloc(npj, sizeof *pj);
+			float **wks = calloc(npj, sizeof *wks);
+			for (size_t i = 0; i < npj; i++) {
+				json_object *j = json_object_array_get_idx(pjs, i);
+				size_t m;
+				pj[i].nc = json_object_get_int(at(j, "nc"));
+				int *ids = ints(at(j, "ids"), &m), *spb = ints(at(j, "spb"), NULL);
+				memcpy(pj[i].ids, ids, m * sizeof(int));
+				memcpy(pj[i].spb, spb, (size_t)(pj[i].nc + 1) * sizeof(int));
+				memcpy(pj[i].w, st.w, sizeof pj[i].w);
+				memcpy(pj[i].dsc, st.dsc, sizeof pj[i].dsc);
+				/* the per-character vectors from the engine's own style, mixed as hw_gen_draw mixes them; checked against torch's */
+				float al = (float)json_object_get_double(at(j, "a"));
+				float *rwk = floats(at(j, "wk"), NULL);
+				wks[i] = calloc((size_t)pj[i].nc * HW_GEN_MAXW, sizeof(float));
+				double dk = 0;
+				for (int q = 0; q < pj[i].nc; q++) {
+					int id = pj[i].ids[q];
+					int has = id >= 2 && id < HW_GEN_PLCLASS && st.wcn[id];
+					for (uint32_t jj = 0; jj < c->wdim; jj++)
+						wks[i][(size_t)q * HW_GEN_MAXW + jj] = has ? (1.f - al) * st.w[jj] + al * st.wc[id][jj] : st.w[jj];
+					dk = fmax(dk, maxdiff(wks[i] + (size_t)q * HW_GEN_MAXW, rwk + (size_t)q * c->wdim, c->wdim));
+				}
+				CHECK(dk < 1e-4, "per-letter job %zu: the characters' vectors %.3g from torch", i, dk);
+				pj[i].wk = wks[i];
+				pj[i].u = floats(at(j, "u"), (size_t *)&pj[i].nnoise);
+				pj[i].z = floats(at(j, "z"), NULL);
+			}
+			json_object *ppr = at(at(fx, "decode"), "prm");
+			struct hw_gen_params pp = { (float)json_object_get_double(at(ppr, "bias")), (float)json_object_get_double(at(ppr, "adv")),
+						    (float)json_object_get_double(at(ppr, "pen")), (int)json_object_get_double(at(ppr, "maxpc")), 1 };
+			struct hw_gen_run *pruns;
+			CHECK(!hw_gen_decode(g, pj, npj, &pp, 1, &pruns), "per-letter decode");
+			for (size_t i = 0; i < npj; i++) {
+				json_object *j = json_object_array_get_idx(pjs, i);
+				size_t n;
+				float *rx = floats(at(j, "x"), &n), *ry = floats(at(j, "y"), NULL);
+				int *re2 = ints(at(j, "end"), NULL), *rk2 = ints(at(j, "k"), NULL);
+				CHECK(pruns[i].n == n, "per-letter job %zu: %zu points, torch %zu", i, pruns[i].n, n);
+				if (pruns[i].n != n) continue;
+				int dec = 0;
+				for (size_t q = 0; q < n; q++) dec += pruns[i].end[q] != re2[q] || pruns[i].k[q] != rk2[q];
+				double e = fmax(maxdiff(pruns[i].x, rx, n), maxdiff(pruns[i].y, ry, n));
+				CHECK(!dec && e < 1e-3, "per-letter job %zu: %d pen/advance decisions differ, points %.3g", i, dec, e);
+			}
+			hw_gen_runs_free(pruns, npj);
+			for (size_t i = 0; i < npj; i++) free(wks[i]);
+			free(wks); free(pj);
 		}
 		hw_gen_chunks_free(ch, nch > 0 ? (size_t)nch : 0);
 		free(line);

@@ -301,9 +301,58 @@ def style(model, charset, chunks, recipe):
 
 
 @torch.no_grad()
+def style_classes(model, charset, chunks, recipe):
+    """The per-letter style's class vectors, as the engine's hw_gen_style_chunks: per class (2 and up) the mean of the encoder's
+    estimates at every reference occurrence of the character (all segments together), standardised like w.
+    -> (wc: classes x wdim float32, zero rows where a class has no occurrence; n: classes, the occurrences)"""
+    cid = {c: i + 2 for i, c in enumerate(charset)}
+    nclass = len(charset) + 2
+    tot, cnt = None, np.zeros(nclass, np.int64)
+    a = 0
+    while a < len(chunks):
+        b, npts = a, 0
+        while b < len(chunks) and (b == a or npts + len(chunks[b]["x"]) <= recipe["enc_points"]):
+            npts += len(chunks[b]["x"])
+            b += 1
+        xs, cs, re = [], [], []
+        for ch in chunks[a:b]:
+            x, y, end, k = ch["x"], ch["y"], ch["end"], ch["k"]
+            px = np.r_[np.float32(0), x[:-1]]
+            py = np.r_[np.float32(0), y[:-1]]
+            pen = np.r_[np.float32(1), end[:-1].astype(np.float32)]
+            xs.append(np.c_[x - px, y - py, pen, y].astype(np.float32))
+            cs.append([cid[ch["cp"][i]] for i in k])
+            re.append(np.r_[k[1:] != k[:-1], True].astype(np.float32))
+        u, c = model.encode_segment_classes(torch.from_numpy(np.concatenate(xs)), torch.tensor(np.concatenate(cs)),
+                                            torch.from_numpy(np.concatenate(re)))
+        if tot is None:
+            tot = torch.zeros(nclass, u.shape[1])
+        tot.index_add_(0, c, u)
+        cnt += np.bincount(c.numpy(), minlength=nclass)
+        a = b
+    wc = np.zeros((nclass, tot.shape[1]), np.float32)
+    for k in range(2, nclass):
+        if cnt[k]:
+            wc[k] = model.style_w(tot[k] / float(cnt[k])).numpy()
+    cnt[:2] = 0
+    return wc, cnt
+
+
+def per_letter(w, wc, n, ids, a):
+    """the style vector of each character of a decoder job (ids: classes, primer included): (1 - a) w + a wc[class] where the
+    class has reference occurrences, w elsewhere; as hw_gen_draw fills hw_gen_job.wk"""
+    w = np.asarray(w, np.float32)
+    out = np.repeat(w[None], len(ids), 0)
+    for q, c in enumerate(ids):
+        if c >= 2 and n[c]:
+            out[q] = np.float32(1 - a) * w + np.float32(a) * wc[c]
+    return out
+
+
+@torch.no_grad()
 def decode(model, jobs, prm):
-    """The decoder free-running with given noise (jobs: dicts ids, spb, w, dsc, u, z), as the engine's
-    hw_gen_decode; -> per job dict(x, y, end, k, o, fl)"""
+    """The decoder free-running with given noise (jobs: dicts ids, spb, w, dsc, u, z, and optionally wk: a style vector per
+    character, which replaces w), as the engine's hw_gen_decode; -> per job dict(x, y, end, k, o, fl)"""
     nm = model.nmix
     N = len(jobs)
     nc = np.array([j["nc"] for j in jobs])
@@ -314,6 +363,10 @@ def decode(model, jobs, prm):
         ids[i, :j["nc"]] = j["ids"][:j["nc"]]
         spb[i, :j["nc"] + 1] = j["spb"][:j["nc"] + 1]
     W = torch.tensor(np.stack([j["w"] for j in jobs]), dtype=torch.float32)
+    wd = W.shape[1]
+    WK = torch.zeros(N, L + 1, wd)
+    for i, j in enumerate(jobs):
+        WK[i, :j["nc"]] = torch.as_tensor(j["wk"], dtype=torch.float32) if j.get("wk") is not None else W[i]
     D = torch.tensor(np.stack([j["dsc"] for j in jobs]), dtype=torch.float32)
     ar = np.arange(N)
     k = np.zeros(N, int); steps = np.zeros(N); cx = np.zeros(N); p = np.zeros((N, 2)); dprev = np.zeros((N, 2))
@@ -330,7 +383,7 @@ def decode(model, jobs, prm):
         prv = np.where(k > 0, ids[ar, np.maximum(k - 1, 0)], 0)
         nxt = np.where(k < nc - 1, ids[ar, np.minimum(k + 1, L)], 0)
         o, h, state = model(tt(x)[:, None], tt(cur, torch.long)[:, None], tt(prv, torch.long)[:, None],
-                            tt(nxt, torch.long)[:, None], W, state, dsc=D)
+                            tt(nxt, torch.long)[:, None], WK[ar, k][:, None], state, dsc=D)
         o = o[:, 0]
         logit, mu, ls, rho = split_out(o, nm, prm["sig_min"], prm["sig_max"])
         u = np.array([jobs[i]["u"][min(t[i], len(jobs[i]["u"]) - 1)] for i in range(N)], np.float32)

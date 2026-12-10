@@ -73,13 +73,23 @@ class Generator(nn.Module):
         sel = re_ > 0
         return u[sel].sum(0), float(sel.sum())
 
+    def encode_segment_classes(self, rx, rc, re_):
+        """one segment -> (the estimates at the characters' last points (n x wdim), their classes (n)): what the per-letter
+        style averages per class (docs/generator.md, "Per-letter style")"""
+        x = torch.cat([rx, self.emb(rc)], -1)[None]
+        o, _ = self.e_rnn(F.gelu(self.e_in(x)))
+        u = self.e_out(o)[0]
+        sel = re_ > 0
+        return u[sel], rc[sel]
+
     def style_w(self, pooled):
         return self.e_bn(pooled[None])[0]
 
     def dec_in(self, x, cur, prv, nxt, w, dsc):
         T = x.shape[1]
-        wt = w.unsqueeze(1).expand(-1, T, -1)
-        cs = torch.tanh(self.ca(self.emb(cur))) * self.cb(w).unsqueeze(1)
+        # w: one style vector per line (B x wdim), or one per step (B x T x wdim: the per-letter style)
+        wt = w if w.dim() == 3 else w.unsqueeze(1).expand(-1, T, -1)
+        cs = torch.tanh(self.ca(self.emb(cur))) * self.cb(wt)
         parts = [x, self.emb(cur), self.emb(prv), self.emb(nxt), wt, cs, (dsc * self.dscale).unsqueeze(1).expand(-1, T, -1)]
         return torch.cat(parts, -1)
 

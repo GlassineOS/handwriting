@@ -92,10 +92,25 @@ def main():
                         x=r(np.concatenate([c["x"] for c in chunks]), 5), y=r(np.concatenate([c["y"] for c in chunks]), 5),
                         end=np.concatenate([c["end"] for c in chunks]).tolist(), k=np.concatenate([c["k"] for c in chunks]).tolist(),
                         w=r(w), dsc=r(d))
+    # per-letter style: the class vectors of the same reference ink, and the decoder with a style vector per character
+    wc, wcn = genref.style_classes(m, cs, chunks, rec)
+    out["style"]["wcn"] = wcn.tolist()
+    out["style"]["wc"] = r(wc[wcn > 0])
+    pjobs = []
+    for tx, a in (("hello", 1.0), ("Ok.ab", 0.5)):
+        ids = [cid[c] for c in "so"] + [cid[c] for c in tx]
+        spb = [0, 0, 1] + [0] * (len(tx) - 1) + [1]
+        Tn = 240
+        pjobs.append(dict(nc=len(ids), ids=ids, spb=spb, a=a, w=w, wk=genref.per_letter(w, wc, wcn, ids, a), dsc=d,
+                          u=rng.random(Tn).astype(np.float32), z=rng.normal(0, 1, (Tn, 2)).astype(np.float32)))
+    pres = genref.decode(m, pjobs, prm)
+    out["decode_pl"] = dict(jobs=[dict(nc=j["nc"], ids=j["ids"], spb=j["spb"], a=j["a"], wk=r(j["wk"]), u=r(j["u"]), z=r(j["z"]),
+                                       x=r(q["x"]), y=r(q["y"]), end=q["end"], k=q["k"]) for j, q in zip(pjobs, pres)])
     out["refs_sha256"] = hashlib.sha256("".join(json.dumps(s, separators=(",", ":")) + "\n" for s in samples).encode()).hexdigest()
     dst = HERE / "data" / "generator-tiny.json"
     dst.write_text(json.dumps(out, separators=(",", ":")) + "\n")
-    print(dst, dst.stat().st_size, "bytes;", len(chunks), "chunks;", [len(q["x"]) for q in res], "steps")
+    print(dst, dst.stat().st_size, "bytes;", len(chunks), "chunks;", [len(q["x"]) for q in res], "steps;",
+          "per-letter:", int((wcn > 0).sum()), "classes,", [len(q["x"]) for q in pres], "steps")
 
 
 if __name__ == "__main__":
