@@ -210,6 +210,13 @@ reaches a contribution.
   allow, whole words and sentences. Never from a guest's store, from generated or neatened ink,
   or from a private field. No step of it happens anywhere but on the device: the generator ships
   ready, and only the style is learned, from the samples where they are.
+- **FR-006a**: Writing shown as the person's that they did not write (letters in your style, typed words
+  in your hand, text in your hand) is written in a style that prefers
+  the writing they rated as their nicest, as the best version of their letters does (spec 003 FR-035):
+  samples written to "Write it your best", with a letter marked as a favourite, or chosen in "Which one
+  is nicer?" count for more, quick ones and ones not chosen for less, and a sample with a letter left
+  out with its variant is not used; longer texts still count for more than short ones. Their everyday
+  writing, of any quality, is what teaches the recognizer (spec 010 FR-008a).
 - **FR-007**: The style is worked out under the conditions of adaptation (spec 001 FR-009:
   charging and idle, or when the person asks on the font page), at the lowest priority, with its
   progress shown and the device usable meanwhile. It is worked out again when samples were added

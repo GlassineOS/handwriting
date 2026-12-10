@@ -174,27 +174,6 @@ class Generating(KitCase):
         shortest = min(len(text[i]) for i in chosen)
         self.assertTrue(all(len(text[i]) <= shortest for i in ok - chosen))
 
-    def test_style_prefers_the_nicest_writing(self):
-        """spec 010 FR-008a: a favourite letter or a "nicer" choice brings a short sample in, a letter left out
-        with its variant keeps a long one out, a sample not chosen goes down"""
-        self.samples(80)
-        text = {r[0]: r[5] for r in self.ids()}
-        ok = sorted((i for i, t in text.items() if not held(i) and any(c in "acemnorsuvwxz" for c in t)),
-                    key=lambda i: (len(text[i]), i))
-        fav, chosen, other, wayout = ok[0], ok[1], ok[-2], ok[-1]
-        small = lambda i: next(c for c in text[i] if c in "acemnorsuvwxz")
-        self.env.run("letters", "mark", "favourite", small(fav), fav)
-        self.env.run("letters", "mark", "way-out", small(wayout), wayout)
-        (self.env.store / "preferences").write_text(f"{chosen}\t{other}\t-1\t-1\n")
-        self.run_kit("--max-lines", "1")
-        meta = (self.kit_dir() / "meta").read_text().splitlines()
-        style = set(next(ln for ln in meta if ln.startswith("s\t")).split("\t")[2].split(","))
-        self.assertEqual(len(style), 40)
-        self.assertIn(fav, style)
-        self.assertIn(chosen, style)
-        self.assertNotIn(wayout, style)
-        self.assertNotIn(other, style)
-
     def test_reading_check_setting(self):
         """generation_read = on: the run reads its chunks with the base model; the test model reads the made-up
         generator's ink as nothing like its text, so every piece is rejected and no line is kept"""

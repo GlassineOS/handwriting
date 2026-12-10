@@ -1046,11 +1046,7 @@ learns from them.
 - The style a kit is written in is worked out from real samples only: written to a shown text
   (`source` `prompted`) with strokes assigned to characters, in a language that reads with the
   kit's base model, not held back (the id rule of the adaptation: `ID % 5 == 0`), with a small letter
-  (`acemnorsuvwxz`), no letter of it marked `way-out`, at most 40 of them, by a score (spec 010 FR-008a): the
-  sample's weight in the best version of the letter model (`written` `careful` × 2, `quick` × ½; with a
-  `favourite` mark × 4; each preference it was chosen in × 2, each it was not chosen in × 0.3; kept within
-  0.01 and 100) times its text's length in characters (at most 16), highest first, then the longer text,
-  then by id. A kit line's text is never a held-back sample's text; texts come from the language's
+  (`acemnorsuvwxz`), at most 40 of them: the longest texts first, then by id. A kit line's text is never a held-back sample's text; texts come from the language's
   `prompts.txt` and `prompts/*.txt` and the person's own samples' texts, the characters they wrote
   least first, within the characters the generator and the base model have, a word at most 10
   characters.

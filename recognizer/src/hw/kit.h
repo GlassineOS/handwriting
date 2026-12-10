@@ -10,7 +10,6 @@
 #define HW_KIT_CAP 5                    /* generated lines per real sample at most (FR-009) */
 #define HW_KIT_MIN_SAMPLES 20           /* real samples generation needs (FR-003) */
 #define HW_KIT_MAX_STYLE 40             /* real samples a kit's style is worked out from, at most */
-#define HW_KIT_STYLE_LEN 16             /* a reference's text counts in its score up to this many characters */
 #define HW_KIT_MINUTES 90               /* device time a day (FR-002) */
 #define HW_KIT_MIB 200                  /* space (FR-002) */
 
