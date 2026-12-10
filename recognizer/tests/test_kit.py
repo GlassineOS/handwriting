@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 os.environ.setdefault("HW_BIN", str(HERE.parent / "build" / "glassine-handwriting"))
 sys.path.insert(0, str(HERE))
 import mkrefs  # noqa: E402
-from test_recognizer import Env  # noqa: E402
+from test_recognizer import Env, pts  # noqa: E402
 
 
 def held(sid):
@@ -279,14 +279,19 @@ class Generating(KitCase):
         self.assertLess(time.time() - t1, 1.0)
         self.assertGreaterEqual(len(self.lines()), n)
         self.assertEqual(self.status()["stop"][0], "unplugged")
-        # the person writes: the recognizer's first request stops a run in the background
+        # the person writes: the recognizer's first stroke stops a run in the background; a client
+        # opening (hello, a session) is not writing and leaves it going
         self.env.charging(True)
         p = subprocess.Popen([os.environ["HW_BIN"], "kit", "run"], env=self.env.env, stdout=subprocess.PIPE, text=True)
         n = len(self.lines())
         time.sleep(1.5)
         c = self.env.start("-i", "0", "--no-adapt")
-        t1 = time.time()
         c.ask("hello", "1", "org.example.test")
+        c.ask("begin", "s", "en", "normal", "em", "")
+        time.sleep(1.5)
+        self.assertIsNone(p.poll())
+        t1 = time.time()
+        c.ask("stroke", "s", pts([[0, 0, 0.0], [1, 1, 0.01], [2, 0, 0.02]]))
         p.wait(timeout=10)
         self.assertLess(time.time() - t1, 1.0)
         c.close()

@@ -1977,6 +1977,13 @@ static void request(char *line, int skip_read)
 	}
 	if (!strcmp(v, "stroke")) {
 		NEED(4);
+		/* the person writes: a kit run in the background stops at once (spec 010 FR-001), asked at most
+		 * once a second. Only ink counts: a client opening (hello, status, a session) is not writing. */
+		{
+			static time_t paused;
+			time_t tn = time(NULL);
+			if (tn != paused && !hw_store_writer()) { paused = tn; hw_kit_pause(); }
+		}
 		struct hw_ink k;
 		int w, sid;
 		char *src = strdup(f[3]);
@@ -2180,12 +2187,6 @@ static int serve(int idle_s, int adapt)
 		if (got == 0) break;
 		len += (size_t)got;
 		in[len] = 0;
-		/* the person writes: a kit run in the background stops at once (spec 010 FR-001), asked at most once a second */
-		{
-			static time_t paused;
-			time_t tn = time(NULL);
-			if (tn != paused && !hw_store_writer()) { paused = tn; hw_kit_pause(); }
-		}
 		/* whole lines: collect, then answer; of several reads of one session only the
 		 * newest. Batches of MAX_BATCH until no whole line is left. */
 		char *s = in;
