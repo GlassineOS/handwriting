@@ -1074,8 +1074,8 @@ learns from, `adapt --plan`'s first count), a limit or a stop. The recognizer in
 (`serve`, after `adapt` and the letter model, same conditions) runs it at the lowest priority; a client
 can start it (`kit run -r`: charging is enough). It needs learning on, the switch on, the generator
 usable, 20 real samples a style can be made from (`samples` below) and charging (and idle, unless `-r`
-or `-f`). It ends when the charger is unplugged, the person writes (the recognizer's first request
-signals the run, at most once a second) or on SIGTERM, within a second: the piece in work is dropped,
+or `-f`). It ends when the charger is unplugged, the person writes (the recognizer's first `stroke`
+signals the run, at most once a second; a client only opening is not writing) or on SIGTERM, within a second: the piece in work is dropped,
 finished lines stay. Time used counts per day (`kit.budget`, local date); space is the bytes of all kits.
 
 **The page's needs.**
