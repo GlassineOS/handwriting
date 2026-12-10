@@ -174,6 +174,25 @@ class Generating(KitCase):
         shortest = min(len(text[i]) for i in chosen)
         self.assertTrue(all(len(text[i]) <= shortest for i in ok - chosen))
 
+    def test_reading_check_setting(self):
+        """generation_read = on: the run reads its chunks with the base model; the test model reads the made-up
+        generator's ink as nothing like its text, so every piece is rejected and no line is kept"""
+        self.samples(60)
+        self.env.charging(True)
+        self.env.conf_set("handwriting.conf", "generation_read = on\n")
+        p = subprocess.Popen([os.environ["HW_BIN"], "kit", "run", "-f"], env=self.env.env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(5)
+        p.terminate()
+        _, err = p.communicate(timeout=10)
+        self.assertNotIn("reading:", err)
+        self.assertEqual(self.lines(), [])
+        self.assertGreater(int(self.status()["rejected"][0]), 0)
+        # off again: lines are written
+        self.env.conf_set("handwriting.conf", "")
+        self.run_kit("--max-lines", "1")
+        self.assertEqual(len(self.lines()), 1)
+
     def test_generated_ink_is_refused_as_a_sample_a_style_or_a_contribution(self):
         self.samples(30)
         self.run_kit("--max-lines", "1")

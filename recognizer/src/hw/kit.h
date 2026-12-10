@@ -47,6 +47,8 @@ int hw_kit_status(const char *lang, struct hw_kit_status *s);
 int hw_kit_enabled(void);
 long hw_kit_minutes(void);
 long hw_kit_mib(void);
+/* the setting `generation_read`: 1 when a kit run reads every chunk and keeps none read too far from its text (off by default) */
+int hw_kit_reading(void);
 
 /* ---- lines */
 

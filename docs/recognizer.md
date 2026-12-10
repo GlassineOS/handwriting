@@ -1067,7 +1067,9 @@ learns from them.
   (`model`: the generator file's hash, `draft`, `seed`, `drafts`, `quality` counts, docs/generator.md)
   and `provenance.kit` (`use` `adaptation`, `base`, `style`, `origin`). Lines are in `em` units, the
   x-height 0.45. A piece with a chunk every draft of which was rejected (`quality.all_rejected`) is
-  not kept and is counted (`rejected`).
+  not kept and is counted (`rejected`). With the setting `generation_read = on` (off by default) every
+  chunk is also read with the language's base model, and a draft read too far from its text is rejected
+  (`--reject-misread`, docs/generator.md); a run then takes about twice as long.
 
 **When.** `kit run` writes lines for a base model until its target (5 per real sample the adaptation
 learns from, `adapt --plan`'s first count), a limit or a stop. The recognizer in the background
