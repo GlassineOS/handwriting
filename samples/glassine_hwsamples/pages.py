@@ -1816,7 +1816,8 @@ def best_gen(cr, ui, hits, w, h):
     d = GN.describe(g["st"], g["lines"], g["charging"], bool(ui.gen_running))
     y0 = y
     y += gen_note(cr, k, PAD, y, cw, d) + 10
-    land = LAND[0]
+    # turned, two columns (the board's); a larger interface or text takes one, which the split cuts between its blocks
+    land = LAND[0] and not PG.larger()
     if d["full"]:
         gap = 10
         colw = (cw - gap) / 2 if land else cw
