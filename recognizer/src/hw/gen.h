@@ -80,6 +80,9 @@ struct hw_gen_chunk {
 	unsigned char *spb;             /* nchars: 1 where a word starts (not the first character of the chunk) */
 };
 
+/* the slant (median dx/dy of the steep downward steps) of a piece of ink; NAN (and *nsteps 0) when it has none */
+double hw_gen_slant(const float *x, const float *y, const unsigned char *end, size_t n, size_t *nsteps);
+
 void hw_gen_chunks_free(struct hw_gen_chunk *c, size_t n);
 /* Reference chunks from the samples (the person's confirmed ones), as the model was trained on its
  * data (the data preparation of gen17): the unit is the writer's x-height, the median over the

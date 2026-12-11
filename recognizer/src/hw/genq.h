@@ -30,6 +30,10 @@
  * real chunks' scores (the same score of the person's other lines' chunks of at most 10 characters against their
  * 40 reference lines, 21 writers; docs/generator.md) */
 #define HW_GENQ_P99_SCORE 8.9
+#define HW_GENQ_STEADY 0.75                      /* a steady hand: the share of the way a word is pulled to the person's x-height and slant */
+#define HW_GENQ_STEADY_LNF 0.4                   /* ... at most this |ln| of a word's scale ... */
+#define HW_GENQ_STEADY_SHEAR 0.35                /* ... and this shear (dx per dy) */
+#define HW_GENQ_STEADY_STEPS 4                   /* steep steps a word needs for its slant to be measured */
 
 /* ---- the pooled statistics (generator.ghq): aggregates of many writers' letters */
 
@@ -101,6 +105,7 @@ double hw_genq_score(const struct hw_genq_ink *c, double xh, const struct hw_gen
 struct hw_genq_policy {
 	int keep_rejected;
 	double score_cut;               /* the cut on the chosen draft's score; <= 0: none */
+	double steady;                  /* 0 off; else the share of the way each word is scaled and sheared to the person's x-height and slant */
 };
 void hw_genq_policy_get(struct hw_genq_policy *p);
 void hw_genq_policy_set(const struct hw_genq_policy *p);       /* NULL: the default */
@@ -121,6 +126,7 @@ struct hw_genq_report {
 	int dots, dots_pooled;          /* dots restored; made from the pooled dot statistics */
 	int um_marks, um_pooled, um_failed; /* umlauts given their marks (FR-006); of them from the person's dots, not their own umlauts; umlauts that could not be marked */
 	int plain_frame;                /* the piece has too few small letters to measure an x-height: unit 1, baseline 0 */
+	double steady_txh, steady_tsl;  /* the targets of the steady hand (x-height, slant); the slant NAN when none */
 	double draw_ms, select_ms;
 };
 

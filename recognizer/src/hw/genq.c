@@ -1107,12 +1107,12 @@ struct cand {
 	int nscored, scored;
 };
 
-static struct hw_genq_policy POLICY = { 1, HW_GENQ_P99_SCORE };
+static struct hw_genq_policy POLICY = { 1, HW_GENQ_P99_SCORE, HW_GENQ_STEADY };
 void hw_genq_policy_get(struct hw_genq_policy *p) { *p = POLICY; }
 void hw_genq_policy_set(const struct hw_genq_policy *p)
 {
 	if (p) POLICY = *p;
-	else { POLICY.keep_rejected = 1; POLICY.score_cut = HW_GENQ_P99_SCORE; }
+	else { POLICY.keep_rejected = 1; POLICY.score_cut = HW_GENQ_P99_SCORE; POLICY.steady = HW_GENQ_STEADY; }
 }
 
 static void jfloats(FILE *f, const float *v, size_t n)
@@ -1136,6 +1136,38 @@ static void jnum(FILE *f, double v)
 }
 
 static double median_of(struct dv *d) { double m = d->n ? hw_gen_median(d->v, d->n) : NAN; return m; }
+
+/* A steady hand (docs/generator.md): the decoder starts every word afresh, so the hand drifts from word to word. Each word is
+ * scaled (x and y alike, about the baseline) so that its own x-height (a word without one: the median scale of the others)  moves the share `pull` of the way (in ln) to the target
+ * and sheared (x += d * y) so that its slant moves that share of the way; both corrections are clamped. A word whose slant is not
+ * measured (sl NAN) gets the median shear of the words whose is. sf, sd: the scale and the shear per chunk (chosen candidates). */
+static void steady_of(double pull, double txh, double tsl, const struct cand *cd, const int *chosen, size_t ntc, const double *sl, double *sf, double *sd)
+{
+	struct dv fs = { 0 }, ds = { 0 };
+	for (size_t c = 0; c < ntc; c++) {
+		const struct cand *a = &cd[(size_t)chosen[c] * ntc + c];
+		if (a->runaway) continue;
+		if (!isnan(a->own) && a->own > 0 && txh > 0) {
+			double l = pull * log(txh / a->own);
+			l = l < -HW_GENQ_STEADY_LNF ? -HW_GENQ_STEADY_LNF : l > HW_GENQ_STEADY_LNF ? HW_GENQ_STEADY_LNF : l;
+			sf[c] = exp(l);
+			dpush(&fs, sf[c]);
+		}
+		if (!isnan(sl[c]) && !isnan(tsl)) {
+			double d = pull * (tsl - sl[c]);
+			sd[c] = d < -HW_GENQ_STEADY_SHEAR ? -HW_GENQ_STEADY_SHEAR : d > HW_GENQ_STEADY_SHEAR ? HW_GENQ_STEADY_SHEAR : d;
+			dpush(&ds, sd[c]);
+		}
+	}
+	double mf = fs.n ? median_of(&fs) : 1, md = ds.n ? median_of(&ds) : 0;
+	for (size_t c = 0; c < ntc; c++) {
+		const struct cand *a = &cd[(size_t)chosen[c] * ntc + c];
+		if (a->runaway) continue;
+		if (isnan(a->own)) sf[c] = mf;
+		if (isnan(sl[c]) || isnan(tsl)) sd[c] = md;
+	}
+	free(fs.v); free(ds.v);
+}
 
 int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, const struct hw_genq_ref *ref, const struct hw_genq_pool *pool,
 		  const char *text, const struct hw_gen_opts *opts, struct hw_gen_draft *out, struct hw_genq_report *rep, FILE *trace, char *err,
@@ -1179,7 +1211,7 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 	struct cand *cd = NULL;
 	int *chosen = NULL;
 	size_t *cnc = NULL;
-	double *tx = NULL, *ty = NULL;
+	double *tx = NULL, *ty = NULL, *sf = NULL, *sd = NULL;
 	int *tl_ = NULL;
 	unsigned char *te = NULL;
 	int *tlab = NULL;
@@ -1300,6 +1332,31 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 	/* the line: the chosen chunks side by side (0.9 apart), then the dots found and the words spaced */
 	size_t tot = 0;
 	for (size_t c = 0; c < ntc; c++) tot += cd[(size_t)chosen[c] * ntc + c].n;
+	/* a steady hand: each word's scale and shear toward the person's x-height and slant (see steady_of) */
+	sf = malloc((ntc + 1) * sizeof *sf); sd = malloc((ntc + 1) * sizeof *sd);
+	if (!sf || !sd) { snprintf(err, errlen, "out of memory"); goto done; }
+	{
+		struct dv chs = { 0 };
+		double *sl = malloc((ntc + 1) * sizeof *sl);
+		if (!sl) { snprintf(err, errlen, "out of memory"); goto done; }
+		for (size_t c = 0; c < ntc; c++) {
+			struct cand *a = &cd[(size_t)chosen[c] * ntc + c];
+			size_t ns = 0;
+			sf[c] = 1; sd[c] = 0; sl[c] = NAN;
+			if (a->runaway) continue;
+			sl[c] = hw_gen_slant(a->x, a->y, a->end, a->n, &ns);
+			if (ns < HW_GENQ_STEADY_STEPS) sl[c] = NAN;
+			if (!isnan(sl[c])) dpush(&chs, sl[c]);
+		}
+		if (POLICY.steady > 0) {
+			/* the targets: the person's lower-case height and slant (the descriptor); a person without a slant measure: the median over the words */
+			double txh = exp((double)style->dsc[0]);
+			double tsl = style->dsc[12] > 0.5 ? (double)style->dsc[11] : chs.n ? median_of(&chs) : NAN;
+			steady_of(POLICY.steady, txh, tsl, cd, chosen, ntc, sl, sf, sd);
+			rep->steady_txh = txh; rep->steady_tsl = tsl;
+		}
+		free(sl); free(chs.v);
+	}
 	size_t *coff = calloc(ntc + 1, sizeof *coff);
 	tx = malloc((tot + 1) * sizeof *tx); ty = malloc((tot + 1) * sizeof *ty); te = malloc(tot + 1); tlab = malloc((tot + 1) * sizeof *tlab);
 	if (!coff || !tx || !ty || !te || !tlab) { free(coff); snprintf(err, errlen, "out of memory"); goto done; }
@@ -1310,9 +1367,14 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 			struct cand *a = &cd[(size_t)chosen[c] * ntc + c];
 			coff[c] = o2;
 			double mn = INFINITY, mx = -INFINITY;
-			for (size_t i = 0; i < a->n; i++) if ((double)a->x[i] < mn) mn = (double)a->x[i];
 			for (size_t i = 0; i < a->n; i++) {
-				tx[o2] = ((double)a->x[i] - mn) + xcur; ty[o2] = (double)a->y[i]; te[o2] = a->end[i];
+				double yy = (double)a->y[i] * sf[c];                        /* scaled about the baseline, then sheared about it */
+				ty[o2 + i] = yy;
+				tx[o2 + i] = (double)a->x[i] * sf[c] + sd[c] * yy;
+				if (tx[o2 + i] < mn) mn = tx[o2 + i];
+			}
+			for (size_t i = 0; i < a->n; i++) {
+				tx[o2] = (tx[o2] - mn) + xcur; te[o2] = a->end[i];
 				tlab[o2] = loc[dr[chosen[c]].ch[dr[chosen[c]].cpt[c] + (int)i]];
 				if (tx[o2] > mx) mx = tx[o2];
 				o2++;
@@ -1520,7 +1582,10 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 			}
 			fprintf(f, "],\"chosen\":%d}", chosen[c]);
 		}
-		fputs("],\"wgaps\":", f); jdoubles(f, ref->wgaps, ref->nwg);
+		fprintf(f, "],\"steady\":{\"pull\":%.17g,\"dsc0\":%.17g,\"dsc11\":%.17g,\"dsc12\":%.17g,\"f\":", POLICY.steady, (double)style->dsc[0], (double)style->dsc[11], (double)style->dsc[12]);
+		jdoubles(f, sf, ntc);
+		fputs(",\"d\":", f); jdoubles(f, sd, ntc);
+		fputs("},\"wgaps\":", f); jdoubles(f, ref->wgaps, ref->nwg);
 		fprintf(f, ",\"dots\":{\"gap\":%.17g,\"off\":%.17g,\"size\":%.17g,\"before\":%.17g,\"pooled\":%d}", ref->dgap, ref->doff, ref->dsize, ref->dbefore, ref->dots_pooled);
 		fputs(",\"gap_draws\":", f); jdoubles(f, gdraw.v, gdraw.n);
 		fputs(",\"dot_draws\":", f); jdoubles(f, ddraw.v, ddraw.n);
@@ -1558,7 +1623,7 @@ done:
 	}
 	if (ccp) for (size_t c = 0; c < (dr ? dr[0].nchunks : 0); c++) free(ccp[c]);
 	free(cd); free(chosen); free(ccp); free(cnc);
-	free(tx); free(ty); free(te); free(tlab); free(tl_);
+	free(tx); free(ty); free(te); free(tlab); free(tl_); free(sf); free(sd);
 	hw_gen_drafts_free(dr, (size_t)nd);
 	free(cps); free(loc); free(spidx); free(chars); free(word_of); free(umo); free(tbase);
 	return ret;
