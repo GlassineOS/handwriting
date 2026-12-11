@@ -240,6 +240,14 @@ static void fail(const char *lang, const char *fmt, ...)
 
 int hw_adapt_lang(const char *lang, char *out, size_t n) { return hw_lang_base(lang, out, n); }
 
+/* which head to keep, by the character error on the held-back real samples (spec 010 FR-008) */
+int hw_adapt_choose(double inuse, double real, double kit, int have_kit)
+{
+	if (have_kit && kit < real && kit < inuse) return HW_ADAPT_KIT;
+	if (have_kit ? real < inuse : kit < inuse) return HW_ADAPT_REAL;
+	return HW_ADAPT_NONE;
+}
+
 /* The adaptation belongs to the base model, so to its language `base`: it learns from the samples
  * of every language that reads with that base model, its own and the layers over it (a layer
  * reads with the base model of the default languages, hw_lang_base). mine[i] for sample i. */
@@ -645,31 +653,32 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		hw_head_free(&cand);
 		ret = 2; goto out;
 	}
-	train(&cand, tr, ntot, o, &aborted);
+	/* with generated lines, a head from the real samples alone is trained too, from the same start
+	 * (spec 010 FR-008): the one with the lines is kept only when it reads the held-back real samples
+	 * better than that one; the one kept must also beat the head in use */
+	struct hw_head real;
+	int have_real = 0;
+	if (nk) {
+		if (hw_head_init(&real, &m->base, (uint32_t)o->rank)) { fail(o->lang, "out of memory"); hw_head_free(&cand); goto out; }
+		have_real = 1;
+		train(&real, tr, ntr, o, &aborted);
+	}
+	if (!aborted) train(&cand, tr, ntot, o, &aborted);
 	if (aborted) {
 		if (o->verbose) printf("adapt %s: stopped (unplugged)\n", lang);
 		progress(o, "skip\tunplugged");
+		if (have_real) hw_head_free(&real);
 		hw_head_free(&cand);
 		ret = 2; goto out;
 	}
 	double after = cer(&cand, m, he, nhe);
 	size_t used_kit = nk;
 	int fell_back = 0;
-	if (nk && !(after < before)) {
-		/* with generated lines it doesn't pass: one from the real samples alone is tried before the run fails (FR-008) */
-		struct hw_head real;
-		if (!hw_head_init(&real, &m->base, (uint32_t)o->rank)) {
-			train(&real, tr, ntr, o, &aborted);
-			double a2 = aborted ? before : cer(&real, m, he, nhe);
-			if (a2 < before) { hw_head_free(&cand); cand = real; after = a2; used_kit = 0; fell_back = 1; }
-			else hw_head_free(&real);
-		}
-		if (aborted) {
-			if (o->verbose) printf("adapt %s: stopped (unplugged)\n", lang);
-			progress(o, "skip\tunplugged");
-			hw_head_free(&cand);
-			ret = 2; goto out;
-		}
+	if (have_real) {
+		double a2 = cer(&real, m, he, nhe);
+		if (hw_adapt_choose(before, a2, after, 1) != HW_ADAPT_KIT) {
+			hw_head_free(&cand); cand = real; after = a2; used_kit = 0; fell_back = 1;
+		} else hw_head_free(&real);
 	}
 	struct hw_adapt_info info = { m->hash, (uint32_t)o->rank, (uint32_t)ntr, (uint32_t)nhe, (float)after,
 				      (float)before, (int64_t)time(NULL), 0 };

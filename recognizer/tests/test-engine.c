@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "../src/hw/adapt.h"
 #include "../src/hw/aligner.h"
 #include "../src/hw/chars.h"
 #include "../src/hw/cut.h"
@@ -169,6 +170,20 @@ static void test_engine(const char *dir, const char *file, const char *tmp)
 
 /* CTC: a peaked distribution reads as its labels by greedy and beam; the loss gradient
  * matches finite differences; alignment covers each label. */
+static void test_adapt_choose(void)
+{
+	/* with generated lines: kept only when lower than the real-only head, which must beat the one in use */
+	CHECK(hw_adapt_choose(0.30, 0.20, 0.15, 1) == HW_ADAPT_KIT, "kit better than real-only and in use");
+	CHECK(hw_adapt_choose(0.30, 0.15, 0.20, 1) == HW_ADAPT_REAL, "kit better than in use but worse than real-only");
+	CHECK(hw_adapt_choose(0.30, 0.20, 0.20, 1) == HW_ADAPT_REAL, "a tie goes to real-only");
+	CHECK(hw_adapt_choose(0.30, 0.35, 0.40, 1) == HW_ADAPT_NONE, "neither beats the one in use");
+	CHECK(hw_adapt_choose(0.20, 0.30, 0.10, 1) == HW_ADAPT_KIT, "kit best of all although real-only is not better than in use");
+	CHECK(hw_adapt_choose(0.20, 0.20, 0.20, 1) == HW_ADAPT_NONE, "all equal: not kept");
+	/* no generated lines: the one head against the one in use, as before */
+	CHECK(hw_adapt_choose(0.30, 9, 0.20, 0) == HW_ADAPT_REAL, "no lines, better");
+	CHECK(hw_adapt_choose(0.30, 9, 0.30, 0) == HW_ADAPT_NONE, "no lines, not better");
+}
+
 static void test_ctc(void)
 {
 	enum { T = 12, C = 5 };
@@ -1375,6 +1390,7 @@ int main(int argc, char **argv)
 	}
 	test_features(dir, "features.json");
 	test_engine(dir, "tiny.json", tmp);
+	test_adapt_choose();
 	test_ctc();
 	test_head_grad();
 	test_words(tmp);
