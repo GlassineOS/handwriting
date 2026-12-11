@@ -1226,6 +1226,28 @@ static int cls_of(unsigned c)
 	return 0;
 }
 
+/* the slant of a piece of ink: the median of dx/dy over its steep downward steps (dy < 0, |dy| > 2 |dx|, within a stroke);
+ * the writer's slant of the descriptor is the median of this over the reference chunks. 0 steps (NAN) below 9 points. */
+double hw_gen_slant(const float *x, const float *y, const unsigned char *end, size_t n, size_t *nsteps)
+{
+	struct dv v = { 0 };
+	size_t s0 = 0;
+	if (nsteps) *nsteps = 0;
+	if (n <= 8) return NAN;
+	for (size_t i = 0; i < n; i++) {
+		if (!end[i] && i + 1 < n) continue;
+		for (size_t j = s0 + 1; j <= i; j++) {
+			double dx = (double)x[j] - x[j - 1], dy = (double)y[j] - y[j - 1];
+			if (dy < 0 && fabs(dy) > 2 * fabs(dx) && dpush(&v, dx / dy)) { free(v.v); return NAN; }
+		}
+		s0 = i + 1;
+	}
+	double r = v.n ? hw_gen_median(v.v, v.n) : NAN;
+	if (nsteps) *nsteps = v.n;
+	free(v.v);
+	return r;
+}
+
 /* the writer's measured proportions (the descriptor, 13 numbers) from the reference chunks */
 static int descriptor(const struct hw_gen_chunk *C, size_t nc, float *out)
 {
@@ -1252,20 +1274,9 @@ static int descriptor(const struct hw_gen_chunk *C, size_t nc, float *out)
 			}
 			a = b;
 		}
-		if (c->n > 8) {
-			struct dv v = { 0 };
-			size_t s0 = 0;
-			for (size_t i = 0; i < c->n; i++) {
-				if (!c->end[i] && i + 1 < c->n) continue;
-				for (size_t j = s0 + 1; j <= i; j++) {
-					double dx = (double)c->x[j] - c->x[j - 1], dy = (double)c->y[j] - c->y[j - 1];
-					if (dy < 0 && fabs(dy) > 2 * fabs(dx)) rc |= dpush(&v, dx / dy);
-				}
-				s0 = i + 1;
-			}
-			if (v.n) rc |= dpush(&sl, hw_gen_median(v.v, v.n));
-			free(v.v);
-		}
+		size_t nst = 0;
+		double sc = hw_gen_slant(c->x, c->y, c->end, c->n, &nst);
+		if (nst) rc |= dpush(&sl, sc);
 	}
 	if (rc) { for (int i = 0; i < 6; i++) free(h[i].v); free(lw.v); free(dd.v); free(sl.v); return -1; }
 	size_t n_low = h[5].n, n_cap = h[1].n, n_asc = h[2].n, n_dig = h[3].n, n_desc = h[4].n, n_sl = sl.n;

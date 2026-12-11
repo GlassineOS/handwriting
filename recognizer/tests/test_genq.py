@@ -9,6 +9,7 @@ decision the engine records (--qtrace) is recomputed from the drafts by the Pyth
     HW_BIN=path/to/glassine-handwriting python3 tests/test_genq.py
 """
 import json
+import math
 import shutil
 import os
 import random
@@ -378,6 +379,88 @@ class Quality(unittest.TestCase):
         p = self.gen(text="a" * 50, ok=False)
         self.assertEqual(p.returncode, 1)
         self.assertIn("doesn't fit", p.stderr)
+
+    # ---- a steady hand (docs/generator.md): each word scaled and sheared toward the person's x-height and slant
+
+    def test_the_steady_hand_against_the_mirror(self):
+        if self.mirror is None:
+            self.skipTest("needs numpy")
+        met = 0
+        for text in ("quick brown fox jumps over", "wow it is big and bright", "some more sauce now"):
+            for seed in range(1, 6):
+                for pull in (0.0, 0.4, 1.0):
+                    T = self.trace(text, seed, *RECIPE, "--steady", str(pull))
+                    self.assertEqual(T["steady"]["pull"], pull)
+                    self.assertEqual(self.mirror.check_trace(T, text), [], (text, seed, pull))
+                    f, d = T["steady"]["f"], T["steady"]["d"]
+                    self.assertEqual(len(f), T["nchunks"])
+                    for a, b in zip(f, d):
+                        self.assertTrue(math.exp(-0.4) - 1e-9 <= a <= math.exp(0.4) + 1e-9 and abs(b) <= 0.35 + 1e-9)
+                        if pull == 0:
+                            self.assertEqual((a, b), (1.0, 0.0))
+                    # the word's x-height in the line is its own times its scale (the scale is about the baseline)
+                    fin = T["final"]
+                    for k, (w, (xh, _)) in enumerate(zip(text.split(" "), self.mirror.word_measures(fin["x"], fin["y"], fin["end"], fin["ch"], text))):
+                        own = T["chunks"][k]["drafts"][T["chunks"][k]["chosen"]]["own"]
+                        if xh is not None and own is not None:
+                            self.assertAlmostEqual(xh, own * f[k], places=4)
+                            met += 1
+        self.assertGreater(met, 0, "no word was ever measured on the line")
+
+    def test_steady_default_and_off(self):
+        T = self.trace("hello little world", 2, *RECIPE)
+        self.assertEqual(T["steady"]["pull"], 0.75)
+        off = self.trace("hello little world", 2, *RECIPE, "--steady", "0")
+        self.assertEqual(off["steady"]["f"], [1.0] * 3)
+        self.assertEqual(off["steady"]["d"], [0.0] * 3)
+        # a piece written with 0 is the piece without the step: another seed's words are not touched by it either
+        self.assertEqual(T["chunks"], off["chunks"])
+
+    def test_words_drawn_at_other_sizes_come_out_alike(self):
+        if self.mirror is None:
+            self.skipTest("needs numpy")
+        import numpy as np
+        g = self.mirror
+
+        def word(h, slant, text="nom"):
+            """a word of small letters, each a steep downstroke h high leaning `slant` (dx per dy), points 0.1 apart"""
+            xs, ys, end, lab = [], [], [], []
+            for i, _ in enumerate(text):
+                for j in range(11):
+                    y = h * (1 - j / 10)
+                    xs.append(i * 1.0 * h + slant * (y - h)); ys.append(y); end.append(j == 10); lab.append(i)
+            return np.array(xs, np.float32), np.array(ys, np.float32), np.array(end), np.array(lab)
+
+        sizes, slants = [0.8, 1.0, 1.25, 0.9], [0.0, 0.15, 0.05, 0.25]
+        words = [word(h, s) for h, s in zip(sizes, slants)]
+        own = [g.xh_base(w[1], w[3], list("nom"))[0] for w in words]
+        sl = [g.slant_of(*w[:3])[0] for w in words]
+        for a, b in zip(own, sizes):
+            self.assertAlmostEqual(a, b, places=5)
+        for a, b in zip(sl, slants):
+            self.assertAlmostEqual(a, b, places=5)
+        f, d = g.steady_of(own, sl, 0.75, 1.0, -0.2)
+        after = []
+        for w, a, b in zip(words, f, d):
+            x, y = g.steady_apply(w[0], w[1], a, b)
+            after.append((g.xh_base(y, w[3], list("nom"))[0], g.slant_of(x, y, w[2])[0]))
+        # 75 % of the way in ln: 0.8 -> 0.8^0.25 ... the spread falls to a quarter, the slants to a quarter of their distance
+        self.assertLess(np.std([a for a, b in after]) / np.mean([a for a, b in after]), 0.25 * np.std(sizes) / np.mean(sizes) + 0.005)
+        for (xh, s_), h, s0 in zip(after, sizes, sl):
+            self.assertAlmostEqual(xh, h ** 0.25, places=5)
+            self.assertAlmostEqual(s_, s0 + 0.75 * (-0.2 - s0), places=5)
+        # clamped: a word three times too large only shrinks by e^0.4, and a hand leaning far only turns by 0.35
+        f, d = g.steady_of([3.0, None, 1.0], [-0.9, None, 0.0], 1.0, 1.0, 0.0)
+        self.assertAlmostEqual(f[0], math.exp(-0.4))
+        self.assertAlmostEqual(d[0], 0.35)
+        self.assertAlmostEqual(f[1], float(np.median([f[0], f[2]])))     # no measure: the others' median
+        self.assertAlmostEqual(d[1], float(np.median([d[0], d[2]])))
+        self.assertEqual(g.steady_of([None, None], [None, None], 0.75, 1.0, 0.1), ([1.0, 1.0], [0.0, 0.0]))
+
+    def test_the_steady_hand_keeps_the_word_gaps(self):
+        for seed in (1, 2, 3):
+            T = self.trace("quack brown fox hunts over", seed, "--steady", "1")
+            self.check_body_gaps(T)
 
 
 if __name__ == "__main__":

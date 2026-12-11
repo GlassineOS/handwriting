@@ -21,6 +21,7 @@ P99 = {"cross": 2.0, "longest": 42.6371445268277, "hout": 1.4331733975605425}
 CUT_C, CUT_D = 2.118620165665437, 2.1126111807747345
 NPT = 24
 SMALL, MARGIN_X, DOT_ABOVE, IN_STROKE_Y = 0.5, 0.4, 0.05, 1.3
+STEADY_LNF, STEADY_SHEAR, STEADY_STEPS = 0.4, 0.35, 4     # a steady hand: the largest |ln scale|, the largest shear, the steps a slant needs
 
 
 def own_xh(y, k, chars):
@@ -287,6 +288,66 @@ def xh_base(y, lab, chars):
     return (xh, base) if xh > 0.05 else None
 
 
+def slant_of(x, y, end):
+    """the slant of a piece of ink as the descriptor measures the writer's (gen.c `hw_gen_slant`): the median of dx/dy over its steep
+    downward steps (dy < 0, |dy| > 2 |dx|, within a stroke); -> (slant, number of steps), (None, 0) below 9 points or without one"""
+    x = np.asarray(x, np.float64)
+    y = np.asarray(y, np.float64)
+    n = len(x)
+    if n <= 8:
+        return None, 0
+    v, s0 = [], 0
+    for i in range(n):
+        if not end[i] and i + 1 < n:
+            continue
+        for j in range(s0 + 1, i + 1):
+            dx, dy = x[j] - x[j - 1], y[j] - y[j - 1]
+            if dy < 0 and abs(dy) > 2 * abs(dx):
+                v.append(dx / dy)
+        s0 = i + 1
+    return (float(np.median(v)), len(v)) if v else (None, 0)
+
+
+def word_measures(x, y, end, ch, text):
+    """per word of a finished line (a trace's `final`, ch = the character of each point): (x-height, slant); None where the word has too
+    little ink to measure it (an x-height needs two small letters of 3 points, as `own_xh`)"""
+    x, y, end, ch = np.asarray(x, np.float64), np.asarray(y, np.float64), np.asarray(end, bool), np.asarray(ch, int)
+    out, a = [], 0
+    for w in text.split(" "):
+        m = (ch >= a) & (ch < a + len(w))
+        if not m.any():
+            out.append((None, None))
+            a += len(w) + 1
+            continue
+        nb = xh_base(y[m], ch[m] - a, list(w))
+        a += len(w) + 1
+        out.append((nb[0] if nb else None, slant_of(x[m], y[m], end[m])[0]))
+    return out
+
+
+def steady_of(xhs, slants, pull, txh, tsl):
+    """a steady hand (gen.c `steady_of`): per chosen chunk the scale and the shear that move its own x-height (xhs: None where it has none) and
+    its slant (slants: None where not measured) the share `pull` of the way (ln for the x-height) to the targets txh and tsl (None: no slant
+    target), both clamped; a chunk without a measure gets the median of those with one. -> scales, shears"""
+    f = [None] * len(xhs)
+    d = [None] * len(xhs)
+    for c, (xh, sl) in enumerate(zip(xhs, slants)):
+        if xh is not None and xh > 0 and txh > 0:
+            f[c] = math.exp(min(STEADY_LNF, max(-STEADY_LNF, pull * math.log(txh / xh))))
+        if sl is not None and tsl is not None:
+            d[c] = min(STEADY_SHEAR, max(-STEADY_SHEAR, pull * (tsl - sl)))
+    gf = [v for v in f if v is not None]
+    gd = [v for v in d if v is not None]
+    mf, md = (float(np.median(gf)) if gf else 1.0), (float(np.median(gd)) if gd else 0.0)
+    return [mf if v is None else v for v in f], [md if v is None else v for v in d]
+
+
+def steady_apply(x, y, f, d):
+    """the chunk's points scaled about the baseline (y = 0) by f and sheared about it by d (x += d y)"""
+    y = np.asarray(y, np.float64) * f
+    return np.asarray(x, np.float64) * f + d * y, y
+
+
 def assemble(chunks, gap):
     """chunks: (x, y, end, lab) per chosen chunk; side by side, `gap` apart; -> x, y, end, lab and each chunk's first index"""
     xs, ys, es, ls, offs = [], [], [], [], []
@@ -477,10 +538,25 @@ def check_trace(T, text, tol=1e-6):
         else:
             word_of.append(w)
     word_of = np.array(word_of)
+    st = T["steady"]
+    xhs, slants = [], []
+    for c in range(nc):
+        D = T["chunks"][c]["drafts"][chosen[c]]
+        xhs.append(D["own"])
+        sl, ns = slant_of(np.array(D["x"], np.float32), np.array(D["y"], np.float32), D["end"])
+        slants.append(sl if ns >= STEADY_STEPS else None)
+    f, dsh = [1.0] * nc, [0.0] * nc
+    if st["pull"] > 0:
+        got = [s_ for s_ in slants if s_ is not None]
+        tsl = st["dsc11"] if st["dsc12"] > 0.5 else (float(np.median(got)) if got else None)
+        f, dsh = steady_of(xhs, slants, st["pull"], math.exp(st["dsc0"]), tsl)
+    if max(abs(a - b) for a, b in zip(f + dsh, st["f"] + st["d"])) > tol:
+        bad.append("steady hand: scales and shears")
     parts, first = [], 0
     for c in range(nc):
         D = T["chunks"][c]["drafts"][chosen[c]]
-        parts.append((np.array(D["x"], np.float32), np.array(D["y"], np.float32), D["end"], np.array(D["k"], int) + first))
+        px, py = steady_apply(np.array(D["x"], np.float32), np.array(D["y"], np.float32), st["f"][c], st["d"][c])
+        parts.append((px, py, D["end"], np.array(D["k"], int) + first))
         first += len(chars[c])
     x, y, e, lab, offs = assemble(parts, 0.9)
     wg = T["wgaps"]

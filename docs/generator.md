@@ -9,7 +9,7 @@ writer are in `train/`; the engine only reads the file.
     glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT
         [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG]
         [--xh EM] [--baseline EM] [--bias B] [--adv P] [--pen P]
-        [--stats FILE] [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]]
+        [--stats FILE] [--steady PULL] [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]]
         [--drop-rejected] [--score-cut X] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]
 
 By default it writes the piece with the quality steps below: `--drafts` drafts (default 8), one line out.
@@ -64,7 +64,7 @@ primer is refused. Each chunk is written after the primer `so`, which is dropped
 current, previous and next character, the style vector and the descriptor, and per step emits
 a mixture over the next point (20 mixtures), a pen-lift and an advance probability. The pointer
 moves to the next character when the advance probability passes its threshold or after 130
-points. Chunks (words) are placed left to right 0.9 x-heights apart. `hw_gen_draw` returns each draft
+points. Chunks (words) are placed left to right 0.9 x-heights apart (the quality steps then scale and shear each word to one steady hand, 4a below). `hw_gen_draw` returns each draft
 with the character every point belongs to.
 
 **Kernels.** The summation order does not depend on the batch size, so up to 16 drafts are decoded
@@ -148,6 +148,23 @@ original drew 12):
    number on a tie; a chunk with no scorable letter scores 0.
 4. **Fallback.** A chunk every draft of which is rejected keeps them all for step 3 (recipe S; counted:
    `provenance.generator.quality.all_rejected`); with `--drop-rejected` the piece is not kept (below).
+4a. **A steady hand** (before the spacing; `--steady PULL`, default 0.75, 0 turns it off). The decoder starts every
+   word from a zero state, so the hand drifts from word to word: the same writer's words come out at other sizes
+   and slants (on twelve mixed-case lines, three seeds, the x-heights of a line's words spread by 18 % of their mean,
+   the worst word 40 % off the median, the slants by 0.10 dx/dy). Each chosen chunk is therefore scaled (x and y alike,
+   about the baseline) so that its own x-height (as step 2 measures it; a word without one takes the median scale of
+   the others) moves `PULL` of the way, in ln, to the person's lower-case height (`exp(dsc[0])` of the descriptor, the
+   unit of the frame, so a writer's own x-height is 1) and sheared (`x += d y` about the baseline) so that its slant
+   (`hw_gen_slant`: the median dx/dy of its steep downward steps, as the descriptor measures the writer's; at least 4
+   steps, else the median shear of the other words) moves that share of the way to the person's slant (the descriptor's;
+   with no slant measured on them, the median over the line's words). Both corrections are clamped (|ln scale| at most
+   0.4, |shear| at most 0.35), so 25 % of a word's own variation stays. It comes after the choice (the score of step 3
+   does not look at size) and before the spacing, so the word gaps are measured on the corrected words. The raw drafts
+   (`--raw`) are not touched. Measured on the same lines: the x-height spread falls to 5.6 %, the worst word to 13 %, the
+   slant spread to 0.05; the recognizer's greedy reading of the lines (model 8) is further from the text without it
+   (character error 33 % against 23 %: the generator draws larger than the person, the descriptor's target
+   brings the lines to their size); the gaps are the drawn ones as before. `qtrace` records the targets and each word's
+   scale and shear (`steady`); `tests/steady.py` measures the spread of a run's traces.
 5. **Spacing.** The chosen chunks (one per word, so every space of the text) are put side by side, then each chunk after the first is moved so its
    gap to the one before is a word gap drawn from the person's own (left edge of a word's body less right
    edge of the body of the one before, dot strokes left out; the body is the points in the x-height band, y from -0.1 to 1.1

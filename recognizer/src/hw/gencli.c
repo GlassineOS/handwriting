@@ -27,7 +27,7 @@ static void usage(void)
 	fputs("usage: glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT\n"
 	      "           [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG] [--xh EM] [--baseline EM]\n"
 	      "           [--bias B] [--adv P] [--pen P] [--stats FILE]\n"
-	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--drop-rejected] [--score-cut X] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n", stderr);
+	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--drop-rejected] [--score-cut X] [--steady PULL] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n", stderr);
 }
 
 /* the draft as a sample line (docs/samples.md): em units, the model's unit the x-height xh em, the baseline `base` em down */
@@ -139,7 +139,7 @@ int hw_gen_cli(int argc, char **argv)
 	const char *recf = NULL;
 	int alm = -1;                   /* letter labels: -1 the default */
 	int misread = 0;
-	double rcut = 0, scut = -1;
+	double rcut = 0, scut = -1, steady = -1;
 	int drop_rej = 0;
 	for (int i = 0; i < argc; i++) {
 		const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
@@ -166,6 +166,7 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--reject-misread")) { misread = 1; if (v && (v[0] == '.' || (v[0] >= '0' && v[0] <= '9'))) rcut = atof(argv[++i]); }
 		else if (!strcmp(a, "--drop-rejected")) drop_rej = 1;
 		else if (!strcmp(a, "--score-cut") && v) scut = atof(argv[++i]);
+		else if (!strcmp(a, "--steady") && v) steady = atof(argv[++i]);
 		else if (!strcmp(a, "--align") && v) {
 			v = argv[++i];
 			alm = !strcmp(v, "arc") ? HW_GEN_ALIGN_ARC : !strcmp(v, "local") ? HW_GEN_ALIGN_LOCAL : -2;
@@ -185,11 +186,12 @@ int hw_gen_cli(int argc, char **argv)
 			return 1;
 		}
 	}
-	if (drop_rej || scut >= 0) {
+	if (drop_rej || scut >= 0 || steady >= 0) {
 		struct hw_genq_policy pol;
 		hw_genq_policy_get(&pol);
 		if (drop_rej) pol.keep_rejected = 0;
 		if (scut >= 0) pol.score_cut = scut;
+		if (steady >= 0) pol.steady = steady > 1 ? 1 : steady;
 		hw_genq_policy_set(&pol);
 	}
 	if (misread && hw_genread_use(recf, lang, rcut, err, sizeof err)) {
