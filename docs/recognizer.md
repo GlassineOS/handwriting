@@ -1079,9 +1079,13 @@ learns from them.
   characters.
 - Adaptation learns from at most 5 generated lines per real sample it learns from (`HW_KIT_CAP`),
   after the real samples. Held-back samples and the check on them are real only. Minimum sample
-  counts are of real samples. When the head with generated lines is not better than the one in
-  use on the held-back samples, one from the real samples alone is tried before the run is rejected
-  (`log` says `real-only`). Lines the base model can't read, or whose text is a held-back sample's,
+  counts are of real samples. When there are generated lines, a head from the real samples alone
+  is trained too, from the same start, and the head with the lines is kept only when its error on
+  the held-back samples is lower than that one's and lower than the head in use's; otherwise the
+  real-only head is kept if it is lower than the head in use's, else the run is rejected (`log`
+  says `real-only` when the real-only head was the one considered). With no generated lines
+  nothing changes: one head is trained. A run with generated lines takes about twice as long
+  (two heads are trained). Lines the base model can't read, or whose text is a held-back sample's,
   are left out.
 - A kit belongs to the base model (its hash) and the generator (its hash) it was made with: a run with
   another of either removes the lines and starts anew; adaptation uses only a kit whose base hash is its

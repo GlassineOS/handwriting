@@ -250,7 +250,7 @@ trainer's `glassine_train.genqref.check_trace` recomputes all of it from the dra
 
 ## Kits and the package (spec 010)
 
-The recognizer uses the generator to write lines for adaptation (docs/recognizer.md, "Generated lines").
+The recognizer uses the generator to write lines for adaptation (docs/recognizer.md, "Generated lines"). With generated lines an adaptation trains twice (one head with them, one from the real samples alone) and keeps the first only if it reads the held-back real samples better than the second.
 That job builds the style and the person's letters once, then calls the quality steps above once per
 piece (recipe S, 8 drafts, `hw_genq_write`), so it needs `generator.ghq` as `generate` does. A piece is
 kept only if no chunk had every draft rejected (`quality.all_rejected` is 0); the engine itself still

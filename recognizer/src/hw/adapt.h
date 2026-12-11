@@ -41,6 +41,14 @@ struct hw_adapt_opts {
  * The kit keeps its style and its texts away from them too. */
 int hw_held_back(const char *id);
 
+/* Which head a run keeps, by the character error on the held-back real samples: `inuse` the head
+ * in use, `real` a head from the real samples alone, `kit` one from the real samples and the
+ * generated lines (have_kit 0: there are none, `real` is not trained and `kit` is the only
+ * candidate). With generated lines, that head is kept only when it is lower than the real-only
+ * one; either kept must be lower than the head in use. */
+enum { HW_ADAPT_NONE, HW_ADAPT_REAL, HW_ADAPT_KIT };
+int hw_adapt_choose(double inuse, double real, double kit, int have_kit);
+
 /* An adaptation belongs to a base model, so to the language that has it: for a language reading
  * with another's base model (a layer) that language. hw_lang_base (recog.h); -1 when no base
  * model reads lang. */
