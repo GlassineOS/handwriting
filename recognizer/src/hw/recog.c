@@ -242,16 +242,36 @@ static int run_engine(struct hw_lang *l, const struct hw_stroke *s, size_t ns, d
 	return run_one(l, s, ns, h, base, r);
 }
 
-/* the last run, for the next request on the same strokes: a client reads, checks and keeps
+/* the last runs, for the next request on the same strokes: a client reads, checks and keeps
  * one piece of writing in several requests (a pause's check, read, confirm, donate), each
- * of which would run the engine again */
+ * of which would run the engine again. Ink over several lines runs once per line, so the
+ * cache holds as many runs as the largest ink had lines (least recently used goes first). */
+#define RUN_CACHE_MIN 4
+#define RUN_CACHE_MAX 64
 static int cache_on;
-static struct { uint64_t key; struct hw_run r; size_t dim; int have; } last;
+static struct hw_cache_ent { uint64_t key; struct hw_run r; size_t dim; int have; unsigned long used; } *ents;
+static int cache_cap = RUN_CACHE_MIN;
+static unsigned long cache_tick, engine_runs;
+
+static void cache_free(void)
+{
+	for (int i = 0; ents && i < RUN_CACHE_MAX; i++) if (ents[i].have) { hw_run_free(&ents[i].r); ents[i].have = 0; }
+}
 
 void hw_run_cache(int on)
 {
 	cache_on = on;
-	if (!on && last.have) { hw_run_free(&last.r); last.have = 0; }
+	if (!on) { cache_free(); free(ents); ents = NULL; cache_cap = RUN_CACHE_MIN; }
+}
+
+void hw_run_cache_reserve(int n)
+{
+	if (n > cache_cap) cache_cap = n > RUN_CACHE_MAX ? RUN_CACHE_MAX : n;
+}
+
+unsigned long hw_run_count(void)
+{
+	return engine_runs;
 }
 
 static uint64_t run_key(const struct hw_lang *l, const struct hw_stroke *s, size_t ns, double ref, double base)
@@ -308,14 +328,26 @@ int hw_run(struct hw_lang *l, const struct hw_stroke *s, size_t ns, struct hw_ru
 int hw_run_at(struct hw_lang *l, const struct hw_stroke *s, size_t ns, double h, double base, struct hw_run *r)
 {
 	if (l->model.version != HW_GHM_VERSION_REF) h = 0, base = NAN;     /* the same run either way */
-	if (!cache_on) return run_engine(l, s, ns, h, base, r);
+	if (!cache_on) { engine_runs++; return run_engine(l, s, ns, h, base, r); }
+	if (!ents && !(ents = calloc(RUN_CACHE_MAX, sizeof *ents))) { engine_runs++; return run_engine(l, s, ns, h, base, r); }
 	uint64_t key = run_key(l, s, ns, h, base);
 	size_t dim = 2 * (size_t)l->model.cfg.hidden;
-	if (last.have && last.key == key && last.dim == dim)
-		return run_copy(&last.r, r, dim) ? run_engine(l, s, ns, h, base, r) : 0;
+	for (int i = 0; i < cache_cap; i++)
+		if (ents[i].have && ents[i].key == key && ents[i].dim == dim) {
+			if (run_copy(&ents[i].r, r, dim)) break;
+			ents[i].used = ++cache_tick;
+			return 0;
+		}
+	engine_runs++;
 	int ret = run_engine(l, s, ns, h, base, r);
-	if (last.have) { hw_run_free(&last.r); last.have = 0; }
-	if (!ret && r->rows > 0 && !run_copy(r, &last.r, dim)) { last.key = key; last.dim = dim; last.have = 1; }
+	if (ret || r->rows <= 0) return ret;
+	/* a free slot, else the least recently used (a lowered capacity leaves the slots above it) */
+	struct hw_cache_ent *v = NULL;
+	for (int i = 0; i < cache_cap; i++)
+		if (!ents[i].have) { v = &ents[i]; break; }
+		else if (!v || ents[i].used < v->used) v = &ents[i];
+	if (v->have) { hw_run_free(&v->r); v->have = 0; }
+	if (!run_copy(r, &v->r, dim)) { v->key = key; v->dim = dim; v->have = 1; v->used = ++cache_tick; }
 	return ret;
 }
 

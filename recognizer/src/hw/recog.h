@@ -66,9 +66,13 @@ int hw_run(struct hw_lang *l, const struct hw_stroke *s, size_t ns, struct hw_ru
  * the ink's units, for a model that reads them (ghm version 2); without one (h <= 0) the
  * ink's own core height. A version 1 model ignores them. */
 int hw_run_at(struct hw_lang *l, const struct hw_stroke *s, size_t ns, double h, double base, struct hw_run *r);
-/* on: hw_run keeps its last run and gives a copy for the same strokes, language and
+/* on: hw_run keeps its last runs and gives a copy for the same strokes, language and
  * adaptation (a server answering several requests on one piece of writing) */
 void hw_run_cache(int on);
+/* the cache holds at least n runs (ink over n lines runs n times; capped) */
+void hw_run_cache_reserve(int n);
+/* how often the engine ran (cache misses and uncached runs; tests) */
+unsigned long hw_run_count(void);
 void hw_run_free(struct hw_run *r);
 
 /* Per character of a text, its place in the strokes (from the forced alignment of the

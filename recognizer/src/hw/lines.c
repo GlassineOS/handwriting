@@ -198,6 +198,7 @@ static int run_lines(struct hw_lang *l, const struct hw_stroke *s, size_t ns, co
 		free(line_of);
 		return run_one(l, s, ns, ref, r, sized);
 	}
+	hw_run_cache_reserve(nl);
 	struct hw_run *rs = calloc((size_t)nl, sizeof *rs);
 	int *used = malloc((size_t)nl * sizeof *used);
 	const int **maps = calloc((size_t)nl, sizeof *maps);
