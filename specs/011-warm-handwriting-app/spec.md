@@ -1,0 +1,378 @@
+# Feature Specification: A warm handwriting app
+
+**Feature Branch**: `spec-warm-handwriting-app`
+**Status**: Draft
+**Input**: The handwriting app has grown into a place of tabs, counts and settings that serve
+the recognizer's training. This spec changes how the app approaches the person, not how it
+looks (the look stays the GlassineOS look): it opens like a welcome, not like a dashboard;
+the pleasant things (neatening a line of writing, seeing text in their own hand, choosing their
+nicest letters) are the front door; writing is rewarding in itself; and the learning that
+follows from it is reported honestly as progress, never handed over as a task.
+
+## Context
+
+The apps built on specs 002, 003 and 007 hold everything a person's handwriting can do, and
+every screen shows a good part of it: sample counts, coverage tables, adaptation runs, font
+rebuilds. Someone who opens the app for a nice moment with their handwriting meets the
+machinery first, and "Neaten my writing" sits a few levels down. Nobody opens an app to
+help train a recognition model; people write when writing is pleasant and gives something back.
+
+The recognizer and the person's hand do learn from real handwriting, and that does not change.
+Measured on the device, a few dozen real samples already give a noticeable gain and the next
+hundred keep adding to it; lines the generator writes (spec 010) do not take the place of real
+samples. So the app must still gather real handwriting at that scale, but as a by-product of
+things people want to do, and it must say when the learning got somewhere because it did.
+
+This spec is about approach and manner: what the app says and offers first, how it invites, how
+it reports. Visual design is the GlassineOS UI's; what is decided here is the content, order
+and tone of what a person meets. The sample, adaptation, font, neatening and generator machinery
+stays as specs 001, 002, 003, 006, 007 and 010 define it; this spec says what is in front and
+what is a step behind.
+
+| Term | Meaning |
+|---|---|
+| home | the page the app opens on |
+| invitation | one thing the app suggests doing right now, with a plain reason, never a task list |
+| play | a short, self-contained thing to do with the pen or with ink: neaten, choose nicer letters, write a prompt, see text in your hand |
+| note | a short, warm message the app gives after something real happened or when something would do better with a little care |
+| progress note | a note that something got measurably better |
+| attention note | a note that something would do better with a little of the person's time |
+| workshop | the pages that show the machinery in detail (samples, coverage, adaptation, contribution, other writers) |
+| classic writing mode | spec 002's prompted writing session, kept as one optional part (FR-030) |
+
+## User scenarios
+
+### Scenario 1 – Opening the app (Priority: P1)
+
+**Given** the app is opened on any day, **When** home appears, **Then** the person is greeted in a
+sentence or two, as if by someone glad to see them, and offered one invitation and a short row of
+the things the app is for: "Neaten my writing", "My letters", "See it in my hand", "Write
+something". There are no counts, charts, tables, error rates or settings on home. Everything else
+is a step away and reachable from the same place every time.
+
+**Given** the person has opened the app before, **When** home appears, **Then** the greeting and
+the invitation differ from the last visit's where there is anything to vary, and never refer to
+what they wrote.
+
+### Scenario 2 – Neaten my writing, first thing (Priority: P1)
+
+**Given** home, **When** the person taps "Neaten my writing", **Then** a blank sheet is ready for
+the pen at once. They write whatever they like, and when they pause the writing is neatened as
+spec 003 Scenario 4 describes: the same hand, with the original one touch away. Words the
+recognizer is unsure of are shown quietly beside the neatened writing so they can be put right
+with a tap. Words read with confidence and words the person put right become samples; unsure words
+they left as read do not (FR-020).
+
+**Given** a neatened sheet, **When** the person keeps it or lets it go, **Then** either is one tap,
+and the strength between original and neatest is one soft control, not a settings page.
+
+### Scenario 3 – See it in my hand (Priority: P1)
+
+**Given** home, **When** the person taps "See it in my hand", **Then** they can type or paste any
+text and see it written as ink in their own hand (specs 003 and 007), in the style they picked,
+with the letters they have shaped themselves softly marked among those still on loan, and a way to
+write the missing ones now (a play, Scenario 4).
+
+### Scenario 4 – My nicest letters, as a game (Priority: P1)
+
+**Given** the person opens "My letters", **When** the page appears, **Then** it shows their
+alphabet as a hand-written sheet that fills in as they choose, not as a table. Two plays are one tap
+away: "Which one is nicer?" (two of their own versions side by side, one tap, "both fine", "skip")
+and "Write your best" (one letter or short word at a time, unhurried). A letter chosen or newly
+written appears in the sheet, and in the sentence shown on the page, the moment it counts, so the
+person sees their hand change under the pen.
+
+### Scenario 5 – Writing is its own reward (Priority: P1)
+
+**Given** the person taps "Write something", **When** the app offers a prompt, **Then** the prompt
+is something pleasant to write for its own sake: a line of verse or a proverb to copy out, a tongue
+twister, a made-up word to give a meaning, a list to invent ("five names for a cat that doesn't
+exist"), a few lines to write as slowly as they like, or simply an open sheet. Each finished piece
+is given back at once as something to enjoy (neatened, or set in their hand as a keepsake), before
+anything is asked of them.
+
+**Given** any prompt, **When** it is read, **Then** it asks for nothing about the person: no names,
+places, dates, relations, health, work, money or opinions, and it never builds on what they wrote
+before (FR-011).
+
+### Scenario 6 – It got better (Priority: P1)
+
+**Given** the recognizer's adaptation was kept because it read the person's held-back real samples
+better than before (spec 002 Scenario 3), **When** they next open the app, **Then** a progress note
+says so in one warm sentence with the real size of the gain ("it slips about 1 word in 10 less on
+your writing now") and one way to see more if they want it.
+
+**Given** their font took in letters (new characters now in their own hand, or a chosen version
+that changed how a letter looks), **When** they next open the app, **Then** a progress note shows
+those letters, drawn from their font, not a number.
+
+**Given** nothing measurably improved since the last visit, **When** they open the app, **Then**
+there is no progress note.
+
+### Scenario 7 – It could use a little help (Priority: P2)
+
+**Given** the recognizer reads some characters clearly worse than the rest, or the person's recent
+writing of a letter no longer resembles the version their font uses, **When** the app next invites,
+**Then** it may turn that into an invitation to a play ("q and y are still shy, want to write them
+together?") that goes straight into the play, never a count of what is missing and never in the
+manner of a reminder.
+
+**Given** the person says "Not now" or ignores it, **When** they return, **Then** the same need is
+not raised again for days, and there is no badge, no nagging, no streak and no loss for staying away.
+
+### Scenario 8 – The machinery is a step behind (Priority: P2)
+
+**Given** the person wants the detail, **When** they open the workshop from home, **Then** they find
+what specs 002 and 003 give them: the samples, coverage, adapting on request with its before and
+after, contribution, other writers, the font page and its alphabet. These pages work as those specs
+say and lead back to home. The workshop is a place to go to, never the place the app opens in.
+
+### Scenario 9 – Classic prompted writing, if wanted (Priority: P3)
+
+**Given** the person wants to write prompted samples deliberately, **When** they open the workshop,
+**Then** spec 002's writing session is there as before. It is not offered as an invitation and is
+not on home (FR-030).
+
+### Scenario 10 – Everything stays here (Priority: P1)
+
+**Given** any use of the app, **When** the person looks for what the app knows or sends, **Then**
+one plain line on home's quiet side, and the same in the workshop, says that everything they write
+stays on this device and nothing leaves it unless they choose to contribute (spec 002).
+
+## Edge cases
+
+- First visit, no samples: home greets and offers "Neaten my writing" and "Write something"; the
+  other doors say what they will hold when they open ("My letters grows as you write"). No empty
+  tables.
+- The recognizer is unsure of most of a sheet: the sheet is still neatened where it can be; the
+  unsure words are offered for correction a few at a time, and "Leave it" is as easy as correcting.
+- The person only ever uses one play: the others stay one tap away and are not pushed in a rotating
+  carousel; the invitation changes, the doors don't.
+- Generated lines or generated ink exist: they never count towards samples, letters, progress or an
+  attention note (FR-018, FR-024), and nothing is described as the person's writing when it was
+  generated.
+- Learning is off (spec 001 FR-010): neatening and "See it in my hand" work as they can; "Write
+  something" gives its piece back as usual and keeps nothing; no progress or attention note appears,
+  and the app says once, in its own words, that it is not keeping what they write (FR-019).
+- The generator or the font isn't installed or ready: the doors that need it say what they will do
+  when it is, and offer what still works, with no error wording.
+- A prompt's text can't be set in the person's hand (characters the font has no letters for): the
+  prompt is replaced; the person is not told it failed.
+- Very small windows, large text, turned screen: home keeps its greeting, its invitation and its
+  doors and moves the rest to following pages as the app's pages do (spec 002 FR-026).
+- A guest writer (spec 002) uses the app: they get the greeting, "Write something" and the way to
+  finish; nothing of the owner's progress, letters or notes is shown to them.
+- Two notes are waiting: they are shown one at a time, the most recent first; they never pile up as a
+  list on home.
+
+## Requirements
+
+### Home
+
+- **FR-001**: The app opens on home, which has: a greeting, at most one invitation, the doors (FR-004)
+  and, apart and quiet, the way to the workshop and the line of FR-029. It has no count, chart,
+  table, error rate, coverage figure or setting. A waiting note (FR-021 to FR-026) appears on home,
+  one at a time.
+- **FR-002**: The greeting is a sentence or two in a warm, plain voice: welcoming, caring,
+  unhurried, with no sales manner. It varies with the time of day and with how long the person has
+  been away, from a shipped set of wordings in each language the app is shown in. It never mentions
+  what the person has written or any person's name (not even their own), and never asks a question
+  whose answer the app would record: it may invite ("Want to write something?"), and the person's
+  answer is the pen.
+- **FR-003**: The invitation is the one thing the app thinks would be most enjoyable and useful now.
+  It gives its reason in a plain sentence, goes straight into the play when tapped, and can be turned
+  down with "Not now" (FR-023). When nothing is pressing, it is a pleasant open one ("Neaten a few
+  lines?").
+- **FR-004**: The doors are, in this order, **Neaten my writing**, **My letters**, **See it in my
+  hand** and **Write something**, each with a short human phrase saying what is behind it. A door
+  opens its play within one touch and leads back to home with one touch. No door is hidden behind a
+  menu or "More".
+- **FR-005**: The app has no tab bar. Home is the one place from which everything starts; the
+  workshop (FR-027) is entered from it and leads back to it.
+
+### Plays
+
+- **FR-006**: "Neaten my writing" is spec 003's neatening on an open sheet (spec 003 FR-042), ready
+  for the pen the moment the door is tapped. It goes through the neat ink layer as any app's ink
+  does, so the neatening strength and the original on demand behave as in spec 003; the strength is
+  one soft control.
+- **FR-007**: A neatened sheet can be kept (as ink in the person's own files) or let go in one tap. Keeping is never required to continue.
+- **FR-008**: "See it in my hand" is spec 003's write-along and spec 007's Autograph in your hand on
+  one page: any typed or pasted text, shown in the style the person picked, with the letters that are
+  really theirs distinguishable from those still on loan (spec 003 FR-030), and with a way to write
+  the missing letters (FR-014).
+- **FR-009**: "My letters" is the person's alphabet as a sheet that grows: letters they have made
+  their own appear in their hand, the rest in a faint base, and the sheet changes as plays finish
+  (FR-013, FR-014). The detail pages of spec 003 (a letter's ways, its samples) are a step behind a
+  letter, in the workshop, and not part of the sheet.
+- **FR-010**: "Write something" offers one prompt at a time from a shipped, varied set (FR-011), with
+  "another one" and "open sheet" always at hand, and gives every finished piece back as something to
+  enjoy (neatened, or in the person's hand) before asking anything of the person (Scenario 5). No
+  piece is rated, scored or compared.
+- **FR-011**: No prompt, greeting, invitation or note asks the person for personal information or can
+  reasonably be answered with it: no names, places, dates, relationships, health, work, money,
+  beliefs, opinions or daily facts. Prompts are made of verse and prose that may be shown and copied,
+  invented words and lists, tongue twisters, shapes and patterns, and open sheets. The text of what
+  the person wrote is used for nothing but recognition, neatening and the samples below: it is never
+  interpreted for meaning, topic, mood or behaviour, and no prompt, greeting or note is shaped by it.
+  Prompt choice may use which characters are weak (FR-014), never what the person wrote about.
+- **FR-012**: Every play can be left at any moment with nothing lost or owed, and has a visible way
+  to skip its current step. Nothing in the app is required, timed, ranked or counted against the
+  person.
+
+### Choosing and writing letters
+
+- **FR-013**: "Which one is nicer?" is spec 003 Scenario 2 as a play on its own: two of the person's
+  versions, ink only, one tap, "both fine" and "skip"; nothing is scored or ranked on screen. It runs
+  in short rounds that end on their own, and the letters it changed are shown in the sheet when a
+  round finishes.
+- **FR-014**: "Write your best" asks for one letter, pair or short word at a time, unhurried, taken
+  from characters the font doesn't hold in the person's hand yet, the characters the recognizer
+  reads worst (spec 002 FR-004) and letters whose recent writing has drifted from the version in use
+  (FR-025). The pieces are marked careful (spec 003 FR-001), and each letter newly made the person's
+  shows in the sheet when the play ends.
+- **FR-015**: The person's own choices (preferred versions, left-out samples) stay available as spec
+  003 gives them. A choice never needs a sample count or a coverage figure to be made.
+
+### Samples as a by-product
+
+- **FR-016**: Real samples come from what the person does in the plays: confirmed writing in
+  "Neaten my writing" (FR-020), careful writing in "Write your best", pieces in "Write something".
+  The rules of specs 001 and 002 apply unchanged: only confirmed writing becomes a sample, never ink
+  from a private field, exact spans where the text was shown. The plays tell the person once, plainly,
+  that what they write may teach their device's recognizer and font and can be removed in the
+  workshop.
+- **FR-017**: Plays are chosen and written so that their natural output is the real handwriting the
+  recognizer and the font need: varied characters (capitals, digits, punctuation, umlauts and the
+  other characters of the person's languages), whole words and sentences as well as single letters,
+  written quickly and carefully. The app never tells the person how many samples it wants.
+- **FR-018**: Generated lines (spec 010) are not a source of samples for this app's purposes: they
+  take no place in any play's output, count, note or target (FR-024), and whatever adaptation uses of
+  them remains as spec 010 says. Where adaptation with generated lines does not read the person's real
+  held-back writing better than without, it is not used.
+- **FR-019**: With learning off (spec 001 FR-010) FR-016's by-product stops: plays still give their
+  piece back, keep nothing, and the app says once that it keeps nothing.
+- **FR-020**: In "Neaten my writing" the reading is confirmed lightly: words read with confidence
+  count as confirmed when the person keeps or leaves the sheet; words the recognizer is unsure of are
+  shown for a tap to put them right; an unsure word the person leaves as read is not kept as a
+  sample. No sheet is ever blocked on corrections.
+
+### Notes: progress and attention
+
+- **FR-021**: A progress note is created only from an event the device measured: (a) an adaptation
+  kept because it read the held-back real samples better than the one before (spec 002 Scenario 3,
+  spec 001 FR-009), or (b) characters that entered the person's font in their own hand, or whose
+  chosen version changed (spec 003). A note says what happened in plain words and, for (a), the size
+  of the gain in terms the person understands ("about 1 word in 10 fewer slips"), rounded down; a
+  gain too small to mean anything is not announced. A note is never created for a generated line, an
+  effort, a streak, an amount written or a guess.
+- **FR-022**: A progress note about letters shows them, drawn from the person's font; a note about the
+  recognizer shows no table and no percentage beyond its plain sentence, and leads to the workshop's
+  before and after (spec 002 Scenario 3).
+- **FR-023**: An attention note, or an invitation drawn from a need (Scenario 7), is created only
+  from what was measured: characters the recognizer reads clearly worse than the rest of the
+  person's writing, or letters where their recent careful writing differs clearly from what the font
+  uses (FR-025). It is worded as an offer to play, names at most three characters and goes straight
+  into the play (FR-014). A need that was declined or went unanswered is not raised again for at
+  least 3 days and, once declined twice, for at least 14. The person can turn needs-based
+  invitations off; home still greets and still makes the open invitation.
+- **FR-024**: No note, invitation or door counts generated ink, and none shows how many samples the
+  person has written or how many more are wanted, nor scores, levels, streaks, badges, trophies or
+  comparisons with anyone. Time away is never penalised and is mentioned only in the greeting's
+  wording (FR-002).
+- **FR-025**: A letter is stale when the person's recent careful writing of it clearly differs from
+  the versions the font holds for it. The thresholds, here and for "reads clearly worse", are set on
+  the host from recorded writing and are not shown to the person.
+- **FR-026**: At most one note is shown at a time on home. A note is shown once and then becomes a
+  short line in a "since last time" place in the workshop, where the person can see what changed; it
+  is not repeated on home.
+
+### The workshop
+
+- **FR-027**: The workshop holds what specs 002 and 003 give as pages: Samples, Coverage, Adapt and
+  its before and after, the versions before, Contribute, other writers, the font page with its
+  alphabet and export, and the generated lines page of spec 010. These pages keep their content and
+  rules; here they are entered from home and lead back to it, and spec 002 FR-026's tab layout does
+  not apply to them.
+- **FR-028**: Adapting is offered as spec 002 Scenario 3 says. In addition, when enough new real
+  samples exist and the device is charging and idle, the app may ask the recognizer for an adaptation
+  by itself and says nothing until the result is measured (FR-021). The person can turn this off in
+  the workshop.
+- **FR-029**: Home carries one quiet line, repeated on the workshop's first page, that says in plain
+  words that what the person writes stays on this device and that nothing leaves it unless they
+  choose to contribute (spec 002). The app sends nothing off the device and has no analytics about
+  how it is used.
+
+### Classic writing mode (separable part)
+
+- **FR-030**: The classic prompted writing session of spec 002 (its Write page with prompt sets, Redo,
+  Skip and Discard, and its guided introduction) is one optional part of the app. It sits in the
+  workshop and is not offered as an invitation or on home. Nothing else in this spec depends on it:
+  every other requirement stands when this one is dropped. Without it, the rest of the workshop
+  (samples, coverage, adaptation, contribution) stays, and guest writers write in "Write something".
+
+## Key entities
+
+- **Greeting**: a warm sentence or two, varying with time and absence; carries no personal data.
+- **Invitation**: one suggested play with its reason; open, or drawn from a need.
+- **Play**: Neaten my writing, My letters (Which one is nicer?, Write your best), See it in my hand,
+  Write something.
+- **Note**: a progress or attention message derived from a measured event, shown once.
+- **Prompt**: a shipped piece of text or instruction for "Write something"; asks nothing personal.
+- **Measured event**: a kept adaptation; a letter that entered or changed in the font; a character
+  read clearly worse than the rest; a letter drifted from the version in use.
+
+## Success criteria
+
+Measured on the host from recorded sessions and stroke files, and on the device in a use study with
+people not involved in building the app.
+
+- **SC-001**: From the app starting, "Neaten my writing" takes the pen in 2 touches or fewer, and
+  every door opens its play in 1.
+- **SC-002**: Home shows no number, chart, table or setting, in any state of the person's data (a
+  fixed set of states, from none to full).
+- **SC-003**: In a use study, at least 8 of 10 people, asked in their own words what the app is for,
+  name something to do with their own writing (neatening, their font, writing), and none names
+  training.
+- **SC-004**: People who use the plays a few minutes on five days a week reach 40 real, usable samples
+  within two weeks and 100 within two months, without opening the classic writing mode.
+- **SC-005**: Every progress note matches a recorded improvement and none is created where an
+  adaptation was not kept or the font did not change (test over randomised data, with and without
+  generated lines).
+- **SC-006**: Across a fixed set of prompts, greetings, invitations and notes in every language shown,
+  none asks for or invites personal information (reviewed by a person against FR-011), and none is
+  shaped by the text the person wrote (host test over the code paths).
+- **SC-007**: With the classic writing mode removed (FR-030), every other requirement of this spec
+  still passes.
+- **SC-008**: No network request is made from the app in any play, note or workshop page (host test
+  and a run on the device with the network off).
+
+## Assumptions
+
+- The UI stays that of GlassineOS (spec 002's rules for pages and interface sizes); this spec decides
+  what is shown, in what order and in what tone, not the visual layout.
+- The recognizer, letter model, font, neatening and generator exist as specs 001, 003, 006, 007 and
+  010 describe; the app asks them for the measured events of FR-021 and FR-023 and for the letters of
+  FR-014, and where one cannot give a measure the corresponding note is simply not shown.
+- Roughly 40 real samples give a noticeable gain and a hundred more still add to it; these are
+  measurements on the device to be re-checked as models change, and they set the study's targets
+  (SC-004), not wording shown to the person.
+- Wordings for greetings, invitations, notes and prompts are shipped, reviewed and short, written
+  for each language, and do not assume anything about the person.
+- Verse and proverbs in prompts come only from texts that may be shown and copied.
+
+## Out of scope
+
+- Visual design, themes, colours, type and layout (GlassineOS UI).
+- Streaks, points, levels, badges, leaderboards, and reminders or notifications outside the app.
+- Reading what a person wrote for its meaning, mood or topic, in any play.
+- New recognition, font, neatening or generator capabilities: this spec orders and words what exists.
+
+## Design boards
+
+Boards come first in GlassineOS/ui `designs/handwriting`, each in portrait and turned, in all three
+looks, before any app UI: home on a first visit, on a quiet day, with an invitation from a need, with
+a progress note about the recognizer and with one about letters; each door's play (neatening with
+unsure words shown, the growing alphabet sheet, "Which one is nicer?", "Write your best", a prompt
+and its piece given back, see it in my hand); an attention note offered and declined; and the
+workshop's entry with its "since last time" place.
