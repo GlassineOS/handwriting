@@ -430,6 +430,12 @@ two lines read neither (the second line came out as gibberish or nothing). `src/
   `T * down` feature rows (the rows, then copies of its last), so frame `f` is still centred on row
   `f * down`; `org` counts the strokes as given, the gap's rows belong to the strokes beside them.
   `r->size` (the lone mark's weights) describes one line's ink and is not kept for several lines.
+- **Run cache.** A server keeps the runs of the last pieces of ink (`hw_run_cache`), so a pause's
+  check, read, confirm and donate on the same strokes run the engine once. The cache is keyed per
+  run, one entry per line, and `hw_run_lines` reserves one entry per line (at least 4, at most 64;
+  least recently used goes first), so ink over several lines is served whole from the cache on
+  every repeat; a one-entry cache missed on every line but the last. `hw_run_count` counts engine
+  runs (tests).
 - **Adaptation.** A sample over several lines teaches line by line: one item per line, the text its
   characters' strokes (the sample's spans) were written for. A sample whose text can't be split so
   (no spans, a character over two lines, more than 8 lines) is left out of the training and the

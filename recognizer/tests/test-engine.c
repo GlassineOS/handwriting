@@ -782,6 +782,29 @@ static void test_run_lines(const char *dir, const char *tmp)
 	CHECK(o1.rows == o2.rows && o1.T == o2.T && !memcmp(o1.logp, o2.logp, (size_t)o1.T * C * sizeof *o1.logp) &&
 	      !memcmp(o1.org, o2.org, (size_t)o1.rows * sizeof *o1.org) && !memcmp(o1.feats, o2.feats, (size_t)o1.rows * o1.nfeat * sizeof *o1.feats),
 	      "one line: the run of hw_run_sized");
+	/* the run cache: ink over three lines runs the engine once per line, and a repeated read
+	 * (a pause's check, then read, then confirm) is served from the cache with identical output */
+	row_of(k, s, &n, 6, 0, 0.8);
+	hw_run_cache(1);
+	struct hw_run c1, c2, c3, nc;
+	hw_run_cache_reserve(1);        /* a reserve below the minimum changes nothing */
+	unsigned long r0 = hw_run_count();
+	CHECK(!hw_run_lines(&l, s, (size_t)n, NULL, &c1), "cached run 1");
+	unsigned long r1 = hw_run_count();
+	CHECK(!hw_run_lines(&l, s, (size_t)n, NULL, &c2) && !hw_run_lines(&l, s, (size_t)n, NULL, &c3), "cached runs 2, 3");
+	unsigned long r2 = hw_run_count();
+	CHECK(r1 - r0 == 3, "three lines: three engine runs (%lu)", r1 - r0);
+	CHECK(r2 == r1, "repeated reads run the engine no more (%lu extra)", r2 - r1);
+	hw_run_cache(0);
+	CHECK(!hw_run_lines(&l, s, (size_t)n, NULL, &nc), "uncached run");
+	CHECK(hw_run_count() - r2 == 3, "uncached: three runs again");
+	CHECK(c1.T == nc.T && c2.T == nc.T && c3.T == nc.T && c2.rows == nc.rows, "cached sizes as uncached");
+	CHECK(!memcmp(c1.logp, nc.logp, (size_t)nc.T * C * sizeof *nc.logp) &&
+	      !memcmp(c2.logp, nc.logp, (size_t)nc.T * C * sizeof *nc.logp) &&
+	      !memcmp(c3.org, nc.org, (size_t)nc.rows * sizeof *nc.org) &&
+	      !memcmp(c3.feats, nc.feats, (size_t)nc.rows * nc.nfeat * sizeof *nc.feats),
+	      "cached runs are the uncached run, byte for byte");
+	hw_run_free(&c1); hw_run_free(&c2); hw_run_free(&c3); hw_run_free(&nc);
 	hw_run_free(&a); hw_run_free(&b2); hw_run_free(&r); hw_run_free(&o1); hw_run_free(&o2);
 	hw_model_free(&l.model);
 }
