@@ -2296,7 +2296,7 @@ class Guests(Case):
         u.close_done()
         u.open_writer(wid)
         self.settle(u, lambda: u.loaded)
-        self.assertEqual(u.page, "write")
+        self.assertEqual(u.page, "home")
         self.assertEqual(u.counts[1], 2)
         u.finish()
         self.settle(u, lambda: u.done and not u.done.get("busy"))
@@ -2346,7 +2346,7 @@ class Guests(Case):
         self.settle(u, lambda: u.done and not u.done.get("busy"))
         u.open_writer(wid)
         self.settle(u, lambda: u.loaded)
-        self.assertEqual(u.page, "write")                     # shown once
+        self.assertEqual(u.page, "home")                      # shown once
         u.go("donate")
         u.turn_on()
         self.assertEqual((u.wstep, u.gflow), ("g-age", "tab"))
@@ -2436,6 +2436,9 @@ class Window(Case):
             if not w or not app.ui.loaded:
                 return True
             u = app.ui
+            if u.page == "home" and not seen:            # the app opens on home; the introduction is classic's
+                u.open_classic()
+                return True
             if u.page == "wizard" and u.wstep == "w-welcome":
                 seen.append(w.stack.get_visible_child_name())
                 u.wizard_next()

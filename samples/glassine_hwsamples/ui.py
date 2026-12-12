@@ -448,10 +448,17 @@ class UI:
 
     def first_start(self):
         """the app opens on home (spec 011 FR-001). The guided introductions of spec 002 are part of
-        the classic writing mode (FR-030): they come from the workshop, never first"""
+        the classic writing mode (FR-030): they come from the workshop, never first (a guest's, which says whose
+        writing this is, stays first)"""
         self.home_open(first=True)
         if not self.guest:
             self.load_font()
+        elif not self.state.introduced:
+            # a guest's introduction, the first time their session opens (spec 002 FR-019): who is
+            # writing and where it goes, shown once, also when they finish before its end
+            self.state.introduced = True
+            self.state.save()
+            self.page, self.wstep, self.gflow = "wizard", "g-hello", "intro"
 
     # ---------------------------------------------------------- the warm app (spec 011)
 
