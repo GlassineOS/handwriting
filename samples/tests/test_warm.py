@@ -537,8 +537,26 @@ class NoNetwork(unittest.TestCase):
             raise AssertionError("a network request")
         with mock.patch.object(socket, "socket", refuse), mock.patch.object(socket, "create_connection", refuse), \
                 mock.patch.object(socket, "getaddrinfo", refuse):
-            for sc in [s for s in ui.SCREENS if s.split(".")[0] in ("home", "workshop", "letters", "see", "play", "neat")]:
+            for sc in ui.WARM_SCREENS:
                 ui.render(["--render", "-", "--screen", sc])
+
+
+class Drawn(unittest.TestCase):
+    """every screen of the warm app draws in each voice, upright and turned, its taps inside the window"""
+
+    def test_warm_screens(self):
+        import cairo
+        ui, _, _ = gui()
+        for voice in ("white", "editorial", "stationery", "scrapbook"):
+            for size in ((702, 936), (1248, 702)):
+                for sc in ui.WARM_SCREENS:
+                    u = ui.demo(sc, voice)
+                    hits = ui.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)), u, *size)
+                    self.assertTrue(hits.boxes, (voice, size, sc))
+                    for x, y, w, h, _ in hits.boxes:
+                        if (w, h) != size:
+                            self.assertTrue(0 <= x and x + w <= size[0] + 1 and 0 <= y and y + h <= size[1] + 1,
+                                            (voice, size, sc, x, y, w, h))
 
 
 class Home(unittest.TestCase):

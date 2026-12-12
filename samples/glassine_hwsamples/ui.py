@@ -3524,9 +3524,12 @@ SCREENS += ("write.language", "write.german", "guest.german", "learn.german", "c
 # Learn › Models (spec 006): nothing installed, one in use, one refused
 SCREENS += ("models.none", "models.installed", "models.refused")
 # the warm app (spec 011): home in its states, the workshop, the plays' pages
-SCREENS += ("home.first", "home.quiet", "home.need", "home.note-recognizer", "home.note-letters", "home.guest",
-            "workshop.entry", "letters.sheet", "letters.new", "see.hand", "play.neat", "play.unsure", "play.something",
-            "play.verse")
+# (three of them join the size and split sweeps over SCREENS, which already take most of CI's time;
+# every one of them is drawn in all four voices and turned by tests/test_warm.py)
+SCREENS += ("home.need", "workshop.entry", "play.unsure")
+WARM_SCREENS = ("home.first", "home.quiet", "home.need", "home.note-recognizer", "home.note-letters", "home.guest",
+                "workshop.entry", "letters.sheet", "letters.new", "see.hand", "play.neat", "play.unsure",
+                "play.something", "play.verse")
 # a guest's screens are the owner's pages in that writer's session (made-up names, no one's)
 GUEST_SCREENS = {"hello": "wizard.hello", "try": "wizard.try", "share": "wizard.donate", "age": "wizard.age",
                  "age-ticked": "wizard.age", "licence": "wizard.licence", "write": "write.prompt", "best": "best.write",
