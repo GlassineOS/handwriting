@@ -334,7 +334,7 @@ people not involved in building the app.
 - **SC-003**: In a use study, at least 8 of 10 people, asked in their own words what the app is for,
   name something to do with their own writing (neatening, their font, writing), and none names
   training.
-- **SC-004**: People who use the plays a few minutes on five days a week reach 40 real, usable samples
+- **SC-004**: People who use the plays for a few minutes on five days a week reach 40 real, usable samples
   within two weeks and 100 within two months, without opening the classic writing mode.
 - **SC-005**: Every progress note matches a recorded improvement and none is created where an
   adaptation was not kept or the font did not change (test over randomised data, with and without
