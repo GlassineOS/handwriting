@@ -430,6 +430,12 @@ two lines read neither (the second line came out as gibberish or nothing). `src/
   `T * down` feature rows (the rows, then copies of its last), so frame `f` is still centred on row
   `f * down`; `org` counts the strokes as given, the gap's rows belong to the strokes beside them.
   `r->size` (the lone mark's weights) describes one line's ink and is not kept for several lines.
+- **Run cache.** A server keeps the runs of the last pieces of ink (`hw_run_cache`), so a pause's
+  check, read, confirm and donate on the same strokes run the engine once. The cache is keyed per
+  run, one entry per line, and `hw_run_lines` reserves one entry per line (at least 4, at most 64;
+  least recently used goes first), so ink over several lines is served whole from the cache on
+  every repeat; a one-entry cache missed on every line but the last. `hw_run_count` counts engine
+  runs (tests).
 - **Adaptation.** A sample over several lines teaches line by line: one item per line, the text its
   characters' strokes (the sample's spans) were written for. A sample whose text can't be split so
   (no spans, a character over two lines, more than 8 lines) is left out of the training and the
@@ -1079,9 +1085,13 @@ learns from them.
   characters.
 - Adaptation learns from at most 5 generated lines per real sample it learns from (`HW_KIT_CAP`),
   after the real samples. Held-back samples and the check on them are real only. Minimum sample
-  counts are of real samples. When the head with generated lines is not better than the one in
-  use on the held-back samples, one from the real samples alone is tried before the run is rejected
-  (`log` says `real-only`). Lines the base model can't read, or whose text is a held-back sample's,
+  counts are of real samples. When there are generated lines, a head from the real samples alone
+  is trained too, from the same start, and the head with the lines is kept only when its error on
+  the held-back samples is lower than that one's and lower than the head in use's; otherwise the
+  real-only head is kept if it is lower than the head in use's, else the run is rejected (`log`
+  says `real-only` when the real-only head was the one considered). With no generated lines
+  nothing changes: one head is trained. A run with generated lines takes about twice as long
+  (two heads are trained). Lines the base model can't read, or whose text is a held-back sample's,
   are left out.
 - A kit belongs to the base model (its hash) and the generator (its hash) it was made with: a run with
   another of either removes the lines and starts anew; adaptation uses only a kit whose base hash is its

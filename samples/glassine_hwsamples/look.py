@@ -30,6 +30,7 @@ class Look(dict):
         s = g["scheme"]
         super().__init__(_resolve(VOICES[name], s))
         self.name = name
+        self.sentence = name in ("white", "scrapbook")  # labels as sentences, not in small letters
         self.s = s
         self.ink, self.paper, self.sheet, self.soft = s["ink"], s["paper"], s["sheet"], s["ink-soft"]
         self.rule, self.dim, self.hi, self.accent, self.on_accent = s["rule"], s["dim"], s["highlight"], \
@@ -48,11 +49,19 @@ class Look(dict):
     def eyebrow(self, i, name, total=5):
         """the wizard's step line, in the voice's own way of numbering (a guest's introduction
         has three steps)"""
-        if self.name == "white":
+        if self.sentence:
             return "Step %d of %d · %s" % (i, total, name)
         if self.name == "editorial":
             return "§ %s · %s" % (self["nums"][i - 1], name.lower())
         return "%s. %s" % (self["nums"][i - 1], name.lower())
+
+    def edge(self, col):
+        """a plain edge in colour col: the voice's line (Scrapbook's is drawn by hand)"""
+        return ("inset pencil 0 0 0 2px " if self.name == "scrapbook" else "inset 0 0 0 1.5px ") + col
+
+    def line(self, col):
+        """a plain rule, as edge()"""
+        return ("2px pencil " if self.name == "scrapbook" else "1.5px solid ") + col
 
     @property
     def script(self):
@@ -196,7 +205,7 @@ def btn(cr, k, hits, x, y, label, fn, pri=False, icon_name=None, w=None, h=BTN_H
         PT.box(cr, x, y, w, h, k["btnR"], bg=bg, shadow=k["btnSh"])
         col = k.ink
     else:
-        PT.box(cr, x, y, w, h, k["btnR"], bg=None, shadow="inset 0 0 0 1.5px " + k.dim)
+        PT.box(cr, x, y, w, h, k["btnR"], bg=None, shadow=k.edge(k.dim))
         col = k.dim
     tw, th = PT.measure(cr, label, k["btnF"])
     room = w - (40 if not icon_name else 64)
@@ -327,7 +336,7 @@ def bar(cr, k, x, y, w, n, on, h=10):
     cw = (w - gap * (n - 1)) / max(n, 1)
     for i in range(n):
         PT.box(cr, x + i * (cw + gap), y, cw, h, k["barR"], bg=k.ink if i < on else k.paper,
-               shadow="inset 0 0 0 1.5px " + k.ink)
+               shadow=k.edge(k.ink))
 
 
 # ---------------------------------------------------------------- chrome
@@ -420,7 +429,7 @@ def footer(cr, k, hits, w, y, h, back=None, status="", skip=None, next_=None, ne
         sw, sh = PT.measure(cr, "Skip to writing", k["btnF"])
         sx = right - sw - 8
         PT.text(cr, "Skip to writing", k["btnF"], sx, by + (BTN_H - sh) / 2, k.ink)
-        PT.rule(cr, sx, by + (BTN_H + sh) / 2 + 2, sw, "1.5px solid " + k.ink)
+        PT.rule(cr, sx, by + (BTN_H + sh) / 2 + 2, sw, k.line(k.ink))
         hits.add(sx - 8, by, sw + 16, BTN_H, skip)
         right = sx - 12
     if status:
@@ -439,7 +448,7 @@ def checkbox(cr, k, x, y, on, sz=22):
         cr.stroke()
         cr.restore()
     else:
-        PT.box(cr, x, y, sz, sz, "4px", shadow="inset 0 0 0 1.5px " + k.ink)
+        PT.box(cr, x, y, sz, sz, "4px", shadow=k.edge(k.ink))
 
 
 def radio(cr, k, cx, cy, on, r=11):

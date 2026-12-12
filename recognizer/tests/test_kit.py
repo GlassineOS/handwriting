@@ -404,7 +404,12 @@ class Adapting(KitCase):
         self.assertTrue(0 < used <= found <= 5 * train)    # a line the model can't read is left out
         self.assertIn("plan\t%d\t%d" % (train, heldn), out)
         log = (self.env.store / "adaptation" / "en" / "log").read_text().split()
-        self.assertEqual(log[log.index("kit") + 1:log.index("kit") + 3], [str(used), str(used)])
+        # a head with the kit is kept only when it reads the held-back samples better than one from the
+        # real samples alone; else that one is considered (kit lines used 0, "real-only")
+        k = log.index("kit")
+        self.assertEqual(log[k + 2], str(used))
+        self.assertIn(log[k + 1], [str(used), "0"])
+        self.assertEqual(log[k + 1] == "0", log[-1] == "real-only")
         # the same kit again: nothing new; more lines: a new run
         self.assertIn("nothing new", self.env.run("adapt", *self.ARGS[1:]).stdout)
         self.run_kit("--max-lines", "2")

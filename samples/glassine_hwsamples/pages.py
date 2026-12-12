@@ -90,7 +90,7 @@ def head(cr, ui, hits, w, sub=None, **kw):
     whose session it is and Finish in a guest's, on every page (spec 002 FR-015) -> height"""
     k = ui.theme
     if ui.guest:
-        sub = "A guest’s session" if k.name == "white" else "a guest’s session"
+        sub = "A guest’s session" if k.sentence else "a guest’s session"
         kw = {}
     h = header(cr, k, w, sub or SUB, **kw)
     if kw.get("steps") or ui.page == "others" or not ui.loaded and not ui.guest:
@@ -180,7 +180,7 @@ def chip(cr, k, x, y, label, on=False, ic=None, done=False, outline=True):
         PT.box(cr, x, y, w, 32, k["segR"], bg=st["bg"], shadow=st["sh"])
         col = st["fg"]
     else:
-        PT.box(cr, x, y, w, 32, k["segR"], bg=k.paper, shadow="inset 0 0 0 1.5px " + (k.ink if outline else k.rule))
+        PT.box(cr, x, y, w, 32, k["segR"], bg=k.paper, shadow=k.edge(k.ink if outline else k.rule))
         col = k.ink if outline or done else k.soft
     tx = x + 10
     if ic or done:
@@ -268,7 +268,7 @@ def write_head(cr, ui, hits, w, h=None):
     if h:
         fill(cr, k, w, h)
     if ui.page == "wizard" and not ui.guest:
-        return header(cr, k, w, "Getting started" if k.name == "white" else "getting started", steps=True, step_i=1)
+        return header(cr, k, w, "Getting started" if k.sentence else "getting started", steps=True, step_i=1)
     if ui.page == "wizard":
         return head(cr, ui, hits, w)
     return chrome(cr, ui, hits, w)
@@ -286,7 +286,7 @@ def write_top(cr, ui, hits, w, h=None, head=True):
     y += 20
     if ui.done and not ui.guest and head:
         y += done_note(cr, ui, hits, PAD, y, w - 2 * PAD) + 20
-    lbl(cr, k, ("Your best" if k.name == "white" else "your best") if best else k["writeThis"], PAD, y + 12)
+    lbl(cr, k, ("Your best" if k.sentence else "your best") if best else k["writeThis"], PAD, y + 12)
     if best and ui.guest:               # a set there (spec 002 FR-018)
         dropdown(cr, k, hits, w - PAD, y, "Write it your best", ui.open_sets)
     elif best:
@@ -432,7 +432,7 @@ def neat_bottom(cr, ui, hits, w, h, canvas):
         PT.text(cr, t, k["sub"], PAD + 48, y + (nh - th) / 2, k.ink, maxw=w - 2 * PAD - bw - 50, wrap=True)
         btn(cr, k, hits, w - PAD - bw - 12, y + (nh - BTN_H) / 2, "Learn letters now", ui.build_letters, w=bw, fit=True)
         y += nh + 12
-    lbl(cr, k, "Strength" if k.name == "white" else "strength", PAD, y)
+    lbl(cr, k, "Strength" if k.sentence else "strength", PAD, y)
     y += 22
     segs(cr, k, hits, PAD, y, w - 2 * PAD,
          [(s, name, None if ui.neat_orig else (lambda s=s: ui.set_strength(s, canvas.payload())))
@@ -558,7 +558,7 @@ def wizard_head(cr, ui, hits, w, i):
         i = GWIZ_STEP.get(ui.wstep, 0)
         lbl(cr, k, k.eyebrow(i + 1, GWIZ_NAMES[i], 3), PAD, hh + 26)
         return hh + 52
-    hh = header(cr, k, w, "Getting started" if k.name == "white" else "getting started", steps=True, step_i=i,
+    hh = header(cr, k, w, "Getting started" if k.sentence else "getting started", steps=True, step_i=i,
                 done=ui.wstep == "w-ready")
     if ui.wstep == "w-ready":
         return hh + 40
@@ -639,7 +639,7 @@ def wizard_page(cr, ui, hits, w, h):
         soft_box(cr, k, PAD, y, bw, 214)
         lbl(cr, k, k["writeThis"], PAD + 18, y + 18)
         PT.text(cr, "quiet", k["promptS"], PAD + 18, y + 40, k.ink)
-        PT.box(cr, PAD + 18, y + 80, bw - 36, 94, PAPER_R, bg=k.paper, shadow="inset 0 0 0 1.5px " + k.ink)
+        PT.box(cr, PAD + 18, y + 80, bw - 36, 94, PAPER_R, bg=k.paper, shadow=k.edge(k.ink))
         cr.save()
         cr.set_source_rgba(*PT.color(k.rule))
         cr.set_dash([3, 3])
@@ -744,7 +744,7 @@ def guest_step(cr, ui, hits, w, h, y):
                       small=land)
         if not land:
             art = "This is %s’s session. What you write here is kept apart from the owner’s writing." % name
-            wt = 600 if k.name == "white" else 400
+            wt = 600 if k.sentence else 400
             _, th = PT.measure(cr, art, k["row"], weight=wt, maxw=cw - 110, wrap=True)
             ah = max(88, th + 40)
             soft_box(cr, k, PAD, y, cw, ah)
@@ -948,7 +948,7 @@ def sample_tile(cr, ui, hits, x, y, tw, th, sid, t, text, fn, mark=None, sel=Non
     """one sample in a grid: its ink (once fetched), when, the donation's mark or a checkbox"""
     k = ui.theme
     on = sel is None or sel
-    PT.box(cr, x, y, tw, th, k["cellR"] if k.name != "white" else "10px", bg=k.sheet if on else k.paper,
+    PT.box(cr, x, y, tw, th, k["cellR"] if not k.sentence else "10px", bg=k.sheet if on else k.paper,
            shadow=k["cardFlat"] if on else "inset 0 0 0 1px " + k.rule)
     foot = 26
     smp = ui.inks.get(sid)
@@ -1092,7 +1092,7 @@ def sample_detail(cr, ui, hits, w, h, y):
     t = next((r[1] for r in ui.samples if r[0] == sid), None)
     y = PG.body(cr, y) + 16
     ph = 260 if h > 800 else 200
-    PT.box(cr, PAD, y, w - 2 * PAD, ph, PAPER_R, bg=k.paper, shadow="inset 0 0 0 1.5px " + k.ink)
+    PT.box(cr, PAD, y, w - 2 * PAD, ph, PAPER_R, bg=k.paper, shadow=k.edge(k.ink))
     draw_ink(cr, k, smp.get("strokes", []), PAD + 24, y + 20, w - 2 * PAD - 48, ph - 40, 2.6)
     y += ph + 14
     rd = smp.get("reading") or []
@@ -1201,7 +1201,7 @@ def coverage_page(cr, ui, hits, w, h):
 def cell(cr, k, x, y, w, h, c, n, stats, small=False):
     wrong = stats[0] >= 3 and stats[1] / max(stats[0], 1) >= WRONG
     if n == 0:
-        PT.box(cr, x, y, w, h, k["cellR"], bg=k.paper, shadow="inset 0 0 0 1.5px " + k.soft)
+        PT.box(cr, x, y, w, h, k["cellR"], bg=k.paper, shadow=k.edge(k.soft))
     else:
         PT.box(cr, x, y, w, h, k["cellR"], bg=k.hi if n < FEW else k.paper, shadow="inset 0 0 0 1px " + k.rule)
     if small:
@@ -1664,7 +1664,7 @@ def gen_cells(cr, k, x, y, w, n, h, gap):
     cw = (w - gap * 9) / 10
     for i in range(10):
         PT.box(cr, x + i * (cw + gap), y, cw, h, k["barR"], bg=k.ink if i < n else k.paper,
-               shadow="inset 0 0 0 1.5px " + k.ink)
+               shadow=k.edge(k.ink))
 
 
 def gen_stats(cr, k, x, y, w, stats):
@@ -1865,7 +1865,7 @@ def gen_tag(cr, k, x, y):
     """the label of a generated line: always the word Generated -> its width"""
     tw = PT.measure(cr, GN.tag(None), k["mono"])[0]
     tgw = 7 + 16 + 5 + tw + 10
-    PT.box(cr, x, y, tgw, 26, k["cellR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
+    PT.box(cr, x, y, tgw, 26, k["cellR"], bg=None, shadow=k.edge(k.ink))
     icon(cr, "auto_awesome", 16, x + 7 + 8, y + 13, k.ink)
     PT.text(cr, GN.tag(None), k["mono"], x + 7 + 16 + 5, y + 13 - PT.measure(cr, "G", k["mono"])[1] / 2, k.ink)
     return tgw
@@ -2144,7 +2144,7 @@ def font_keys(cr, ui, hits, x, y, w, cols, kh, cov, open_c=None):
             PT.text(cr, c, k["row"], cx + kw / 2, cy + (kh - th) / 2, k.ink, align=1)
         else:
             PT.box(cr, cx, cy, kw, kh, k["cellR"], bg=k.hi if n else k.paper,
-                   shadow="inset 0 0 0 1.5px " + k.ink)
+                   shadow=k.edge(k.ink))
             PT.text(cr, c, k["row"], cx + kw / 2, cy + 2, k.ink, align=1)
             PT.text(cr, "%d/%d" % (min(n, FV.MIN), FV.MIN), k["mono"], cx + kw / 2, cy + kh - 17, k.ink, align=1)
         hits.add(cx, cy, kw, kh, lambda c=c: ui.open_char(c))
@@ -2623,7 +2623,7 @@ def export_dialog(cr, ui, hits, w, h, y):
     PT.box(cr, x, y, dw, dh, k["cardR"], bg=k.paper, shadow=k["dialogSh"])
     PT.text(cr, "Export Autograph as", k["row"], x + 20, y + 20, k.ink, weight=600, maxw=dw - 40)
     fy = y + 20 + 34
-    PT.box(cr, x + 20, fy, dw - 40, 52, k["cellR"], bg=k.paper, shadow="inset 0 0 0 1.5px " + k.ink)
+    PT.box(cr, x + 20, fy, dw - 40, 52, k["cellR"], bg=k.paper, shadow=k.edge(k.ink))
     ui.export_rect = (x + 34, fy + 6, dw - 68, 40)
     if ui.demo:
         tw, tth = PT.measure(cr, ui.exporting["text"], k["row"])
@@ -2746,7 +2746,7 @@ def char_sheet(cr, ui, hits, w, h, box=None):
         box = (SHEET_M, y0, w - 2 * SHEET_M, h - y0 - SHEET_M)
     bx, y0, bw, bh = box
     bottom = y0 + bh
-    PT.box(cr, bx, y0, bw, bh, k["cardR"], bg=k.paper, shadow="inset 0 0 0 1.5px " + k.ink)
+    PT.box(cr, bx, y0, bw, bh, k["cardR"], bg=k.paper, shadow=k.edge(k.ink))
     x, cw = bx + 20, bw - 40
     sh = ui.sheet
     y = sheet_head(cr, ui, hits, x, y0 + 16, cw, tabs=not drilled(sh))
@@ -2800,7 +2800,7 @@ def sheet_versions(cr, ui, hits, x, y, w, h):
             dashed_box(cr, k, cx, cy, cw, ch)
         else:
             PT.box(cr, cx, cy, cw, ch, k["cardR"], bg=k.paper,
-                   shadow=k["cardOnSh"] if fav else "inset 0 0 0 1.5px " + k.ink)
+                   shadow=k["cardOnSh"] if fav else k.edge(k.ink))
         PT.box(cr, cx + 12, cy + 12, cw - 24, art, k["cellR"], bg=k.sheet)
         base = draw_var(cr, k, v, m, cx + 24, cy + 22, cw - 48, art - 26)
         baseline(cr, k, cx + 24, cx + cw - 24, base)
@@ -2901,7 +2901,7 @@ def occ_tile(cr, ui, hits, tx, ty, tw, th, o, c):
     st = o[2]
     top_h = th - 34
     if st in ("usable", "way-out"):
-        PT.box(cr, tx, ty, tw, th, k["cellR"], bg=k.paper, shadow="inset 0 0 0 1.5px " + k.ink)
+        PT.box(cr, tx, ty, tw, th, k["cellR"], bg=k.paper, shadow=k.edge(k.ink))
         PT.box(cr, tx + 1.5, ty + 1.5, tw - 3, top_h - 1.5, k["cellR"], bg=k.sheet)
     elif st == "out":
         PT.box(cr, tx, ty, tw, th, k["cellR"], bg=k.paper, shadow="inset 0 0 0 1px " + k.rule)
@@ -2986,7 +2986,7 @@ def sheet_pick(cr, ui, hits, x, y, w, h):
     for i, side in enumerate(("a", "b")):
         cx = x + i * (tw + gap)
         on = pk.get("chosen") == i
-        PT.box(cr, cx, y, tw, th, k["cardR"], bg=k.paper, shadow=k["cardOnSh"] if on else "inset 0 0 0 1.5px " + k.ink)
+        PT.box(cr, cx, y, tw, th, k["cardR"], bg=k.paper, shadow=k["cardOnSh"] if on else k.edge(k.ink))
         guide = y + th * 0.68
         baseline(cr, k, cx + 16, cx + tw - 16, guide)
         box = min(tw - 60, th * 0.55)
@@ -3427,7 +3427,7 @@ def sheet_area(cr, k, w, h):
     PT.fill(cr, SHEET_M, 0, 1.5, h, k.ink)
     PT.fill(cr, w - SHEET_M - 1.5, 0, 1.5, h, k.ink)
     cr.restore()
-    PT.box(cr, SHEET_M + 20, 4, w - 2 * SHEET_M - 40, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
+    PT.box(cr, SHEET_M + 20, 4, w - 2 * SHEET_M - 40, h - 8, k["cardR"], bg=None, shadow=k.edge(k.ink))
 
 
 # ---------------------------------------------------------------- Contribute
@@ -3634,7 +3634,7 @@ def others_page(cr, ui, hits, w, h):
     y = PG.body(cr, head(cr, ui, hits, w))
     land = w > h
     cw = w - 2 * PAD
-    y = page_head(cr, k, PAD, y + 18, cw, "Other writers" if k.name == "white" else "other writers",
+    y = page_head(cr, k, PAD, y + 18, cw, "Other writers" if k.sentence else "other writers",
                   "Someone else writes", "Let family or friends write here too. Each writer gets samples and a contribution "
                   "of their own, kept apart from yours.", small=True, keep_lead=True)
     nw = 340 if land else cw

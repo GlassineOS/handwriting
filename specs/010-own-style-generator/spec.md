@@ -39,8 +39,8 @@ by the recognizer's adaptation under the rules below, and by nothing else that l
 samples (FR-003), **When** the device is charging and idle, **Then** extra lines in their style are
 written in the background, and the recognizer's next adaptation learns from their real samples
 together with these lines. Their own writing is read better than adaptation from real samples alone
-would make it, and the new adaptation is kept only when it is (spec 001 FR-009's check on held-back
-real samples).
+would make it, and an adaptation made with these lines is kept only when it is (spec 001 FR-009's
+check on held-back real samples); otherwise the one from real samples alone is kept, if it passes.
 
 ### Scenario 2 – Not enough samples yet (Priority: P1)
 
@@ -134,8 +134,10 @@ in your hand (spec 007 FR-035).
   back or used to check, and the style a kit's lines are written in is worked out without the
   held-back samples of the adaptation they are for (nor is any of them a text of a line). The
   adaptation is kept only when its character error on the held-back real samples is lower than that of
-  the head in use, as before; when one with generated lines does not pass, one from real samples
-  alone is tried before the run fails.
+  the head in use, as before. When there are generated lines, one from the real samples alone is made
+  as well, and the one with generated lines is kept only when its error on those samples is lower
+  than that of the one from real samples alone; otherwise the one from real samples alone is kept,
+  if it passes the check.
 - **FR-008a**: A kit's style is worked out from the person's everyday writing, of any quality, as the
   recognizer meets it: the longest of their usable real samples, whatever they marked as nicest or
   chose. It is not the style of writing shown as theirs (spec 007 FR-006a), which prefers their nicest
@@ -230,8 +232,10 @@ Host level, with a stand-in generator:
 - deleting a sample, a client's samples or all removes exactly the lines made from them, and the
   next adaptation's training set holds none;
 - no held-back sample is the text of, or in the style of, any line of that adaptation's kit;
-- an adaptation with generated lines that does not beat the head in use on held-back real samples is
-  not kept and one from real samples alone is tried;
+- an adaptation with generated lines that does not beat the one from real samples alone, or the head
+  in use, on held-back real samples is not kept; the one from real samples alone is kept if it beats
+  the head in use;
+- with no generated lines there is one adaptation to make, as without this feature;
 - one base model's kit is not used by another's adaptation;
 - characters the generator can't write produce no line;
 - the limits stop generation at the set time and space and the page shows today's figures;
