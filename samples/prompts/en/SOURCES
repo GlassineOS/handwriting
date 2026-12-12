@@ -6,3 +6,4 @@ pangrams.txt	public domain	traditional English pangrams, in wide use without kno
 letters.txt	CC0-1.0	the Latin alphabet in both cases
 digits.txt	CC0-1.0	the digits and the punctuation of the English base model
 symbols.txt	CC0-1.0	written for GlassineOS/handwriting (the marks @ / & + # % _ = $ alone and in email and web addresses on example domains, prices, percentages, hashtags, sums and snake_case names)
+warm.txt	CC0-1.0	written for GlassineOS/handwriting (invented words, lists and slow lines), and public-domain lines and sayings: Emily Dickinson (1891), William Blake (1794), William Wordsworth (1807), William Shakespeare (As You Like It), traditional proverbs and tongue twisters

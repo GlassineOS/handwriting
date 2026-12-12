@@ -119,10 +119,10 @@ def name_chip(cr, k, right, y, h, name, maxw=280):
 
 
 def chrome(cr, ui, hits, w):
-    """head and tabs of a page; -> the y below"""
-    k = ui.theme
+    """head and the way home of a page; -> the y below (no tab bar: spec 011 FR-005)"""
+    from . import home
     y = head(cr, ui, hits, w)
-    return tabs(cr, k, hits, w, y, ui.tab, ui.go, GUEST_TABS if ui.guest else TABS)
+    return home.home_bar(cr, ui, hits, w, y)
 
 
 def ends(cr, ui, by):
@@ -290,7 +290,8 @@ def write_top(cr, ui, hits, w, h=None, head=True):
     if best and ui.guest:               # a set there (spec 002 FR-018)
         dropdown(cr, k, hits, w - PAD, y, "Write it your best", ui.open_sets)
     elif best:
-        dropdown(cr, k, hits, w - PAD, y, "Autograph", ui.open_best)
+        dropdown(cr, k, hits, w - PAD, y, {"letters": "My letters", "see": "See it in my hand"}.get(ui.back_to, "Autograph"),
+                 ui.open_best)
     else:
         label = SET_NAMES.get(ui.state.set, ui.state.set)
         dw = PT.measure(cr, label, k["sub"])[0] + 52
@@ -365,8 +366,7 @@ def write_bottom(cr, ui, hits, w, h, canvas):
     has_ink = bool(canvas and canvas.strokes)
     checking = bool(wr and wr.shown and wr.shown.status == "check")
     if wr and wr.best is not None:
-        n = ui.careful_today()
-        line = "%d careful sample%s today" % (n, "" if n == 1 else "s")
+        line = ""                                       # nothing counted against the person (spec 011 FR-024)
     elif ui.loaded and (ui.guest or ui.unread()):      # the writer's own counts; nothing about learning
         line = "Today %d · %d in all" % ui.counts
     elif ui.loaded:
@@ -1414,8 +1414,6 @@ def best_pick(cr, ui, hits, w, h):
             icon(cr, "check_circle", 30, x + tw - 28, y + 28, k.ink)
         hits.add(x, y, tw, th, lambda i=i: ui.choose_pick(i))
     PG.foot(cr, by - 10)
-    n = ui.picks_today()
-    PT.text(cr, "%d pick%s today" % (n, "" if n == 1 else "s"), k["sub"], PAD, by + 15, k.soft)
     btns_right(cr, k, hits, w - PAD, by, [("Both fine", ui.next_pick, False), ("Skip", ui.next_pick, False)])
 
 
@@ -3867,7 +3865,11 @@ def loading_page(cr, ui, hits, w, h):
     PT.text(cr, ui.msg or "Loading…", k["row"], PAD, y + 24, k.soft, maxw=w - 2 * PAD, wrap=True)
 
 
-PAGES = {"samples": samples_page, "coverage": coverage_page, "font": font_page, "learn": learn_page, "donate": donate_page,
+from . import home as HOME  # noqa: E402  (home draws with this module's parts)
+
+PAGES = {"home": lambda *a: HOME.home_page(*a), "workshop": lambda *a: HOME.workshop_page(*a),
+         "letters": lambda *a: HOME.letters_page(*a), "see": lambda *a: HOME.see_page(*a),
+         "samples": samples_page, "coverage": coverage_page, "font": font_page, "learn": learn_page, "donate": donate_page,
          "others": others_page, "models": M.models_page}
 
 

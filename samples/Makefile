@@ -14,6 +14,7 @@ all:
 check:
 	$(PY) -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' glassine_hwsamples/*.py glassine-handwriting-samples tests/*.py
 	HW_BIN=$(HW_BIN) $(PY) tests/test_samples.py
+	HW_BIN=$(HW_BIN) $(PY) tests/test_warm.py
 
 install:
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(LIB)/glassine_hwsamples

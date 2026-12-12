@@ -473,7 +473,7 @@ below);
 `low-confidence` (its word is read with low confidence, below); `drawing` or `gesture` (its
 strokes are drawing, or the newest stroke a gesture); `no-ink` (no ink of its own); `space`
 for a space. Empty when `TEXT` is. A client of 1.4 or before reads the fields by place and never gets to
-it; the samples app shows nothing of it yet. The same strokes, letter model and strength always give
+it; the samples app reads `low-confidence` to show the words the recognizer is unsure of (spec 011 FR-020). The same strokes, letter model and strength always give
 the same reply. `neaten` changes nothing in the session (its strokes, the last reading's
 candidates) and never stores anything: neatened ink is not a sample (FR-016, FR-024).
 

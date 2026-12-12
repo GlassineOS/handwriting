@@ -1,0 +1,25 @@
+# Prompts von Schreib etwas (spec 011 FR-010): KIND<TAB>TEXT; copy and twister: the line is written out; word, list, slow: what the sheet asks. Nothing asks the person for anything about themselves (FR-011).
+copy	Wer rastet, der rostet.
+copy	Übung macht den Meister.
+copy	Morgenstund hat Gold im Mund.
+copy	Stille Wasser sind tief.
+copy	Der Mond ist aufgegangen, die goldnen Sternlein prangen am Himmel hell und klar.
+copy	Über allen Gipfeln ist Ruh, in allen Wipfeln spürest du kaum einen Hauch.
+copy	Es ist alles gut, wenn man es nur langsam genug tut.
+copy	Ein Blatt fällt leise vom Baum.
+copy	Wie der Mond, so ruhig und hell.
+twister	Fischers Fritz fischt frische Fische, frische Fische fischt Fischers Fritz.
+twister	Blaukraut bleibt Blaukraut und Brautkleid bleibt Brautkleid.
+twister	Zehn zahme Ziegen zogen zehn Zentner Zucker zum Zoo.
+twister	Der Whiskymixer mixt Whisky mit Wasser.
+word	Flumbern: was könnte das bedeuten?
+word	Ein Schimmerjack: was ist das, und was tut es?
+word	Schnorfeln (Verb): schreibe auf, was es bedeutet.
+word	Wumbeln: was passiert dabei?
+list	Fünf Namen für eine Katze, die es nicht gibt.
+list	Sechs Dinge, die eine Wolke sein könnte, außer einer Wolke.
+list	Vier Namen für Farben, die noch niemand gesehen hat.
+list	Fünf winzige, alberne Erfindungen.
+slow	Schreibe ein paar Zeilen, so langsam du magst, über einen Leuchtturm im grauen Meer.
+slow	Schreibe drei, vier ruhige Zeilen für ein Fenster im Regen.
+open	
