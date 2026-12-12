@@ -3117,7 +3117,7 @@ class SpotPages(PagesBase):
 
     def test_screens_in_each_voice_fit(self):
         import cairo
-        for voice in ("white", "editorial", "stationery"):
+        for voice in ("white", "editorial", "stationery", "scrapbook"):
             for size in ((702, 936), (1248, 702)):
                 for s in [x for x in self.U.SCREENS if x.startswith("best.spot")]:
                     u = self.U.demo(s, voice)
@@ -3511,7 +3511,7 @@ class GenKit(PagesBase):
 
     def test_screens_in_each_voice_fit(self):
         import cairo
-        for voice in ("white", "editorial", "stationery"):
+        for voice in ("white", "editorial", "stationery", "scrapbook"):
             for size in ((702, 936), (1248, 702)):
                 for s in [x for x in self.U.SCREENS if x.startswith("gen.")]:
                     u = self.U.demo(s, voice)
@@ -3549,7 +3549,7 @@ class Drawn(unittest.TestCase):
         except (ImportError, ValueError) as e:
             self.skipTest("no GTK or glassine_ui: %s" % e)
         import cairo
-        for voice in ("white", "editorial", "stationery"):
+        for voice in ("white", "editorial", "stationery", "scrapbook"):
             for size in ((702, 936), (1248, 702)):
                 for s in ui.SCREENS:
                     u = ui.demo(s, voice)
@@ -3717,7 +3717,7 @@ class Sized(unittest.TestCase):
         metrics (no text grows, nothing reaches a minimum)"""
         fac = self.S.factor(self.PANEL, 100)
         self.assertEqual(fac, 2)
-        for voice in ("white", "editorial", "stationery"):
+        for voice in ("white", "editorial", "stationery", "scrapbook"):
             for px in ((1404, 1768), (2496, 1404)):
                 for s in self.U.SCREENS:
                     a = self.draw(s, voice, px, fac, self.PANEL)
@@ -3887,7 +3887,7 @@ class Split(unittest.TestCase):
     def test_large_text_150(self):
         """Large, the text at 150 %: nothing runs off, and many pages are split to fit"""
         split = 0
-        for voice in ("white", "editorial", "stationery"):
+        for voice in ("white", "editorial", "stationery", "scrapbook"):
             for px in self.SIZES:
                 for s in self.U.SCREENS:
                     with self.subTest(voice=voice, size=px, screen=s):
@@ -3906,7 +3906,7 @@ class Split(unittest.TestCase):
         designed); one split there runs off its window without it"""
         U, S = self.U, self.S
         fac = S.factor(self.PANEL, 100)
-        for voice in ("white", "editorial", "stationery"):
+        for voice in ("white", "editorial", "stationery", "scrapbook"):
             for px in ((1404, 1768), (2496, 1404)):
                 W, H = px[0] / fac, px[1] / fac
                 for s in U.SCREENS:
@@ -3942,7 +3942,7 @@ class Split(unittest.TestCase):
         each look and in every state of the font page"""
         U, S = self.U, self.S
         fac = S.factor(self.PANEL, 100)
-        for voice in ("white", "editorial", "stationery"):
+        for voice in ("white", "editorial", "stationery", "scrapbook"):
             for px in ((1872, 1300), (2496, 1404)):
                 W, H = px[0] / fac, px[1] / fac
                 for s in ("font.current", "font.installed", "font.outdated", "font.relearn", "font.style-calligraphy",
