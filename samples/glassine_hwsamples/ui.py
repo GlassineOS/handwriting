@@ -22,7 +22,10 @@ GDK_DPI_SCALE, the text scale the session gives whole-scale-only GTK apps, is no
 app (its text has absolute sizes): it is taken out before GTK starts.
 """
 import collections
+import hashlib
+import importlib
 import itertools
+import json
 import math
 import os
 import queue
@@ -51,7 +54,7 @@ from glassine_ui import paint as PT  # noqa: E402
 from glassine_ui import size as S  # noqa: E402
 from glassine_ui import voices  # noqa: E402
 
-from . import APP_ID, client, flow, fontview, gen as GN, models as M, neat as N, pages, paging as PG, prompts as P, spot as SP, writers as WR  # noqa: E402
+from . import APP_ID, client, flow, fontview, gen as GN, home as HM, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
 
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
@@ -157,6 +160,17 @@ class Worker:
         return ev.wait(timeout)
 
 
+def classic_mode():
+    """the classic prompted writing mode (spec 011 FR-030), or None when it is not part of this install:
+    nothing else of the app depends on it"""
+    if os.environ.get("GLASSINE_HWSAMPLES_NO_CLASSIC") == "1":
+        return None
+    try:
+        return importlib.import_module(__package__ + ".classic")
+    except ImportError:
+        return None
+
+
 def new_sheet(c):
     """a character's sheet: "seg" (versions, samples, write, pick), "occ" (letters samples, None
     until read), "page", "undo" (the sample just left out), "changed" (relearn it on close),
@@ -184,11 +198,14 @@ class UI:
     def __init__(self, redraw, demo=False, kw=None):
         self.redraw = redraw
         self.kw = kw or {}              # the recognizer's binary and environment for new sessions
+        # the home's memory first: whether the recognizer may adapt by itself is read when its process starts
+        self.warm = W.WarmState(None if demo else W.state_path())
+        client.Recognizer.NO_ADAPT = not self.warm.auto_adapt
         # the app opens in the owner's session, also after it was closed in a guest's (FR-015)
         self.session = self.owner = WR.Session(writer=False, **self.kw)
         self.writers = WR.Writers(os.devnull if demo else None)
-        self.page = "write"
-        self.tab = "write"
+        self.page = "home"              # the app opens on home (spec 011 FR-001); no tab bar (FR-005)
+        self.tab = "home"
         self.theme = Look(read_file(THEME_FILE) or "white")
         self.msg = ""
         self.busy = 0                   # calls queued or running in the worker
@@ -281,6 +298,20 @@ class UI:
         self.neat_busy = False
         self.neat_again = None          # the payload to neaten once the running call is done
         self.pen_ink = None             # a neat.PenInk while the page goes through the pen interface
+        # the warm app (spec 011)
+        self.home = None                # {"greeting", "invite", "note"}: what home shows this visit
+        self.play = None                # the sheet's play: {"kind": neat|something, "prompt": (kind, text)}
+        self.neat_unsure = []           # [{"line", "text", "words", "alts"}] the words the recognizer is unsure of
+        self.neat_choices = {}          # {line: the reading tapped (None: left as read)}
+        self.sheet_note = ""            # one calm line under a sheet (what was kept)
+        self.see_text = ""              # See it in my hand: the text typed or pasted
+        self.see_rect = None            # where the window's text field sits (home.see_page)
+        self.text_of = None             # the window's text field, read for See it in my hand
+        self.back_to = "home"           # where a play leads back to
+        self.last_input = time.monotonic()
+        self.payload = None             # the window's: the writing area's ink (kept sheets)
+        self.pick_n = 0
+        self.shown_prompts = []         # the texts Write something offered lately
         self.wstep = "w-welcome"        # the introduction's step
         self.tried = False              # its one prompt was written
         self.demo = demo
@@ -309,7 +340,9 @@ class UI:
         self.wstep, self.tried, self.adult, self.gflow = "w-welcome", False, False, None
         self.naming = self.removing = None
         self.flow = {}
-        self.page = self.tab = "write"
+        self.page = self.tab = "home"
+        self.home, self.play, self.neat_unsure, self.neat_choices, self.sheet_note = None, None, [], {}, ""
+        self.back_to = "home"
 
     # ---------------------------------------------------------- background
 
@@ -405,6 +438,8 @@ class UI:
                 self.loaded = self.cov_loaded = True
                 if first:
                     self.first_start()
+                else:
+                    self.measure()          # a kept adaptation, letters that joined the font (spec 011 FR-021)
             if err or self.shown_state() != before:
                 self.redraw()
             if self.again:
@@ -412,17 +447,329 @@ class UI:
         self.work.do(get, got, low=True)
 
     def first_start(self):
+        """the app opens on home (spec 011 FR-001). The guided introductions of spec 002 are part of
+        the classic writing mode (FR-030): they come from the workshop, never first"""
+        self.home_open(first=True)
+        if not self.guest:
+            self.load_font()
+
+    # ---------------------------------------------------------- the warm app (spec 011)
+
+    def touched(self):
+        """the person used the screen or the pen: the device is not idle (FR-028)"""
+        self.last_input = time.monotonic()
+
+    def go_home(self):
+        self.back_to = "home"
+        self.go("home")
+
+    def home_open(self, first=False, rng=None):
+        """a visit begins (FR-001, FR-002, FR-003): the greeting, the one invitation and the note home
+        shows. A guest has the greeting and Write something alone, and nothing of the owner's"""
+        now = time.time()
+        wm = self.warm
         if self.guest:
-            # a guest's introduction, the first time their session opens (FR-019): shown once,
-            # also when they finish before its end
-            if not self.state.introduced:
-                self.state.introduced = True
-                self.state.save()
-                self.page, self.wstep, self.gflow = "wizard", "g-hello", "intro"
+            _, text = W.greeting(None, now, guest=True, rng=rng)
+            self.home = {"greeting": text, "invite": None, "note": None}
             return
-        if flow.needs_intro(self.state, self.total_all):
-            self.page = "wizard"
-            self.wstep = "w-welcome"
+        self.measure()
+        gid, text = W.greeting(wm.last_open, now, wm.last_greeting, rng=rng)
+        inv = self.choose_invite(now, rng=rng)
+        wm.last_open, wm.last_greeting = now, gid
+        self.home = {"greeting": text, "invite": inv, "note": wm.take_note()}
+        wm.save()
+
+    def choose_invite(self, now, last=None, rng=None):
+        wm = self.warm
+        inv = W.invitation(wm, now, weak=self.weak(), font_ready=self.font_ready(), first=self.total_all == 0,
+                           last_id=last or wm.last_invite, rng=rng)
+        if inv:
+            wm.last_invite = inv["id"]
+            if inv["door"] == "need":
+                wm.raise_need(inv["chars"], now)
+        return inv
+
+    def home_again(self):
+        """home shown again in the same visit: the same greeting; a note waiting comes (one at a time), an
+        invitation that was taken or turned down gives way to another"""
+        if self.demo or self.guest or not self.home:
+            return
+        h = self.home
+        h["note"] = self.warm.take_note()
+        if not h.get("invite"):
+            h["invite"] = self.choose_invite(time.time(), last=self.warm.last_invite)
+        self.warm.save()
+
+    def weak(self):
+        """the characters the recognizer reads clearly worse (FR-023): from the coverage, never the text"""
+        wr = self.writer
+        if self.guest or not wr or self.unread():
+            return []
+        return W.weak_chars({c: (v[0], v[1]) for c, v in wr.cov.chars.items()})
+
+    def own_chars(self):
+        f = self.font or {}
+        return HM.own_letters(self)
+
+    def font_ready(self):
+        """there is writing to make letters from (the font itself loads after home is chosen)"""
+        return self.total_all > 0
+
+    def door_ready(self):
+        """what each door can show now: a door whose backend is not there says what it will hold (edge cases)"""
+        return {"letters": bool(self.own_chars()), "see": self.font_ready(), "neat": True, "write": True}
+
+    def font_sigs(self):
+        """{char: signature} of what the font draws in the person's own hand: the signature changes
+        when the versions the font uses for it change (FR-021 b)"""
+        f = self.font
+        if not f:
+            return None                 # not read yet: no look
+        m = f.get("model")
+        if not m:
+            return {}                   # read, and no letters of theirs yet: what comes next is news
+        out = {}
+        for c, d in m["chars"].items():
+            if fontview._in_font(m, c):
+                blob = json.dumps([d.get("variants"), d.get("slots")], sort_keys=True, default=str)
+                out[c] = hashlib.sha1(blob.encode()).hexdigest()[:12]
+        return out
+
+    def measure(self):
+        """the events the device measured since the last look (FR-021): a kept adaptation, letters that
+        entered the font or changed. The first look only seeds what is there"""
+        if self.demo or self.guest or not self.loaded:
+            return
+        wm = self.warm
+        if not self.unread():
+            n = W.adapt_event(wm, self.adapts)
+            if n:
+                wm.add_note(n)
+        n = W.font_event(wm, self.font_sigs())
+        if n:
+            wm.add_note(n)
+        wm.save()
+
+    def open_workshop(self):
+        if self.guest:
+            return
+        self.go("workshop")
+
+    def open_learn(self):
+        self.go("learn")
+
+    def open_classic(self):
+        """the classic prompted writing mode (FR-030): one separable part"""
+        mod = classic_mode()
+        if mod and not self.guest:
+            mod.open(self)
+
+    def classic_available(self):
+        return classic_mode() is not None and not self.guest
+
+    def open_door(self, door):
+        """a door opens its play in one touch (FR-004)"""
+        self.back_to = "home"
+        {"neat": self.open_neat, "letters": lambda: self.go("letters"), "see": lambda: self.go("see"),
+         "write": self.open_something}[door]()
+
+    def accept_invitation(self):
+        """the invitation: straight into the play (FR-003)"""
+        h = self.home or {}
+        inv, h["invite"] = h.get("invite"), None
+        if not inv:
+            return
+        if inv["door"] == "need":
+            self.warm.answer_need(inv["chars"])
+            self.warm.save()
+            self.back_to = "letters"
+            return self.start_letters_best(list(inv["chars"]))
+        self.back_to = "home"
+        if inv["door"] == "nicer":
+            self.go("letters")
+            return self.start_pick()
+        self.open_door(inv["door"])
+
+    def decline_invitation(self):
+        """Not now: a need is not raised again for days (FR-023)"""
+        h = self.home or {}
+        inv, h["invite"] = h.get("invite"), None
+        if inv and inv["door"] == "need":
+            self.warm.decline_need(inv["chars"], time.time())
+        self.warm.save()
+        self.redraw()
+
+    def toggle_auto_adapt(self):
+        """the workshop's switch for adapting by itself (FR-028): the recognizer's own idle adaptation
+        goes with it, so off is off"""
+        on = not self.warm.auto_adapt
+        self.warm.auto_adapt = on
+        self.warm.save()
+        client.Recognizer.NO_ADAPT = not on
+        for sess in {id(x): x for x in (self.owner, self.session)}.values():
+            sess.rec.no_adapt = not on
+            if self.work:
+                self.work.do(sess.rec.close)    # started again, with or without --no-adapt, at the next request
+        self.redraw()
+
+    def toggle_needs(self):
+        self.warm.needs_on = not self.warm.needs_on
+        self.warm.save()
+        if not self.warm.needs_on and self.home and (self.home.get("invite") or {}).get("door") == "need":
+            self.home["invite"] = self.choose_invite(time.time())
+        self.redraw()
+
+    def tick(self):
+        """every half minute: adapting by itself when the device is charging and idle and enough new real
+        samples are in (FR-028); silent until the result is measured"""
+        if self.demo or self.guest or self.adapting or self.busy or not self.loaded or self.unread():
+            return True
+        idle = time.monotonic() - self.last_input
+        now = time.time()
+        if not W.auto_adapt_due(self.warm, self.plan, True, idle, now, self.learning):
+            return True
+
+        def got(charging):
+            if charging and not self.adapting and W.auto_adapt_due(self.warm, self.plan, True,
+                                                                  time.monotonic() - self.last_input, time.time(),
+                                                                  self.learning):
+                self.warm.last_auto = time.time()
+                self.warm.save()
+                self.start_adapt()
+        self.run(self.cli.charging, got)
+        return True
+
+    # ---- My letters, the plays
+
+    def pick_ready(self):
+        return len(self.samples) >= 2 and not self.guest
+
+    def start_letters_best(self, chars=None):
+        """Write your best from My letters (FR-014): the characters the font lacks and those read worst, one at a
+        time"""
+        if self.guest:
+            return
+        if self.page in ("letters", "home"):
+            self.back_to = "letters"
+        if chars is None:
+            f = self.font or {}
+            miss = fontview.missing(f.get("model"), fontview.main_chars(f.get("model"), f.get("status"), f.get("preview")),
+                                    status=f.get("status"))
+            chars = (self.weak() + [c for c in miss if c not in self.weak()])[:12] or None
+        self.start_best(chars)
+
+    def write_missing_of_text(self):
+        """See it in my hand: write the letters of the text that are still on loan"""
+        f = self.font or {}
+        text = self.see_text or fontview.PREVIEW
+        loan = [c for c in dict.fromkeys(text) if c.isalnum() and not fontview._in_font(f.get("model"), c)]
+        self.back_to = "see"
+        self.start_best(loan[:12] or None)
+
+    def see_changed(self, text):
+        self.see_text = text
+        self.redraw()
+
+    # ---- sheets: Neaten my writing and Write something (FR-006, FR-010)
+
+    def start_sheet(self, kind, prompt=None):
+        # the neatening reads the writing to place its letters: in a language no recognizer reads, in English
+        self.neat = N.Neat(self.rec, "en" if self.unread() else self.state.lang)
+        self.neat_shown, self.neat_text, self.neat_orig = {}, "", False
+        self.neat_unsure, self.neat_choices = [], {}
+        self.play = {"kind": kind, "prompt": prompt}
+        self.page, self.tab, self.best = "neat", "font", None
+        self.msg = ""
+        self.sheet_note = self.told_note()
+        self.load_font()
+        self.redraw()
+
+    def told_note(self):
+        """what the plays say once, plainly: what they write may teach the device, or that nothing is kept
+        (FR-016, FR-019); "" when it was said"""
+        wm = self.warm
+        told = "learn" if self.learning else "nolearn"
+        if told in wm.told or self.guest or self.demo:
+            return ""
+        wm.told.append(told)
+        wm.save()
+        return W.LEARN_ONCE if self.learning else W.NOLEARN_ONCE
+
+    def open_something(self, prompt=None):
+        """Write something: one prompt at a time (FR-010), never about the person (FR-011)"""
+        if prompt is None:
+            prompts = W.load_prompts(self.state.lang)
+            prompt = W.choose_prompt(prompts, self.weak(), self.shown_prompts[-8:])
+        self.shown_prompts = (self.shown_prompts + [prompt[1]])[-24:]
+        if self.page == "neat":
+            self.neat_cleared()
+            self.play = {"kind": "something", "prompt": prompt}
+            return self.redraw()
+        self.start_sheet("something", prompt)
+
+    def another_prompt(self):
+        self.settle_sheet()
+        self.sheet_clear()
+        self.open_something()
+
+    def open_sheet(self):
+        self.settle_sheet()
+        self.sheet_clear()
+        self.play = {"kind": "something", "prompt": W.OPEN_PROMPT}
+        self.redraw()
+
+    def sheet_clear(self):
+        if self.on_switch:
+            self.on_switch()
+        self.neat_cleared()
+
+    def put_right(self, line, alt):
+        """an unsure line put right with a tap, or left as read (FR-020)"""
+        self.neat_choices[line] = alt
+        self.redraw()
+
+    def settle_sheet(self):
+        """the sheet is kept or left: its confident words, and what the person put right, become samples
+        (FR-016, FR-020); a copied line is checked against its text as a prompted sample"""
+        nt, pl = self.neat, self.play
+        pay = self.payload() if self.payload else None
+        if self.demo or nt is None or not pay or not pay[0] or not pl:
+            return
+        rec, lang, learning = self.rec, nt.lang, self.learning
+        donating, choices, st = self.state.donating, dict(self.neat_choices), self.neat_strength
+        kind, text = pl.get("prompt") or W.OPEN_PROMPT
+        strokes, units, area = pay
+
+        def go():
+            nt.run(strokes, units, area, st, LINE, area[6])         # (the lines' readings, as shown)
+            if pl["kind"] == "something" and kind in ("copy", "twister"):
+                return PL.settle_prompted(rec, lang, pay, text, donating, learning)
+            return PL.settle(rec, nt, lang, pay, choices, learning)
+
+        def fin(r):
+            log("sheet", r["kept"], r["left"])
+            self.refresh()
+        self.run(go, fin)
+
+    def keep_sheet(self):
+        """Keep it: the sheet's ink in the person's own files, and the sheet settled as above (FR-007)"""
+        pay = self.payload() if self.payload else None
+        if not pay or not pay[0]:
+            return
+        view = neat_view(self, pay[0])
+        w, h = pay[2][2], pay[2][3]
+        try:
+            PL.keep_ink(os.path.join(documents_dir(), PL.SHEETS), [[(p[0], p[1]) for p in s] for s in view], int(w), int(h))
+            self.sheet_note = "Kept, in Documents › %s." % PL.SHEETS
+        except OSError as e:
+            self.sheet_note = "It couldn’t be kept: %s" % e
+        self.settle_sheet()
+        self.sheet_clear()
+
+    def let_go(self):
+        """Let it go: the sheet goes, nothing of it is kept"""
+        self.sheet_note = ""
+        self.sheet_clear()
 
     # ---------------------------------------------------------- other writers (spec 002 FR-014 to FR-025)
 
@@ -596,14 +943,17 @@ class UI:
     def go(self, page):
         """a tab, or a page beneath one: Samples and Coverage beneath Learn, a guest's Samples
         beneath Contribute, Neaten my writing beneath Autograph (spec 002 FR-026)"""
-        if self.guest and page in ("font", "learn", "coverage", "neat", "others", "models"):
-            page = "write"              # not in a guest's session (spec 002 FR-018)
+        if self.guest and page in ("font", "learn", "coverage", "neat", "others", "models", "letters", "see", "workshop"):
+            page = "home"               # not in a guest's session (spec 002 FR-018)
+        if self.page == "neat" and self.neat is not None:
+            self.settle_sheet()         # leaving a sheet: what it holds is kept as the plays say (FR-020)
         if (not self.guest and self.page == "write" and self.tab == "font" and self.writer
                 and self.writer.best is not None and not self.demo):
             self.run(self.writer.stop_best)     # Write it your best is left
         self.close_neat()
         self.close_along()
         self.alpha = False
+        self.play = None
         self.page = page
         self.tab = {"samples": "donate" if self.guest else "learn", "coverage": "learn", "models": "learn",
                     "neat": "font"}.get(page, page)
@@ -625,7 +975,10 @@ class UI:
         self.spot = self.gen = None
         if page != "write" and not self.demo:
             self.refresh()
-        if page == "font":
+        if page in ("font", "letters", "see"):
+            self.load_font(build=page == "letters")
+        if page == "home":
+            self.home_again()
             self.load_font()
         if page == "models" and not self.demo:
             M.load(self)
@@ -1058,15 +1411,19 @@ class UI:
         if self.guest:
             self.go("write")
             return self.open_sets()
-        self.go("font")
+        self.go(self.back_to if self.back_to in ("font", "letters", "see") else "font")
 
-    def start_best(self):
+    def start_best(self, chars=None):
         """Write it your best: Write's page, as a part of Autograph (in a guest's session, a
-        set in Write)"""
+        set in Write); chars: each of these on its own, carefully, in turn (spec 011 FR-014)"""
+        if self.page == "font":
+            self.back_to = "font"
         self.go("write")
-        self.run(self.writer.start_best)
+        wr = self.writer
+        self.run(lambda: wr.start_best(chars))
         if not self.guest:
             self.tab = "font"
+            self.msg = self.told_note()
         self.redraw()
 
     def open_font(self):
@@ -1108,6 +1465,7 @@ class UI:
             else:
                 self.font = r
                 st = r["status"]
+                self.measure()
                 if build and st["state"] != "current" and st["samples"] and not self.letters_job:
                     self.build_letters()
             self.redraw()
@@ -1737,13 +2095,7 @@ class UI:
         neatens towards the letter model: a missing or out-of-date one is built meanwhile"""
         if self.guest:
             return
-        # the neatening reads the writing to place its letters: in a language no recognizer reads, in English
-        self.neat = N.Neat(self.rec, "en" if self.unread() else self.state.lang)
-        self.neat_shown, self.neat_text, self.neat_orig = {}, "", False
-        self.page, self.tab, self.best = "neat", "font", None
-        self.msg = ""
-        self.load_font()
-        self.redraw()
+        self.start_sheet("neat")
 
     def close_neat(self):
         if self.neat is None:
@@ -1752,14 +2104,15 @@ class UI:
         self.neat_gen += 1
         self.neat_shown, self.neat_text, self.neat_again = {}, "", None
         if self.page == "neat":
-            self.page, self.best = "font", "font"
+            self.page, self.best = ("home", None) if self.back_to == "home" else ("font", "font")
         if self.work:
             self.work.do(n.close)
 
     def neaten(self, payload):
         """the page's ink (the writing area's payload) neatened at the strength chosen; a
         call while one runs waits for it, only the newest ink goes"""
-        if self.neat is None or self.demo or (self.pen_ink and self.neat_strength < 1):
+        pen_only = bool(self.pen_ink and self.neat_strength < 1)
+        if self.neat is None or self.demo or (pen_only and not self.play):
             return                        # through the pen interface the service neatens (not at Neatest: PenInk)
         if self.neat_busy:
             self.neat_again = payload
@@ -1768,8 +2121,12 @@ class UI:
         nt, gen, st = self.neat, self.neat_gen, self.neat_strength
         strokes, units, area = payload
 
+        rec, play = self.rec, self.play
+
         def go():
-            return nt.run(strokes, units, area, st, LINE, area[6])
+            r = nt.run(strokes, units, area, st, LINE, area[6])
+            # the words it is unsure of, shown quietly beside the writing (spec 011 FR-020)
+            return r, (PL.unsure_lines(rec, nt, nt.lang, payload) if play else [])
 
         def fin(r, err):
             self.neat_busy = False
@@ -1777,8 +2134,12 @@ class UI:
                 print("glassine-handwriting-samples: neaten: %s" % err, file=sys.stderr, flush=True)
                 self.msg = "Couldn’t neaten it: %s" % err
             elif gen == self.neat_gen and nt is self.neat:
-                self.neat_shown = r[0]
+                r, unsure = r
+                if not pen_only:
+                    self.neat_shown = r[0]
                 self.neat_text = " · ".join(v for _, v in sorted(r[2].items()) if v)
+                self.neat_unsure = unsure
+                self.neat_choices = {k: v for k, v in self.neat_choices.items() if any(u["line"] == k for u in unsure)}
                 self.msg = ""
             again, self.neat_again = self.neat_again, None
             if again and gen == self.neat_gen and nt is self.neat:
@@ -1789,6 +2150,7 @@ class UI:
     def neat_cleared(self):
         self.neat_gen += 1
         self.neat_shown, self.neat_text, self.neat_again = {}, "", None
+        self.neat_unsure, self.neat_choices = [], {}
         self.redraw()
 
     def set_strength(self, s, payload):
@@ -1808,13 +2170,24 @@ class UI:
         """Which one is nicer?, on the Autograph tab; not offered to a guest (spec 002 FR-018)"""
         if self.guest:
             return
+        if self.page == "font":
+            self.back_to = "font"
+        elif self.page == "letters":
+            self.back_to = "letters"
         self.go("font")
         self.best = "pick"
+        self.pick_n = 0
         self.next_pick()
+
+    PICK_ROUND = 6                      # a round of this many pairs ends on its own (spec 011 FR-013)
 
     def next_pick(self):
         """two versions of one character from the person's own samples: chosen from the
         listing (no strokes), then only those two are fetched"""
+        self.pick_n = getattr(self, "pick_n", 0) + 1
+        if self.pick_n > self.PICK_ROUND and self.back_to == "letters":
+            self.pick_n = 0
+            return self.open_best()         # the round is over: the sheet shows what it changed
         self.pick = None
         self.pick_loading = True
         self.redraw()
@@ -2312,7 +2685,10 @@ class Panel(Gtk.DrawingArea):
         self.paint(cr, self.hits, W, H)
         return True
 
+    touched = staticmethod(lambda: None)       # the window's: the screen was touched (spec 011 FR-028)
+
     def press(self, x, y):
+        self.touched()
         x, y = x / self.z, y / self.z           # the targets are in design px
         self.down = self.hits.find(x, y)[0]
         log("tap down", round(x), round(y), self.down)
@@ -2456,6 +2832,7 @@ class Canvas(Gtk.DrawingArea):
         return d is None or d.get_source() != Gdk.InputSource.TOUCHSCREEN
 
     def on_press(self, w, e):
+        self.ui.touched()
         log("press", e.button, e.get_source_device().get_source() if e.get_source_device() else None,
             round(e.x), round(e.y))
         if e.button != 1 or not self.pen(e):
@@ -2699,7 +3076,7 @@ def parts(ui):
     if ui.page == "wizard":
         return pages.try_top, pages.try_bottom
     if ui.page == "neat":
-        return pages.neat_top, pages.neat_bottom
+        return HM.sheet_top, HM.sheet_bottom
     if along_page(ui):
         return pages.along_top, pages.along_bottom
     if redoing(ui):
@@ -2893,15 +3270,24 @@ class Window(Gtk.ApplicationWindow):
         self.text = S.read_text_size()
         for n in self.PARTS:
             p = Panel(lambda cr, hits, w, h, n=n: paint_part(n, cr, ui, hits, w, h, self.canvas), self.pre)
+            p.touched = ui.touched
             self.panels[n] = p
             self.fixed.put(p, 0, 0)
         self.fixed.put(self.canvas, 0, 0)
         self.full = Panel(lambda cr, hits, w, h: pages.paint_full(cr, ui, hits, w, h), self.pre)
+        self.full.touched = ui.touched
         self.stack.add_named(self.fixed, "write")
         self.stack.add_named(self.full, "full")
         self.geom = None
         self.connect("size-allocate", lambda w, a: GLib.idle_add(self.fit))
         ui.on_switch = self.canvas.clear
+        ui.payload = self.canvas.payload
+        # See it in my hand: the text is typed or pasted into this field, over the box the page draws
+        self.see_entry = Gtk.Entry(has_frame=False, max_length=400, halign=Gtk.Align.START, valign=Gtk.Align.START,
+                                   no_show_all=True)
+        self.see_entry.connect("changed", lambda e: ui.see_changed(e.get_text()))
+        overlay.add_overlay(self.see_entry)
+        ui.text_of = self.see_entry.get_text
 
     def place(self):
         """(z, mm) for the display the window is on: z = F / N (F: the session's factor for
@@ -2991,8 +3377,32 @@ class Window(Gtk.ApplicationWindow):
         self.canvas.pen_sync()
         self.place_entry()
 
+    def place_see(self):
+        ui = self.ui
+        if ui.page != "see" or not ui.loaded:
+            if self.see_entry.get_visible():
+                self.see_entry.hide()
+            return
+        a = self.stack.get_allocation()
+        if a.width <= 1:
+            return
+        ui.see_rect = None
+        z = self.z
+        pages.paint_full(_probe(), ui, Hits(), a.width / z, a.height / z)
+        if not ui.see_rect:
+            return
+        x, y, w, h = (int(v * z) for v in ui.see_rect)
+        self.see_entry.set_margin_start(x + 14)
+        self.see_entry.set_margin_top(y + 4)
+        self.see_entry.set_size_request(w - 28, h - 8)
+        if not self.see_entry.get_visible():
+            self.see_entry.set_text(ui.see_text)
+            self.see_entry.show()
+            self.see_entry.grab_focus()
+
     def place_entry(self):
         self.place_name()
+        self.place_see()
         ui = self.ui
         if not ui.exporting:
             self.entry.hide()
@@ -3059,6 +3469,7 @@ class App(Gtk.Application):
             self.win.redraw()
             self.watch_theme()
             self.win.watch()
+            GLib.timeout_add_seconds(30, self.ui.tick)      # adapting by itself while charging and idle (FR-028)
         self.win.present()
 
     def do_shutdown(self):
@@ -3105,6 +3516,10 @@ SCREENS = ("wizard.welcome", "wizard.try", "wizard.try-done", "wizard.samples", 
 SCREENS += ("write.language", "write.german", "guest.german", "learn.german", "coverage.german")
 # Learn › Models (spec 006): nothing installed, one in use, one refused
 SCREENS += ("models.none", "models.installed", "models.refused")
+# the warm app (spec 011): home in its states, the workshop, the plays' pages
+SCREENS += ("home.first", "home.quiet", "home.need", "home.note-recognizer", "home.note-letters", "home.guest",
+            "workshop.entry", "letters.sheet", "letters.new", "see.hand", "play.neat", "play.unsure", "play.something",
+            "play.verse")
 # a guest's screens are the owner's pages in that writer's session (made-up names, no one's)
 GUEST_SCREENS = {"hello": "wizard.hello", "try": "wizard.try", "share": "wizard.donate", "age": "wizard.age",
                  "age-ticked": "wizard.age", "licence": "wizard.licence", "write": "write.prompt", "best": "best.write",
@@ -3278,6 +3693,50 @@ def demo_gen(ui, sub):
     ui.gen_running = sub == "run"
     if sub in ("remove", "remove-all"):
         (ui.gen_ask_one(lines[-1][0]) if sub == "remove" else ui.gen_ask_all())
+
+
+def demo_warm(ui, sec, sub, now):
+    """the warm app's screens, from made-up data (spec 011): home in each state, the workshop, My letters, See it
+    in my hand, the plays' sheets"""
+    wm = ui.warm
+    ui.font = demo_font(True, "fresh" if sub == "new" else "current")
+    if sec == "home":
+        ui.page = ui.tab = "home"
+        if sub == "guest":
+            ui.session = WR.Session(DEMO_WRITERS[0][0], DEMO_WRITERS[0][1], writer=False, state=flow.State(os.devnull))
+            ui.home_open(rng=random.Random(3))
+            return
+        if sub == "first":
+            ui.total_all, ui.samples = 0, []
+            ui.home = {"greeting": W.FIRST[0], "invite": W.invitation(wm, now, first=True, rng=random.Random(2)),
+                       "note": None}
+            ui.font = demo_font(True, "fresh")
+            return
+        ui.home = {"greeting": W.GREET[("morning", "again")][0],
+                   "invite": W.invitation(wm, now, rng=random.Random(1)), "note": None}
+        if sub == "need":
+            ui.home["invite"] = W.invitation(wm, now, weak=["q", "y"])
+        elif sub == "note-recognizer":
+            ui.home["note"] = W.Note("recognizer", W.NOTE_RECOGNIZER.format(gain=W.gain_phrase(0.182, 0.121)), time_=now)
+        elif sub == "note-letters":
+            ui.home["note"] = W.Note("letters", W.NOTE_LETTERS_NEW, "qyzJ", time_=now)
+    elif sec == "workshop":
+        ui.page = ui.tab = "workshop"
+        wm.log = [W.Note("letters", W.NOTE_LETTERS_NEW, "qy", now - 86400).as_json(),
+                  W.Note("recognizer", W.NOTE_RECOGNIZER.format(gain="about one letter in ten"), time_=now - 5 * 86400).as_json()]
+    elif sec == "letters":
+        ui.page = ui.tab = "letters"
+    elif sec == "see":
+        ui.page = ui.tab = "see"
+        ui.see_text = "Meet me at the garden gate at ten, and bring the quiet zebra."
+    elif sec == "play":
+        ui.page, ui.tab = "neat", "font"
+        ui.play = {"kind": "neat" if sub in ("neat", "unsure") else "something",
+                   "prompt": ("copy", "Slow and steady wins the race.") if sub == "verse" else ("list", "Five names for a cat that does not exist.")}
+        ui.sheet_note = W.LEARN_ONCE
+        if sub == "unsure":
+            ui.neat_text = "Call back about the train at ten"
+            ui.neat_unsure = [{"line": 0, "text": "Call back about the trairn at ten", "words": ["trairn"], "alts": ["train", "trains"]}]
 
 
 def demo(screen, voice="white"):
@@ -3505,9 +3964,12 @@ def demo(screen, voice="white"):
             del n
     elif sec == "neat":
         ui.page, ui.tab = "neat", "font"
+        ui.play = {"kind": "neat", "prompt": None}
         ui.font = demo_font(True, "fresh" if sub == "unlearned" else "current")
         ui.neat_text = "Call back about the train at ten"
         ui.neat_orig = sub == "original"
+    elif sec in ("home", "workshop", "letters", "see", "play"):
+        demo_warm(ui, sec, sub, now)
     elif sec == "donate":
         ui.page = ui.tab = "donate"
         if sub == "off":
@@ -3605,7 +4067,7 @@ def render(argv):
                             int(opt("--text", "100")) / 100.0)
     surf, cr = surface(W, H, fac)
     paint(cr, ui, W, H, demo_ink("quiet", 5)[0] if screen in ("write.ink", "wizard.try", "guest.try") else
-          demo_ink("Call back about", 5)[0] if screen.startswith("neat.") else
+          demo_ink("Call back about", 5)[0] if screen.startswith(("neat.", "play.")) else
           demo_ink("water", 5)[0] if screen == "char.redo" else None)
     if opt("--render") != "-":
         surf.write_to_png(opt("--render"))

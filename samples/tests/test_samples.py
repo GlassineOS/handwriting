@@ -255,7 +255,7 @@ class PromptsGerman(unittest.TestCase):
     def test_sets_sources_and_form(self):
         self.assertEqual(set(self.sets), set(P.SETS) | {P.OWN})
         files = {f.name for f in (ROOT / "prompts" / "de").glob("*.txt")}
-        self.assertEqual(files, {s + ".txt" for s in P.SETS})
+        self.assertEqual(files, {s + ".txt" for s in P.SETS} | {"warm.txt"})     # (and Write something's, spec 011)
         self.assertEqual(set(P.sources("de", root=str(self.dir))), files)
         for name in P.SETS:
             raw = (ROOT / "prompts" / "de" / (name + ".txt")).read_text(encoding="utf-8").split("\n")
@@ -1205,6 +1205,8 @@ class Pages(PagesBase):
 
     def test_first_start_and_decline(self):
         u = self.make()
+        self.assertEqual(u.page, "home")                       # the app opens on home (spec 011); the introduction is classic's
+        u.open_classic()
         self.assertEqual((u.page, u.wstep), ("wizard", "w-welcome"))
         u.wizard_next()
         self.assertEqual(u.wstep, "w-try")

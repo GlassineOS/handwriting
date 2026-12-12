@@ -67,17 +67,21 @@ class Recognizer:
     """One recognizer child process; restarted when it went away (an idle exit). writer: a
     guest writer's store (spec 002 FR-016), named for the whole process"""
 
+    NO_ADAPT = False                    # started with --no-adapt: no adaptation of its own at its idle exit (spec 011 FR-028)
+
     def __init__(self, binary=BIN, client=APP_ID, env=None, writer=None):
         self.binary, self.client, self.env = binary, client, env
         self.writer = writer
         self.args = writer_args(writer)
+        self.no_adapt = Recognizer.NO_ADAPT
+        self.why = ""
         self.p = None
         self.n = 0
         self.lock = threading.Lock()
         self.ended = False              # closed for good: a session left (nothing starts it again)
 
     def argv(self):
-        return [self.binary, *self.args]
+        return [self.binary, *self.args, *(["--no-adapt"] if self.no_adapt else [])]
 
     def _start(self):
         self.p = subprocess.Popen(self.argv(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -175,6 +179,14 @@ class Recognizer:
         r = self.ask("align", session, esc(prompt))
         return None if r[0] == "short" else float(r[0])
 
+    def confirm(self, session, source, text, keep=False):
+        """('ok', id) or ('skip', reason, fit): the session's strokes confirmed by the person as
+        `confirmed` (read as it is), `picked` (one of the readings) or `corrected` (docs/recognizer.md)"""
+        r = self.ask("confirm", session, source, esc(text), *(["keep"] if keep else []))
+        if r[0] == "ok":
+            return ("ok", r[1])
+        return ("skip", r[1], float(r[2]) if len(r) > 2 else None)
+
     def confirm_prompted(self, session, text, keep=False):
         """('ok', id, exact|inferred) or ('skip', reason, fit)"""
         r = self.ask("confirm", session, "prompted", esc(text), *(["keep"] if keep else []))
@@ -214,11 +226,14 @@ class Recognizer:
 
     def neaten(self, session, strength, text=None):
         """(text, [(stroke, how, POINTS)]): the session's ink neatened (docs/recognizer.md,
-        Neatening); the session itself is unchanged"""
+        Neatening); the session itself is unchanged. The reply's last field, WHY (per character of the
+        text, space-separated: pulled, or why not, `low-confidence` for a word read with low confidence),
+        stays in `why` for the caller who wants it (spec 011 FR-020)"""
         r = self.ask("neaten", session, fmt(strength), *([esc(text)] if text else []))
         if r[0] != "ok":
             raise Error("neaten " + r[0])
         k = int(r[2])
+        self.why = unesc(r[3 + 3 * k]) if len(r) > 3 + 3 * k else ""
         return unesc(r[1]), [(int(r[3 + 3 * i]), r[4 + 3 * i], r[5 + 3 * i]) for i in range(k)]
 
     def end(self, session):

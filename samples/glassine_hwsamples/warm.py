@@ -1,0 +1,462 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""A warm handwriting app (spec 011): what home says and offers, and when. Toolkit-free.
+
+Everything here works from measures, never from what the person wrote: the greeting from the
+clock and the days away, the invitation from a fixed set and from which characters are read
+worst (a list of single characters, FR-011), a progress note from a kept adaptation or from the
+font (FR-021), an attention note only from a measured need (FR-023). The functions take no
+sample text, no reading and no strokes at all, so nothing they say can be shaped by them
+(SC-006); the tests call them with different texts to show it.
+
+The app keeps one small file of its own (WarmState): when it was last opened, the wordings
+last shown, the notes waiting and the line of what changed, the needs the person turned down.
+No sample, no text, no count of samples."""
+
+import json
+import math
+import os
+import random
+import time
+
+from . import flow
+
+# ---------------------------------------------------------------- thresholds (spec 011 FR-025)
+# Set on the host from recorded writing and never shown to the person. Provisional values until
+# the study of SC-004 gives better ones.
+GAIN_MIN_IN = 25            # a kept adaptation is announced when it slips at least 1 in this many less
+WEAK_MIN_N = 4              # samples of a character before it can be called shy
+WEAK_MIN_RATE = 0.3         # and it is read wrong at least this often ...
+WEAK_FACTOR = 2.0           # ... and at least this many times the middle character's rate
+WEAK_CHARS = 3              # a need names at most this many characters (FR-023)
+REASK_DAYS = 3              # a need turned down or unanswered is not raised again for this long
+REASK_DAYS_TWICE = 14       # turned down twice
+AUTO_NEW_MIN = 10           # new real samples before the app asks for an adaptation by itself (FR-028)
+AUTO_IDLE_S = 300           # the pen untouched this long
+AUTO_EVERY_DAYS = 1         # and not more often than this
+LOG_KEEP = 24               # lines of "since last time"
+
+DAY = 86400
+
+
+def state_path(writer=None):
+    """next to flow's state: the owner's file (a guest has none, FR: nothing of the owner's
+    progress is shown to a guest)"""
+    return os.path.join(os.path.dirname(flow.state_path()), "warm.json")
+
+
+# ---------------------------------------------------------------- words (English; the app's voice)
+
+ONES = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
+TENS = ("", "", "twenty", "thirty", "forty", "fifty")
+
+
+def number_word(n):
+    """0 to 59 in words: home shows no digit (SC-002)"""
+    if n < 20:
+        return ONES[n]
+    t, o = divmod(n, 10)
+    return TENS[t] + ("-" + ONES[o] if o else "")
+
+
+# a greeting: (part of the day, how long away) -> wordings. Plain, unhurried, no name, no question
+# that the app would record (FR-002)
+PARTS = ("morning", "day", "evening", "night")
+AWAY = ("again", "back", "longer")          # today before, a few days, a long while
+GREET = {
+    ("morning", "again"): ("Good morning. The page is ready whenever you are.",
+                           "Good morning. Take it slowly, there is no hurry here."),
+    ("day", "again"): ("Hello again. A clean sheet is waiting, whenever you like.",
+                       "Welcome back. Pen in hand, or not yet, either is fine."),
+    ("evening", "again"): ("Good evening. A quiet moment with a pen, if you would like one.",
+                           "Good to see you this evening. The page is ready."),
+    ("night", "again"): ("The page does not mind the hour. Take what you like of it.",
+                         "A late hello. The page is ready, the pace is yours."),
+    ("morning", "back"): ("Good morning, and welcome back. It is nice to see you here.",
+                          "Good morning. The page kept your place, and there is no hurry."),
+    ("day", "back"): ("Welcome back. It is nice to see you here.",
+                      "Hello, and welcome back. The page has been waiting, quite happily."),
+    ("evening", "back"): ("Good evening, and welcome back. Settle in.",
+                          "Welcome back this evening. Nothing is due, everything is ready."),
+    ("night", "back"): ("Welcome back. The night is a good time for a pen.",
+                        "Hello again. A quiet hour, and the page to go with it."),
+    ("morning", "longer"): ("Good morning, and welcome back. It has been a while, and that is quite all right.",
+                            "A good morning to you. Nothing has gone anywhere."),
+    ("day", "longer"): ("Welcome back. It has been a while, and that is quite all right.",
+                        "Hello, it is lovely to see you. Everything is where you left it."),
+    ("evening", "longer"): ("Good evening, and welcome back. It has been a while; the page does not mind.",
+                            "Welcome back. Take your time, nothing is waiting on you."),
+    ("night", "longer"): ("Welcome back. It has been a while; the page is as glad as ever.",
+                          "Hello again. A calm hour to start with."),
+}
+FIRST = ("Welcome. This is a place for your handwriting, to play with at your own pace.",
+         "Welcome. Pen in hand, whenever you like, and nothing is asked of you.")
+GUEST = ("Welcome. A page is ready, and you can write whatever you like.",
+         "Hello. There is a page for you, whenever you are ready.")
+
+# the open invitations: id, door, text, reason. The doors do not rotate; the invitation does
+OPEN = (
+    ("neat", "neat", "Neaten a few lines?", "Write anything at all, and see it come back neat, and still yours."),
+    ("write", "write", "Want to write something?", "A line of verse, a tongue twister or an open page, just for the pleasure."),
+    ("see", "see", "See some words in your own hand?", "Type or paste anything, and it appears as if you had written it."),
+    ("nicer", "nicer", "Which of your letters looks nicer?", "Two of your own, side by side. Tap the one you like."),
+)
+FIRST_OPEN = ("neat", "write")              # before there is anything of theirs (edge case: first visit)
+NEED = "{chars} {verb} still shy. Want to write {them} together?"
+NEED_REASON = "A few slow ones are plenty, and the tablet reads them better afterwards."
+NEED_ID = "need"
+
+# the doors, in order (FR-004): id, name, the short human phrase behind it, what it will hold
+DOORS = (
+    ("neat", "Neaten my writing", "Write anything, and see it neat", "Write anything, and it comes back neat."),
+    ("letters", "My letters", "Your alphabet, in your hand", "My letters grows as you write."),
+    ("see", "See it in my hand", "Any text, as if you wrote it", "Any text, set in your own hand."),
+    ("write", "Write something", "A line, a rhyme, an open page", "A line, a rhyme or an open page."),
+)
+DOOR_NEEDS = {"letters": "letters", "see": "font"}      # what a door needs from the device, else it says what it will do
+
+QUIET = "What you write stays on this device. Nothing leaves it unless you choose to contribute."
+LEARN_ONCE = ("What you write may teach this device to read you better and to write in your hand. "
+              "You can remove any of it in the workshop.")
+NOLEARN_ONCE = "This device is not keeping what you write right now. You can still write and neaten."
+
+# notes
+NOTE_RECOGNIZER = "It slips {gain} less on your writing now."
+NOTE_LETTERS_NEW = "New letters in your own hand are in your font."
+NOTE_LETTERS_CHANGED = "A version you chose now sets how these letters look in your font."
+NOTE_LETTERS_BOTH = "Your font took in new letters, and some of your chosen versions."
+
+
+def gain_phrase(before, after):
+    """the gain of a kept adaptation in words ("one letter in ten"), rounded down; None when it is
+    too small to mean anything (FR-021). before, after: the share of letters misread, on the
+    held-back real samples (0 to 1)"""
+    try:
+        d = float(before) - float(after)
+    except (TypeError, ValueError):
+        return None
+    if not (d > 0) or not (0 <= float(after) <= float(before) <= 1):
+        return None
+    k = int(math.ceil(1.0 / d - 1e-9))          # one in k is no more than the gain (rounded down)
+    if k > GAIN_MIN_IN:
+        return None
+    if k <= 1:
+        return "nearly every slip"
+    return "about one letter in %s" % number_word(k)
+
+
+# ---------------------------------------------------------------- the file
+
+class Note:
+    """a note: kind (recognizer, letters, need), its words, the characters it shows (drawn from
+    the font for letters), its time"""
+
+    def __init__(self, kind, text, chars=(), time_=None, extra=None):
+        self.kind, self.text, self.chars = kind, text, tuple(chars)
+        self.time = time.time() if time_ is None else time_
+        self.extra = extra or {}
+
+    def as_json(self):
+        return {"kind": self.kind, "text": self.text, "chars": list(self.chars), "time": self.time, "extra": self.extra}
+
+    @classmethod
+    def of(cls, d):
+        return cls(d["kind"], d["text"], d.get("chars", ()), d.get("time", 0), d.get("extra") or {})
+
+
+class WarmState:
+    """the home's own memory: nothing of the person's writing"""
+
+    def __init__(self, path=None):
+        self.path = path
+        self.last_open = None           # when home was last shown
+        self.last_greeting = None
+        self.last_invite = None
+        self.seen_adapt = None          # the time of the last kept adaptation looked at (None: not yet seeded)
+        self.font_sigs = None           # {char: signature} of the font as last looked at (None: not yet seeded)
+        self.notes = []                 # waiting, oldest first
+        self.log = []                   # [Note as json] shown once, newest first: "since last time"
+        self.needs = {}                 # {char: {"until", "declines", "raised"}}
+        self.needs_on = True            # needs-based invitations (FR-023)
+        self.auto_adapt = True          # FR-028
+        self.last_auto = 0.0
+        self.told = []                  # "learn", "nolearn": said once
+        if path:
+            self._load()
+
+    def _load(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            return
+        if not isinstance(d, dict):
+            return
+        try:
+            self.last_open = d.get("last_open")
+            self.last_greeting = d.get("last_greeting")
+            self.last_invite = d.get("last_invite")
+            self.seen_adapt = d.get("seen_adapt")
+            fs = d.get("font_sigs")
+            self.font_sigs = {str(k): str(v) for k, v in fs.items()} if isinstance(fs, dict) else None
+            self.notes = [Note.of(x) for x in d.get("notes", [])]
+            self.log = [x for x in d.get("log", []) if isinstance(x, dict)][:LOG_KEEP]
+            self.needs = {str(k): dict(v) for k, v in d.get("needs", {}).items()}
+            self.needs_on = bool(d.get("needs_on", True))
+            self.auto_adapt = bool(d.get("auto_adapt", True))
+            self.last_auto = float(d.get("last_auto", 0))
+            self.told = [str(x) for x in d.get("told", [])]
+        except (TypeError, ValueError, KeyError, AttributeError):
+            path, self.path = self.path, None
+            self.__init__(None)
+            self.path = path
+
+    def save(self):
+        if not self.path:
+            return
+        d = {"last_open": self.last_open, "last_greeting": self.last_greeting, "last_invite": self.last_invite,
+             "seen_adapt": self.seen_adapt, "font_sigs": self.font_sigs, "notes": [n.as_json() for n in self.notes],
+             "log": self.log[:LOG_KEEP], "needs": self.needs, "needs_on": self.needs_on,
+             "auto_adapt": self.auto_adapt, "last_auto": self.last_auto, "told": self.told}
+        os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+        tmp = self.path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, self.path)
+
+    # ------------------------------------------------------------ notes (FR-021, FR-026)
+
+    def add_note(self, note):
+        self.notes.append(note)
+
+    def take_note(self):
+        """the note home shows now: the most recent; shown once, then a line of the log (FR-026).
+        The others wait, one at a time"""
+        if not self.notes:
+            return None
+        n = max(self.notes, key=lambda x: x.time)
+        self.notes.remove(n)
+        self.log.insert(0, n.as_json())
+        del self.log[LOG_KEEP:]
+        return n
+
+    def waiting(self):
+        return max(self.notes, key=lambda x: x.time) if self.notes else None
+
+    # ------------------------------------------------------------ needs (FR-023)
+
+    def cooling(self, c, now):
+        e = self.needs.get(c)
+        return bool(e and e.get("until", 0) > now)
+
+    def raise_need(self, chars, now):
+        """the need was offered: unanswered, it rests REASK_DAYS (a declined one more, below)"""
+        for c in chars:
+            e = self.needs.setdefault(c, {"until": 0, "declines": 0})
+            e["raised"] = now
+            e["until"] = max(e.get("until", 0), now + REASK_DAYS * DAY)
+
+    def decline_need(self, chars, now):
+        for c in chars:
+            e = self.needs.setdefault(c, {"until": 0, "declines": 0})
+            e["declines"] = e.get("declines", 0) + 1
+            e["until"] = now + (REASK_DAYS_TWICE if e["declines"] >= 2 else REASK_DAYS) * DAY
+
+    def answer_need(self, chars):
+        """the person went into the play: the need starts over"""
+        for c in chars:
+            self.needs.pop(c, None)
+
+
+# ---------------------------------------------------------------- measured events (FR-021)
+
+def adapt_event(state, adapts):
+    """a progress note's measure (a): the adaptation in use, kept because it read the held-back real
+    samples better. adapts: client.Cli.adaptations() ({'current': {time, before, after, ...}}).
+    The first look only notes what is there (seeds), so an old adaptation is never news. -> a Note
+    or None; moves state.seen_adapt"""
+    cur = (adapts or {}).get("current")
+    t = cur.get("time") if cur else None
+    if state.seen_adapt is None:
+        state.seen_adapt = t if t is not None else 0
+        return None
+    if t is None or t <= state.seen_adapt:
+        if t is not None:
+            state.seen_adapt = max(state.seen_adapt, t)
+        return None
+    state.seen_adapt = t
+    gain = gain_phrase(cur.get("before"), cur.get("after"))
+    if gain is None:
+        return None
+    return Note("recognizer", NOTE_RECOGNIZER.format(gain=gain), time_=float(t))
+
+
+def font_event(state, sigs, now=None):
+    """a progress note's measure (b): characters that entered the font in the person's own hand, or whose
+    chosen version changed. sigs: {char: signature} of the characters the font draws from their own
+    letters. The first look only seeds. -> a Note or None; moves state.font_sigs"""
+    if sigs is None:
+        return None
+    if state.font_sigs is None:
+        state.font_sigs = dict(sigs)
+        return None
+    before = state.font_sigs
+    entered = sorted((c for c in sigs if c not in before), key=ord)
+    changed = sorted((c for c in sigs if c in before and sigs[c] != before[c]), key=ord)
+    state.font_sigs = dict(sigs)
+    if not entered and not changed:
+        return None
+    text = NOTE_LETTERS_BOTH if entered and changed else NOTE_LETTERS_NEW if entered else NOTE_LETTERS_CHANGED
+    shown = (entered + [c for c in changed if c not in entered])[:8]
+    return Note("letters", text, shown, time_=time.time() if now is None else now)
+
+
+def weak_chars(stats):
+    """the characters the recognizer reads clearly worse than the rest of the person's writing:
+    stats {char: (samples, wrong)} -> at most WEAK_CHARS, worst first. Too few characters to compare, none"""
+    rows = {c: (n, w) for c, (n, w) in stats.items() if n >= WEAK_MIN_N and c.strip()}
+    if len(rows) < 6:
+        return []
+    rates = sorted(w / n for n, w in rows.values())
+    mid = rates[len(rates) // 2]
+    out = [(w / n, c) for c, (n, w) in rows.items() if w / n >= WEAK_MIN_RATE and w / n >= WEAK_FACTOR * mid]
+    out.sort(key=lambda x: (-x[0], x[1]))
+    return [c for _, c in out[:WEAK_CHARS]]
+
+
+# ---------------------------------------------------------------- greeting and invitation
+
+def part_of(now):
+    h = time.localtime(now).tm_hour
+    return "morning" if 5 <= h < 12 else "day" if 12 <= h < 18 else "evening" if 18 <= h < 23 else "night"
+
+
+def away_of(last, now):
+    if last is None:
+        return None
+    d = now - last
+    return "again" if d < 3 * DAY else "back" if d < 21 * DAY else "longer"
+
+
+def greeting(last_open, now, last_id=None, guest=False, rng=None):
+    """-> (id, text): varies with the time of day and the time away, differs from the last one shown
+    where there is anything to vary (FR-002)"""
+    rng = rng or random
+    if guest:
+        pool = [("guest%d" % i, t) for i, t in enumerate(GUEST)]
+    elif last_open is None:
+        pool = [("first%d" % i, t) for i, t in enumerate(FIRST)]
+    else:
+        key = (part_of(now), away_of(last_open, now))
+        pool = [("%s-%s-%d" % (key + (i,)), t) for i, t in enumerate(GREET[key])]
+    fresh = [p for p in pool if p[0] != last_id]
+    return rng.choice(fresh or pool)
+
+
+def chars_phrase(chars):
+    """q, y and z -> "q, y and z" """
+    cs = list(chars)
+    if len(cs) == 1:
+        return cs[0]
+    return ", ".join(cs[:-1]) + " and " + cs[-1]
+
+
+def invitation(state, now, weak=(), font_ready=True, first=False, guest=False, last_id=None, rng=None):
+    """the one invitation of home (FR-003) -> dict(id, door, text, reason, chars) or None (a guest has
+    the greeting and Write something only). From a need when there is one (FR-023, and the person
+    has not turned them off), else an open one that differs from the last."""
+    rng = rng or random
+    if guest:
+        return None
+    if state.needs_on and not first:
+        chars = [c for c in weak if not state.cooling(c, now)][:WEAK_CHARS]
+        if chars:
+            one = len(chars) == 1
+            return {"id": NEED_ID, "door": "need", "chars": tuple(chars), "reason": NEED_REASON,
+                    "text": NEED.format(chars=chars_phrase(chars), verb="is" if one else "are", them="it" if one else "them")}
+    pool = [o for o in OPEN if (not first or o[0] in FIRST_OPEN) and (font_ready or o[0] not in ("see", "nicer"))]
+    fresh = [o for o in pool if o[0] != last_id] or pool
+    i, door, text, reason = rng.choice(fresh)
+    return {"id": i, "door": door, "text": text, "reason": reason, "chars": ()}
+
+
+def door_hint(door_id, have):
+    """a door's phrase: what is behind it, or what it will hold when it opens"""
+    for i, name, phrase, empty in DOORS:
+        if i == door_id:
+            return phrase if have.get(door_id, True) else empty
+    return ""
+
+
+# ---------------------------------------------------------------- the prompts of Write something (FR-010, FR-011)
+
+PROMPT_KINDS = ("copy", "twister", "word", "list", "slow", "open")
+# what each kind asks, in words (the text of a copy or twister is the line itself)
+ASK = {"copy": "Copy this out, at your own pace.",
+       "twister": "A tongue twister to write out.",
+       "word": "Make up what it could mean.",
+       "list": "Make a little list.",
+       "slow": "Write these as slowly as you like.",
+       "open": "An open sheet. Write or draw whatever you like."}
+OPEN_PROMPT = ("open", "")
+
+
+def load_prompts(lang, root=None):
+    """[(kind, text)] of LANG/prompts/warm.txt (KIND<TAB>TEXT); the line itself for copy and
+    twister, the invitation for the others"""
+    from . import prompts as P
+    out = []
+    for line in P.read_lines(os.path.join(root or P.models_dir(), lang, "prompts", "warm.txt")):
+        if line.startswith("#") or "\t" not in line:
+            continue
+        kind, text = line.split("\t", 1)
+        if kind in PROMPT_KINDS:
+            out.append((kind, text.strip()))
+    return out
+
+
+def choose_prompt(prompts, weak=(), used=(), rng=None):
+    """one prompt: not one of the last shown, leaning to texts with the characters read worst (which
+    characters are weak, never what was written, FR-011)"""
+    rng = rng or random
+    pool = [p for p in prompts if p[1] not in set(used)] or list(prompts)
+    if not pool:
+        return OPEN_PROMPT
+    weak = set(weak)
+    if weak:
+        scored = [(sum(1 for c in p[1] if c in weak), p) for p in pool]
+        top = max(s for s, _ in scored)
+        if top:
+            pool = [p for s, p in scored if s == top]
+    return rng.choice(pool)
+
+
+# ---------------------------------------------------------------- adapting by itself (FR-028)
+
+def auto_adapt_due(state, plan, charging, idle_s, now, learning=True, guest=False):
+    """ask for an adaptation by itself: switched on, enough new real samples, the device charging and
+    idle, and not lately. plan: client.Cli.plan()"""
+    if guest or not learning or not state.auto_adapt or not plan or not charging:
+        return False
+    if idle_s < AUTO_IDLE_S or now - state.last_auto < AUTO_EVERY_DAYS * DAY:
+        return False
+    return (plan.get("train", 0) >= plan.get("min_train", 0) and plan.get("held", 0) >= plan.get("min_held", 0)
+            and plan.get("new", 0) >= AUTO_NEW_MIN)
+
+
+# ---------------------------------------------------------------- unsure words (FR-020)
+
+def unsure_words(text, why):
+    """the words of a neatened line the recognizer is unsure of: text the reading, why the per-character
+    list of the neaten reply (space-separated tokens, one per character); -> [(word index, word)]"""
+    toks = why.split(" ") if why else []
+    out, i, n = [], 0, 0
+    for wd in text.split(" "):
+        if wd:
+            seg = toks[i:i + len(wd)] if len(toks) >= i + len(wd) else []
+            if "low-confidence" in seg:
+                out.append((n, wd))
+            n += 1
+        i += len(wd) + 1
+    return out

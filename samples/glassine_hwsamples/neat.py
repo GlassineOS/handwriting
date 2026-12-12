@@ -42,10 +42,18 @@ class Neat:
     def __init__(self, rec, lang="en", session=SESSION):
         self.rec, self.lang, self.session = rec, lang, session
         self.done = {}              # line -> (key, {stroke index: [(x, y)]}, {stroke index: how}, text)
+        self.line = None            # the writing area's line height of the last run
+        self.why = {}               # line -> (text, WHY): which words of it the recognizer is unsure of (spec 011 FR-020)
         self.open = False
+
+    def neaten_why(self, strength):
+        """neatened at strength: (text, strokes, WHY), WHY as the recognizer's last neaten reply said it"""
+        text, res = self.rec.neaten(self.session, strength)
+        return text, res, getattr(self.rec, "why", "") or ""
 
     def run(self, strokes, units, area, strength, line, first):
         """-> ({stroke index: [(x, y)]}, {stroke index: how}, {line: text}) for every stroke"""
+        self.line = line
         by_line = lines(strokes, line, first)
         out, how, texts = {}, {}, {}
         for k, idx in sorted(by_line.items()):
@@ -55,10 +63,11 @@ class Neat:
                 # one session, begun again for each line (a begin replaces it)
                 self.rec.write(self.session, self.lang, units, area, [strokes[i] for i in idx])
                 self.open = True
-                text, res = self.rec.neaten(self.session, strength)
+                text, res, why = self.neaten_why(strength)
                 if strength >= 1 and text:
-                    text, res = self.rec.neaten(self.session, strength, text)
+                    text, res = self.rec.neaten(self.session, strength, text)   # (the first call's WHY: with TEXT no word is held back)
                 d = (key, {idx[n]: parse_points(p) for n, _, p in res}, {idx[n]: h for n, h, _ in res}, text)
+                self.why[k] = (text, why)
                 self.done[k] = d
             out.update(d[1])
             how.update(d[2])
@@ -66,6 +75,7 @@ class Neat:
         for k in list(self.done):
             if k not in by_line:
                 del self.done[k]
+                self.why.pop(k, None)
         return out, how, texts
 
     def close(self):
@@ -74,6 +84,7 @@ class Neat:
             self.rec.end(self.session)
         self.open = False
         self.done.clear()
+        self.why.clear()
 
 
 def pen_module():
