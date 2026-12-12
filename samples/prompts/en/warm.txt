@@ -1,0 +1,30 @@
+# Prompts of Write something (spec 011 FR-010): KIND<TAB>TEXT; copy and twister: the line is written out; word, list, slow: what the sheet asks. Nothing asks the person for anything about themselves (FR-011).
+copy	Hope is the thing with feathers that perches in the soul.
+copy	Tyger Tyger, burning bright, in the forests of the night.
+copy	I wandered lonely as a cloud that floats on high o'er vales and hills.
+copy	All the world's a stage, and all the men and women merely players.
+copy	Slow and steady wins the race.
+copy	A stitch in time saves nine.
+copy	Every cloud has a silver lining.
+copy	Still waters run deep.
+copy	The best way out is always through.
+copy	Quiet as a mouse, and twice as clever.
+twister	She sells sea-shells on the sea-shore.
+twister	Peter Piper picked a peck of pickled peppers.
+twister	How much wood would a woodchuck chuck if a woodchuck could chuck wood?
+twister	Red lorry, yellow lorry, red lorry, yellow lorry.
+twister	Betty Botter bought some butter, but she said, the butter's bitter.
+word	Flumbering: what could it mean?
+word	A glimmerjack: what is it, and what does it do?
+word	Snorfle (verb): write what it means.
+word	The quillow: describe it in a few lines.
+word	To be wumbled: what happens?
+list	Five names for a cat that does not exist.
+list	Six things a cloud could be, besides a cloud.
+list	Four names for colours nobody has seen yet.
+list	Five very small, very silly inventions.
+list	Three names for an island that is made of cheese.
+slow	Write a few lines, as slowly as you like, about a lighthouse on a grey sea.
+slow	Write three or four slow lines for a rainy window.
+slow	Take your time: a few lines for the moon, as it might be written on a postcard.
+open	

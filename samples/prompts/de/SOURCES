@@ -6,3 +6,4 @@ pangrams.txt	CC0-1.0	written for GlassineOS/handwriting (each covers a-z; togeth
 letters.txt	CC0-1.0	the Latin alphabet in both cases with the umlauts ä ö ü, Ä Ö Ü and ß
 digits.txt	CC0-1.0	the digits and the punctuation of German text: the full stop, comma, semicolon, colon, exclamation and question marks, apostrophe, hyphen, brackets, the German quotation marks „ “ ‚ ‘ » «, the en dash and €
 symbols.txt	CC0-1.0	written for GlassineOS/handwriting (the marks @ / & + # % _ = $ § alone and in email and web addresses on example domains, prices in €, percentages, hashtags, sums, snake_case names, dates and references to paragraphs)
+warm.txt	CC0-1.0	für GlassineOS/handwriting geschrieben (erfundene Wörter, Listen und ruhige Zeilen) und gemeinfreie Zeilen und Sprichwörter: Matthias Claudius (1779), Johann Wolfgang von Goethe (1780), überlieferte Sprichwörter und Zungenbrecher

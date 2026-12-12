@@ -255,7 +255,7 @@ class PromptsGerman(unittest.TestCase):
     def test_sets_sources_and_form(self):
         self.assertEqual(set(self.sets), set(P.SETS) | {P.OWN})
         files = {f.name for f in (ROOT / "prompts" / "de").glob("*.txt")}
-        self.assertEqual(files, {s + ".txt" for s in P.SETS})
+        self.assertEqual(files, {s + ".txt" for s in P.SETS} | {"warm.txt"})     # (and Write something's, spec 011)
         self.assertEqual(set(P.sources("de", root=str(self.dir))), files)
         for name in P.SETS:
             raw = (ROOT / "prompts" / "de" / (name + ".txt")).read_text(encoding="utf-8").split("\n")
@@ -1205,6 +1205,8 @@ class Pages(PagesBase):
 
     def test_first_start_and_decline(self):
         u = self.make()
+        self.assertEqual(u.page, "home")                       # the app opens on home (spec 011); the introduction is classic's
+        u.open_classic()
         self.assertEqual((u.page, u.wstep), ("wizard", "w-welcome"))
         u.wizard_next()
         self.assertEqual(u.wstep, "w-try")
@@ -2294,7 +2296,7 @@ class Guests(Case):
         u.close_done()
         u.open_writer(wid)
         self.settle(u, lambda: u.loaded)
-        self.assertEqual(u.page, "write")
+        self.assertEqual(u.page, "home")
         self.assertEqual(u.counts[1], 2)
         u.finish()
         self.settle(u, lambda: u.done and not u.done.get("busy"))
@@ -2344,7 +2346,7 @@ class Guests(Case):
         self.settle(u, lambda: u.done and not u.done.get("busy"))
         u.open_writer(wid)
         self.settle(u, lambda: u.loaded)
-        self.assertEqual(u.page, "write")                     # shown once
+        self.assertEqual(u.page, "home")                      # shown once
         u.go("donate")
         u.turn_on()
         self.assertEqual((u.wstep, u.gflow), ("g-age", "tab"))
@@ -2434,6 +2436,9 @@ class Window(Case):
             if not w or not app.ui.loaded:
                 return True
             u = app.ui
+            if u.page == "home" and not seen:            # the app opens on home; the introduction is classic's
+                u.open_classic()
+                return True
             if u.page == "wizard" and u.wstep == "w-welcome":
                 seen.append(w.stack.get_visible_child_name())
                 u.wizard_next()
