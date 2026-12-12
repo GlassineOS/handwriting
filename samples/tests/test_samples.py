@@ -31,6 +31,31 @@ sys.path.insert(0, str(ROOT))
 
 from glassine_hwsamples import APP_ID, client, flow, gen as GN, prompts as P, spot as SP  # noqa: E402
 
+def _cache_pencil():
+    """Scrapbook draws its edges and rules with the pencil (glassine_ui._hand): pure Python
+    noise, ~6x the cost of a plain line, and these tests draw every screen in every voice at
+    several sizes, many times over (the suite ran close to the CI's 600 s limit). The stroke is
+    a pure function of its arguments (the same call gives the same line, by the library's
+    contract), so remember it: the drawings come out byte for byte the same."""
+    try:
+        from glassine_ui import _hand
+    except Exception:           # no glassine_ui or GTK: the drawing tests skip themselves
+        return
+    import functools
+    plain = _hand.stroke
+
+    @functools.lru_cache(maxsize=None)
+    def memo(pts, lw, seed, wob, rough):
+        return tuple(plain(list(pts), lw, seed, wob, rough))
+
+    def stroke(pts, lw, seed, wob=1.0, rough=0.15):
+        return list(memo(tuple(map(tuple, pts)), lw, seed, wob, rough))
+
+    _hand.stroke = stroke
+
+
+_cache_pencil()
+
 BIN = str(Path(os.environ.get("HW_BIN") or ROOT.parent / "recognizer" / "glassine-handwriting").resolve())
 MKMODEL = ROOT.parent / "recognizer" / "tests" / "mkmodel.py"
 CHARSET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,;:!?'-() @/&+#%_=$"
@@ -3998,4 +4023,9 @@ class Split(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=1)
+    # a hang must end in Python stacks and show which test it is in: the CI sets
+    # HW_TEST_DUMP_AFTER (seconds) below its own limit, and the test names print as they run
+    if os.environ.get("HW_TEST_DUMP_AFTER"):
+        import faulthandler
+        faulthandler.dump_traceback_later(int(os.environ["HW_TEST_DUMP_AFTER"]), repeat=True)
+    unittest.main(verbosity=2 if os.environ.get("HW_TEST_DUMP_AFTER") else 1)
