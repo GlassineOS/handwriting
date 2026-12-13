@@ -234,7 +234,10 @@ their letters in the person's style where there are any (spec 007 FR-015).
   profile of the second (between the pen's centre lines; their boxes when they share no
   height band). It guards the distance: between the baseline and the x-height a pair never
   comes closer than its gap, or half the person's typical gap where that is smaller (a bar or
-  a hook may reach over the next letter, as the person writes it). The gap is the pair's
+  a hook may reach over the next letter, as the person writes it). A punctuation mark or a
+  symbol beside a character the person hasn't written it next to at least 3 times stands beside
+  the whole of it, never within its width: a hyphen isn't a fourth arm of an E, nor a full
+  stop a spot under a 9. The gap is the pair's
   median gap when written at least 3 times; else the value of its side shapes (the variants' sides grouped by
   profile: round, straight, diagonal, overhanging as in T, f, r, y); for a pair of side
   shapes seen too rarely as well, the person's typical gap, closer where the profiles leave

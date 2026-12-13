@@ -1130,6 +1130,24 @@ class RaisedMarks(unittest.TestCase):
                     seen += 1
         self.assertGreaterEqual(seen, 8)
 
+    def test_beside_the_whole(self):
+        """a mark never stands within its neighbour's width, whatever room there is above or
+        under it (a "=" in the open side of a c, a small letter under a "?")"""
+        gl = font_glyphs(self.e.model())
+        letter = self.sp["letter"]
+        for text in ("c=c", "r=o", "L=e", "T?a", "a?T", "y=L", "v?j"):
+            out, x = [], 0
+            for g in hb(self.ttf, text):
+                k = gl[g["g"]]
+                d = self.chars[k[1]]
+                v = d["variants"][d["slots"][k[2]] if k[0] == "step" else k[2]]
+                at = (x + g["dx"]) / 500 + letter / 2
+                xs = [at + p[0] for st in v["strokes"] for p in st]
+                out.append((min(xs), max(xs)))
+                x += g["ax"]
+            for a, b in zip(out, out[1:]):
+                self.assertGreater(b[0] - a[1], letter * 0.6 - 0.03, text)
+
 
 class Marks(unittest.TestCase):
     """the person's marks on the letter model (spec 003 FR-031) and one character learned again

@@ -21,7 +21,7 @@ jobs:
               py3-fonttools harfbuzz-utils fontconfig wayland-dev py3-jsonschema
             # the samples app draws with glassine_ui: the commit the packages build
             git clone -q https://github.com/GlassineOS/ui /tmp/ui
-            git -C /tmp/ui checkout -q 40a047be635e6d47426515b6703a3fe6c4a8dd7f
+            git -C /tmp/ui checkout -q d08bdd32985f32156b3a421984ea091c91a8f0a8
             make -C recognizer OUT=/tmp check
             # the bases of Autograph: Edu SA Beginner and Playwrite DE Grund as the packages fetch
             # them, their centre lines made and checked, then the font over each valid in all three styles

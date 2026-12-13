@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""How the app looks: the design's voice tokens on the shell's schemes (e-ink greys; the
-voice changes type, edges and rules), and the parts every page is made of. Everything is
-drawn with cairo and Pango through glassine_ui.paint, as the settings app draws."""
+"""How the app looks: the design's voice tokens on the scheme of this display (greys on
+e-ink, colours on a colour screen; the voice also changes type, edges and
+rules), and the parts every page is made of. Everything is drawn with cairo and Pango through
+glassine_ui.paint, as the settings app draws."""
 import re
 
 from glassine_ui import paint as PT, size as S, voices
