@@ -545,8 +545,11 @@ class Drawn(unittest.TestCase):
     """every screen of the warm app draws in each voice, upright and turned, its taps inside the window"""
 
     def test_warm_screens(self):
-        import cairo
         ui, _, _ = gui()
+        try:
+            import cairo
+        except ImportError as e:                # the package build checks without py3-cairo
+            self.skipTest("no cairo: %s" % e)
         for voice in ("white", "editorial", "stationery", "scrapbook"):
             for size in ((702, 936), (1248, 702)):
                 for sc in ui.WARM_SCREENS:
