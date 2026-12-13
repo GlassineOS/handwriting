@@ -216,7 +216,27 @@ static double clear_near(const struct hw_profile *pa, const struct hw_profile *p
 	return g < floor ? at + floor - g : at;
 }
 
-double hw_spacing_place(const struct hw_spacing *sp, unsigned a, const struct hw_profile *pa, double ma, int rc,
+/* a punctuation mark or a symbol: small ink that is lost where it stands within a letter's width */
+static int is_mark(unsigned c)
+{
+	if (c < 0x80) return c > ' ' && !(c >= '0' && c <= '9') && !((c | 32) >= 'a' && (c | 32) <= 'z');
+	return (c >= 0xa1 && c <= 0xbf && c != 0xaa && c != 0xb5 && c != 0xba) || (c >= 0x2010 && c <= 0x2027) ||
+	       (c >= 0x2030 && c <= 0x205e);
+}
+
+/* b at `at` right of a, moved right until all of it is floor beside all of a */
+static double clear_box(const struct hw_profile *pa, const struct hw_profile *pb, double at, double floor)
+{
+	double ar = -INFINITY, bl = INFINITY;
+	for (int k = 0; k < HW_PROF_BANDS; k++) {
+		if (!isnan(pa->r[k]) && pa->r[k] > ar) ar = pa->r[k];
+		if (!isnan(pb->l[k]) && pb->l[k] < bl) bl = pb->l[k];
+	}
+	double g = bl + at - ar;
+	return isfinite(g) && g < floor ? at + floor - g : at;
+}
+
+static double place(const struct hw_spacing *sp, unsigned a, const struct hw_profile *pa, double ma, int rc,
 			unsigned b, const struct hw_profile *pb, double mb, int lc)
 {
 	double gap = hw_spacing_gap(sp, a, pa, rc, b, pb, lc);
@@ -246,6 +266,19 @@ double hw_spacing_place(const struct hw_spacing *sp, unsigned a, const struct hw
 		if (x < g) g = x;
 	}
 	return g < floor ? at + floor - g : at;
+}
+
+double hw_spacing_place(const struct hw_spacing *sp, unsigned a, const struct hw_profile *pa, double ma, int rc,
+			unsigned b, const struct hw_profile *pb, double mb, int lc)
+{
+	double at = place(sp, a, pa, ma, rc, b, pb, mb, lc);
+	if (!is_mark(a) && !is_mark(b)) return at;
+	struct hw_pair kp = { a, b, 0, 0, 0 };
+	if (sp->npairs && bsearch(&kp, sp->pairs, sp->npairs, sizeof kp, cmp_pair)) return at;
+	/* letters nest in each other's open sides (the a under a T's bar); a mark there is not
+	 * seen: a hyphen is a fourth arm of the E, a full stop a spot under the 9. It stands
+	 * beside the whole of its neighbour, unless the person wrote the pair otherwise */
+	return clear_box(pa, pb, at, sp->letter * 0.6);
 }
 
 void hw_spacing_free(struct hw_spacing *sp)

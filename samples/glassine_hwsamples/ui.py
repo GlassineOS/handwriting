@@ -3325,9 +3325,9 @@ class Window(Gtk.ApplicationWindow):
         return self.z
 
     def replace(self):
-        """the factor and the text size again: drawn again when they changed"""
+        """the factor, the text size and the person's font again: drawn again when they changed"""
         t = S.read_text_size()
-        if self.place() or t != self.text:
+        if self.place() or t != self.text or S.read_font() != S.font_choice():
             self.text = t
             self.geom = None
             self.redraw()
@@ -3336,7 +3336,7 @@ class Window(Gtk.ApplicationWindow):
     def watch(self):
         """the session's output-scale and the text size: a change is read again"""
         self.mons = []
-        for path in (S.output_scale_path(), S.text_size_path()):
+        for path in (S.output_scale_path(), S.text_size_path(), S.font_path()):
             if path:
                 m = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, None)
                 m.connect("changed", lambda *a: self.replace())

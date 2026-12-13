@@ -352,8 +352,30 @@ def variant_middle(var):
     return sx / sw if sw > 0 else float("nan")
 
 
+def _is_mark(ch):
+    """spacing.c is_mark: a punctuation mark or a symbol"""
+    c = ord(ch)
+    if c < 0x80:
+        return c > 0x20 and not ch.isalnum()
+    return (0xa1 <= c <= 0xbf and c not in (0xaa, 0xb5, 0xba)) or 0x2010 <= c <= 0x2027 or 0x2030 <= c <= 0x205e
+
+
 def place(sp, a, va, b, vb):
-    """spacing.c hw_spacing_place: where b's left edge goes, right of a's: the letters'
+    """spacing.c hw_spacing_place: _place; a mark stands beside the whole of its neighbour, unless
+    the person wrote the pair otherwise"""
+    at = _place(sp, a, va, b, vb)
+    if not (_is_mark(a) or _is_mark(b)) or any(p[0] == a and p[1] == b for p in sp.get("pairs", [])):
+        return at
+    ar = [x for x in _prof(va)[1] if _ok(x)]
+    bl = [x for x in _prof(vb)[0] if _ok(x)]
+    if not ar or not bl:
+        return at
+    g, floor = min(bl) + at - max(ar), sp.get("letter", 0.15) * 0.6
+    return at + floor - g if g < floor else at
+
+
+def _place(sp, a, va, b, vb):
+    """spacing.c place: where b's left edge goes, right of a's: the letters'
     middles at the pair's distance (or the two characters' reaches), guarded by the gap
     between the baseline and the x-height; at the gap without a distance, clear of ink near
     the other's height"""
