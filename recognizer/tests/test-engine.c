@@ -184,6 +184,51 @@ static void test_adapt_choose(void)
 	CHECK(hw_adapt_choose(0.30, 9, 0.30, 0) == HW_ADAPT_NONE, "no lines, not better");
 }
 
+static struct hw_adapt_parts parts(size_t tc, size_t te, size_t lc, size_t le, size_t en_c, size_t en_e, size_t de_c, size_t de_e)
+{
+	struct hw_adapt_parts p = { 0 };
+	p.tchars = tc; p.terr = te; p.lchars = lc; p.lerr = le;
+	p.nlang = 2;
+	snprintf(p.lang[0], sizeof p.lang[0], "en"); p.lc[0] = en_c; p.le[0] = en_e;
+	snprintf(p.lang[1], sizeof p.lang[1], "de"); p.lc[1] = de_c; p.le[1] = de_e;
+	return p;
+}
+
+static void test_adapt_keep(void)
+{
+	/* in use: text 5.0 % (en 4 %, de 7 %), single characters 10 % */
+	struct hw_adapt_parts use = parts(3000, 150, 100, 10, 2000, 80, 1000, 70), c, best;
+	const char *why;
+	c = parts(3000, 150, 100, 4, 2000, 80, 1000, 70);
+	CHECK(hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "rule ok"), "single characters better, text equal: kept");
+	c = parts(3000, 155, 100, 10, 2000, 82, 1000, 73);
+	CHECK(!hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "rule no-gain"), "worse text within the margin and no gain: not kept");
+	c = parts(3000, 155, 100, 6, 2000, 82, 1000, 73);
+	CHECK(hw_adapt_keep(&c, &use, NULL, &why), "text 0.17 points worse, single characters better: kept");
+	c = parts(3000, 160, 100, 1, 2000, 82, 1000, 78);
+	CHECK(!hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "rule text"), "text 0.33 points worse: not kept");
+	c = parts(3000, 150, 100, 1, 2000, 70, 1000, 80);
+	CHECK(!hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "rule lang:de"), "German text 1 point worse although total text equal: not kept");
+	c = parts(3000, 145, 100, 11, 2000, 70, 1000, 70);
+	CHECK(hw_adapt_keep(&c, &use, NULL, &why), "text better, single characters 1 point worse (within the margin): kept");
+	c = parts(3000, 145, 100, 13, 2000, 70, 1000, 70);
+	CHECK(!hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "rule lone"), "single characters 3 points worse: not kept");
+	/* the best so far counts, not only the last one: no creep over many small losses */
+	best = parts(3000, 120, 100, 10, 2000, 60, 1000, 60);
+	use = parts(3000, 125, 100, 10, 2000, 64, 1000, 61);
+	c = parts(3000, 130, 100, 10, 2000, 66, 1000, 64);
+	CHECK(!hw_adapt_keep(&c, &use, &best, &why) && !strcmp(why, "rule text"), "0.33 above the best text although only 0.17 above the last: not kept");
+	/* too few held-back characters: the plain rule, total error against the head in use */
+	use = parts(100, 10, 5, 1, 100, 10, 0, 0);
+	c = parts(100, 9, 5, 1, 100, 9, 0, 0);
+	CHECK(hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "plain ok"), "few held back: lower total error kept");
+	c = parts(100, 10, 5, 1, 100, 10, 0, 0);
+	CHECK(!hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "plain no-gain"), "few held back: equal total error not kept");
+	use = parts(3000, 150, 0, 0, 2000, 80, 1000, 70);
+	c = parts(3000, 140, 0, 0, 2000, 70, 1000, 70);
+	CHECK(hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "plain ok"), "no single characters held back: plain rule");
+}
+
 static void test_ctc(void)
 {
 	enum { T = 12, C = 5 };
@@ -1414,6 +1459,7 @@ int main(int argc, char **argv)
 	test_features(dir, "features.json");
 	test_engine(dir, "tiny.json", tmp);
 	test_adapt_choose();
+	test_adapt_keep();
 	test_ctc();
 	test_head_grad();
 	test_words(tmp);

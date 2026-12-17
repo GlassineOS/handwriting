@@ -162,6 +162,7 @@ struct item {
 	int lab[HW_MAX_LABELS];
 	int L;
 	unsigned cp[HW_MAX_LABELS];
+	char lang[36];                  /* the sample's language (held-back items: the keep rule's parts) */
 };
 
 static void items_free(struct item *it, size_t n)
@@ -189,6 +190,81 @@ static double cer(const struct hw_head *h, const struct hw_model *m, const struc
 	return tot ? (double)err / (double)tot : 1.0;
 }
 
+static double rate(size_t e, size_t n) { return n ? (double)e / (double)n : 0; }
+
+/* a head's result on the held-back items, in the keep rule's parts */
+static void parts_of(const struct hw_head *h, const struct hw_model *m, const struct item *it, size_t n,
+		     struct hw_adapt_parts *p)
+{
+	memset(p, 0, sizeof *p);
+	for (size_t i = 0; i < n; i++) {
+		float *lp = malloc((size_t)it[i].T * h->nclass * sizeof *lp);
+		if (!lp) continue;
+		hw_head_forward(h, it[i].frames, it[i].T, lp, NULL, NULL);
+		int lab[HW_MAX_LABELS];
+		int L = hw_ctc_greedy(lp, it[i].T, (int)h->nclass, lab, HW_MAX_LABELS);
+		unsigned cp[HW_MAX_LABELS];
+		for (int k = 0; k < L; k++) cp[k] = m->charset[lab[k] - 1];
+		size_t e = hw_edit(it[i].cp, (size_t)it[i].L, cp, (size_t)L);
+		free(lp);
+		if (it[i].L == 1) { p->lchars++; p->lerr += e; continue; }
+		p->tchars += (size_t)it[i].L; p->terr += e;
+		int k;
+		for (k = 0; k < p->nlang && strcmp(p->lang[k], it[i].lang); k++) {}
+		if (k == p->nlang && k < HW_PARTS_LANGS) { snprintf(p->lang[k], sizeof p->lang[k], "%s", it[i].lang); p->nlang++; }
+		if (k < p->nlang) { p->lc[k] += (size_t)it[i].L; p->le[k] += e; }
+	}
+}
+
+static int keep_min(int which, int dflt)
+{
+	/* $GLASSINE_HANDWRITING_KEEP_MIN=LONE,TEXT,LANG replaces the counts (tests) */
+	const char *e = getenv("GLASSINE_HANDWRITING_KEEP_MIN");
+	int v[3] = { HW_KEEP_MIN_LONE, HW_KEEP_MIN_TEXT, HW_KEEP_MIN_LANG };
+	if (e && sscanf(e, "%d,%d,%d", &v[0], &v[1], &v[2]) == 3) return v[which];
+	return dflt;
+}
+
+int hw_adapt_keep(const struct hw_adapt_parts *c, const struct hw_adapt_parts *u, const struct hw_adapt_parts *b,
+		  const char **why)
+{
+	static char lw[48];
+	const char *w;
+	int keep;
+	if (!why) why = &w;
+	if ((int)c->lchars < keep_min(0, HW_KEEP_MIN_LONE) || (int)c->tchars < keep_min(1, HW_KEEP_MIN_TEXT)) {
+		keep = rate(c->terr + c->lerr, c->tchars + c->lchars) < rate(u->terr + u->lerr, u->tchars + u->lchars);
+		*why = keep ? "plain ok" : "plain no-gain";
+		return keep;
+	}
+	double tref = rate(u->terr, u->tchars), lref = rate(u->lerr, u->lchars);
+	if (b) {
+		double x = rate(b->terr, b->tchars), y = rate(b->lerr, b->lchars);
+		if (x < tref) tref = x;
+		if (y < lref) lref = y;
+	}
+	if (rate(c->terr, c->tchars) > tref + HW_KEEP_TEXT) { *why = "rule text"; return 0; }
+	for (int k = 0; k < c->nlang; k++) {
+		if ((int)c->lc[k] < keep_min(2, HW_KEEP_MIN_LANG)) continue;
+		double ref = -1;
+		for (int j = 0; j < u->nlang; j++) if (!strcmp(u->lang[j], c->lang[k])) ref = rate(u->le[j], u->lc[j]);
+		if (b) for (int j = 0; j < b->nlang; j++)
+			if (!strcmp(b->lang[j], c->lang[k]) && (ref < 0 || rate(b->le[j], b->lc[j]) < ref)) ref = rate(b->le[j], b->lc[j]);
+		if (ref >= 0 && rate(c->le[k], c->lc[k]) > ref + HW_KEEP_LANG) {
+			snprintf(lw, sizeof lw, "rule lang:%s", c->lang[k]);
+			*why = lw;
+			return 0;
+		}
+	}
+	if (rate(c->lerr, c->lchars) > lref + HW_KEEP_LONE) { *why = "rule lone"; return 0; }
+	if (!(rate(c->terr, c->tchars) < rate(u->terr, u->tchars) || rate(c->lerr, c->lchars) < rate(u->lerr, u->lchars))) {
+		*why = "rule no-gain";
+		return 0;
+	}
+	*why = "rule ok";
+	return 1;
+}
+
 /* the head's temperature fitted on items (calib.h); 0 when nothing could be fitted */
 static double fit_temp(const struct hw_head *h, const struct item *it, size_t n)
 {
@@ -209,6 +285,15 @@ out:
 	return t;
 }
 
+/* a new head starts from the head in use for this base model when there is one of the same shape,
+ * else it is the identity adapter on the base model (a new person, or another base model: its heads
+ * didn't load) */
+static void start_from_use(struct hw_head *h, const struct hw_lang *l)
+{
+	if (l->has_adapted > 0 && l->adapted.nparam == h->nparam && l->adapted.rank == h->rank && l->adapted.dim == h->dim)
+		memcpy(h->mem, l->adapted.mem, h->nparam * sizeof(float));
+}
+
 /* the adaptation in use, without a temperature (made before calibration), gets the one its
  * held-back samples give; the file is written again with it, nothing else changed */
 static int calibrate_current(const struct hw_lang *l, const char *rel, const char *cur, const struct item *he, size_t nhe)
@@ -224,6 +309,8 @@ static int calibrate_current(const struct hw_lang *l, const char *rel, const cha
 	free(bin);
 	return r;
 }
+
+#define HW_AVG_EPOCHS 2
 
 struct adam { float *m, *v; long step; };
 
@@ -274,7 +361,11 @@ static void train(struct hw_head *h, struct item *it, size_t n, const struct hw_
 	float *grad = calloc(P, sizeof *grad);
 	struct adam a = { calloc(P, sizeof(float)), calloc(P, sizeof(float)), 0 };
 	size_t *order = malloc(n * sizeof *order);
-	if (!grad || !a.m || !a.v || !order) goto out;
+	/* the new head is the mean of the weights over the last HW_AVG_EPOCHS epochs: the same cost, and
+	 * a head that varies much less with the order the samples came in */
+	float *avg = calloc(P, sizeof *avg);
+	long navg = 0;
+	if (!grad || !a.m || !a.v || !order || !avg) goto out;
 	for (size_t i = 0; i < n; i++) order[i] = i;
 	unsigned long long seed = 0x2545F4914F6CDD1DULL;
 	for (int ep = 0; ep < o->epochs; ep++) {
@@ -304,10 +395,16 @@ static void train(struct hw_head *h, struct item *it, size_t n, const struct hw_
 				a.v[p] = 0.999f * a.v[p] + 0.001f * grad[p] * grad[p];
 				h->mem[p] -= o->lr * (a.m[p] / b1c) / (sqrtf(a.v[p] / b2c) + 1e-8f);
 			}
+			if (ep >= o->epochs - HW_AVG_EPOCHS) {
+				navg++;
+				for (size_t p = 0; p < P; p++) avg[p] += (h->mem[p] - avg[p]) / (float)navg;
+			}
 		}
 		if (o->verbose > 1) fprintf(stderr, "epoch %d loss %.4f\n", ep, eploss / (double)n);
 	}
 out:
+	if (avg && navg && !*aborted) memcpy(h->mem, avg, P * sizeof *avg);
+	free(avg);
 	free(grad); free(a.m); free(a.v); free(order);
 }
 
@@ -579,7 +676,10 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		if (nx <= 0) continue;
 		usable++;
 		/* a sample over several lines: one item per line, all held back or all training */
-		for (int j = 0; j < nx; j++) if (hw_held_back(es[i].meta.id)) he[nhe++] = xs[j]; else tr[ntr++] = xs[j];
+		for (int j = 0; j < nx; j++) {
+			snprintf(xs[j].lang, sizeof xs[j].lang, "%s", es[i].meta.lang);
+			if (hw_held_back(es[i].meta.id)) he[nhe++] = xs[j]; else tr[ntr++] = xs[j];
+		}
 	}
 	/* the kit's generated lines (spec 010): they teach, in addition to the real samples, at most
 	 * HW_KIT_CAP per real sample, and are never held back or checked on: only into tr, after the
@@ -635,12 +735,14 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 	double before = cer(inuse, m, he, nhe);
 	struct hw_head cand;
 	if (hw_head_init(&cand, &m->base, (uint32_t)o->rank)) { fail(o->lang, "out of memory"); goto out; }
+	start_from_use(&cand, l);
 	int aborted = 0;
 	if (o->measure) {
 		/* spec 010 SC-001: the held-back error of a head from the real samples alone and of one
 		 * from the real samples and the kit, from the same start; nothing is written */
 		struct hw_head real;
 		if (hw_head_init(&real, &m->base, (uint32_t)o->rank)) { fail(o->lang, "out of memory"); hw_head_free(&cand); goto out; }
+		start_from_use(&real, l);
 		train(&real, tr, ntr, o, &aborted);
 		if (!aborted) train(&cand, tr, ntot, o, &aborted);
 		if (!aborted) {
@@ -661,6 +763,7 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 	if (nk) {
 		if (hw_head_init(&real, &m->base, (uint32_t)o->rank)) { fail(o->lang, "out of memory"); hw_head_free(&cand); goto out; }
 		have_real = 1;
+		start_from_use(&real, l);
 		train(&real, tr, ntr, o, &aborted);
 	}
 	if (!aborted) train(&cand, tr, ntot, o, &aborted);
@@ -682,6 +785,19 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 	}
 	struct hw_adapt_info info = { m->hash, (uint32_t)o->rank, (uint32_t)ntr, (uint32_t)nhe, (float)after,
 				      (float)before, (int64_t)time(NULL), 0 };
+	/* the keep rule (spec 001 FR-009): the new head against the head in use and the best one kept
+	 * before it, measured again on the samples held back now */
+	struct hw_adapt_parts pc, pu, pb;
+	const char *why = "";
+	char bestp[4096];
+	struct hw_head bh;
+	struct hw_adapt_info bi;
+	parts_of(&cand, m, he, nhe, &pc);
+	parts_of(inuse, m, he, nhe, &pu);
+	hw_store_adaptation_path(bestp, sizeof bestp, lang, "best");
+	int have_best = !hw_adapt_load(bestp, m, &bh, &bi);
+	if (have_best) { parts_of(&bh, m, he, nhe, &pb); hw_head_free(&bh); }
+	int keep = hw_adapt_keep(&pc, &pu, have_best ? &pb : NULL, &why);
 	/* its calibration, on the same held-back samples it was checked on */
 	info.temp = (float)fit_temp(&cand, he, nhe);
 	cand.temp = info.temp;
@@ -705,25 +821,42 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		char srel[192];
 		snprintf(srel, sizeof srel, "%s/state", rel);
 		if (hw_store_replace(srel, buf, (size_t)n)) fail(o->lang, "can't write the run's state: %s", strerror(errno));
-		char line[256];
-		n = snprintf(line, sizeof line, "%lld %s %zu %zu %.4f %.4f kit %zu %zu%s\n", (long long)info.time,
-			     after < before ? "kept" : "rejected", ntr, nhe, before, after, used_kit, nk, fell_back ? " real-only" : "");
+		char line[320];
+		/* the fields up to `kit K N` are as they always were, and `real-only` is still last when present;
+		 * between them the keep rule: what decided, and the held-back text and single-character error of
+		 * the head in use and of the new one */
+		n = snprintf(line, sizeof line, "%lld %s %zu %zu %.4f %.4f kit %zu %zu gate %s text %.4f %.4f lone %.4f %.4f%s\n",
+			     (long long)info.time, keep ? "kept" : "rejected", ntr, nhe, before, after, used_kit, nk,
+			     why, rate(pu.terr, pu.tchars), rate(pc.terr, pc.tchars),
+			     rate(pu.lerr, pu.lchars), rate(pc.lerr, pc.lchars), fell_back ? " real-only" : "");
 		char lrel[192], lp[4096];
 		snprintf(lrel, sizeof lrel, "%s/log", rel);
 		if (!hw_store_path(lp, sizeof lp, lrel)) {
 			FILE *lf = fopen(lp, "ae");
 			if (lf) { fputs(line, lf); fclose(lf); chmod(lp, 0600); }
 		}
-		if (after < before) {
+		if (keep) {
 			size_t len;
 			char *bin = hw_adapt_serialize(&cand, &info, &len);
-			char crel[192], prel[192];
+			char crel[192], prel[192], brel[192];
 			snprintf(crel, sizeof crel, "%s/current", rel);
 			snprintf(prel, sizeof prel, "%s/previous", rel);
+			snprintf(brel, sizeof brel, "%s/best", rel);
 			struct stat st;
 			if (!stat(cur, &st)) rename(cur, prev);
 			ret = bin && !hw_store_replace(crel, bin, len) ? 1 : -1;
 			if (ret < 0) fail(o->lang, "can't write the adaptation: %s", bin ? strerror(errno) : "out of memory");
+			else {
+				/* `best`: the kept head with the lowest text error (not shown; the reference of the
+				 * next runs). When the one replaced was the better one and there is none yet, that one. */
+				double tc = rate(pc.terr, pc.tchars), tu = rate(pu.terr, pu.tchars), tb = have_best ? rate(pb.terr, pb.tchars) : 2;
+				if (tc < (tu < tb ? tu : tb) || (!have_best && l->has_adapted <= 0)) hw_store_replace(brel, bin, len);
+				else if (!have_best) {
+					size_t pl;
+					unsigned char *pbn = read_all(prev, &pl);
+					if (pbn) { hw_store_replace(brel, (const char *)pbn, pl); free(pbn); }
+				}
+			}
 			free(bin);
 		} else {
 			ret = 0;

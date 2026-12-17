@@ -152,17 +152,32 @@ included unless they pick them one by one.
   and whether it came from the ink or the character model). They are stored in the person's data directory, readable only by them.
   Adaptation runs while the device is idle and charging, or when the person asks for it
   in a client (spec 002) while the device charges; either way it is checked against a
-  held-back part of the person's own samples, kept only when it does better than the one
-  in use, and reported to the client that asked. Samples a base model was trained on
+  held-back part of the person's own samples and reported to the client that asked. A new
+  adaptation starts from the adaptation in use for that base model when there is one, and from
+  the base model alone when there is none (a new person, or a new base model). It is kept by the
+  **keep rule**, which judges the held-back samples in parts: ordinary text as a whole, the text of
+  each language that has enough held-back characters, and single characters (a sample whose text is
+  one character). The new adaptation is compared with the best result so far: for each part, the
+  better of the adaptation in use and the best one kept before it, both measured again on the
+  samples held back now. It is kept when its total text error is not worse than that by more than 0.2
+  points of character error, the text error of no judged language is worse by more than 0.4 points,
+  its single-character error is not worse by more than 1.5 points, and it is better than the
+  adaptation in use in total text or in single characters. The margins are set from the run-to-run
+  spread of a retraining on the same samples, so that a retraining's luck neither rejects a head
+  that is as good nor, over many retrainings, lets the error creep up (every comparison is with
+  the best so far, not only the last one). A part with too few held-back characters (single
+  characters: fewer than 40; total text: fewer than 500; a language: fewer than 200) is not
+  judged on its own; when single characters or total text are too few, the rule is plain: kept
+  only when its character error on all held-back samples is lower than that of the one in use. Samples a base model was trained on
   (FR-012) are not used by an adaptation for that model, neither to learn from nor to
   check against: the model records when its training data ends, and only samples
-  confirmed after that count, with the same minimum numbers; the previous adaptation stays available
-  to go back to. The adaptation belongs to the base model: a language that reads with another's
+  confirmed after that count, with the same minimum numbers; the adaptation a kept one replaced
+  (the previous one) stays available, and the person can go back to it in the settings app (FR-010). The adaptation belongs to the base model: a language that reads with another's
   base model (FR-006) adapts that one, from the samples of every language reading with it, and
   a language no base model reads has none; a failed adaptation always says why.
 - **FR-010**: Control: learning on or off (on by default); erase everything (samples and
   adaptation) in one action; counts per client; export and import of samples and
-  adaptation as one file, by the person only. These are offered by the settings app; the
+  adaptation as one file, by the person only, and going back to the previous adaptation (FR-009). These are offered by the settings app; the
   recognizer exposes them through its interface.
 - **FR-011**: Clients and samples: any client may ask for recognition; storing samples
   from a client follows the learning setting, and the per-client counts let the person
@@ -431,7 +446,7 @@ included unless they pick them one by one.
 
 Device-neutral; it needs a pen that reports positions over time.
 
-- **Failure modes:** a bad adaptation (caught by FR-009's check, with the previous one
+- **Failure modes:** a bad adaptation (caught by FR-009's keep rule, with the previous one
   kept); samples leaking from a private field (clients never send them; a host test per
   purpose); a slow engine (FR-004 budget; clients never wait on it, shell spec 006 FR-011).
 - **What it never touches:** the network, partitions, the boot chain, system files.

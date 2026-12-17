@@ -40,7 +40,7 @@ samples (FR-003), **When** the device is charging and idle, **Then** extra lines
 written in the background, and the recognizer's next adaptation learns from their real samples
 together with these lines. Their own writing is read better than adaptation from real samples alone
 would make it, and an adaptation made with these lines is kept only when it is (spec 001 FR-009's
-check on held-back real samples); otherwise the one from real samples alone is kept, if it passes.
+keep rule on held-back real samples); otherwise the one from real samples alone is kept, if it passes.
 
 ### Scenario 2 – Not enough samples yet (Priority: P1)
 
@@ -135,8 +135,7 @@ in your hand (spec 007 FR-035).
   back or used to check, and the style a kit's lines are written in is worked out without the
   held-back samples of the adaptation they are for (nor is any of them a text of a line); a tuned
   copy (spec 007 FR-038) is part of the style, so one tuned on any of them isn't used for the kit. The
-  adaptation is kept only when its character error on the held-back real samples is lower than that of
-  the head in use, as before. When there are generated lines, one from the real samples alone is made
+  adaptation is kept only by spec 001 FR-009's keep rule on the held-back real samples. When there are generated lines, one from the real samples alone is made
   as well, and the one with generated lines is kept only when its error on those samples is lower
   than that of the one from real samples alone; otherwise the one from real samples alone is kept,
   if it passes the check.

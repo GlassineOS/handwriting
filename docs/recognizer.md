@@ -1042,9 +1042,23 @@ the output layer; the encoder stays as shipped) on the person's samples. Samples
 the base model was trained on (confirmed at or before the time its file records, below) are left
 out: neither learned from nor held back, so a head learns only what the base model hasn't seen and
 its check isn't made on samples the base model already knows. Of the rest, one sample in five (by
-its id) is held back; the run keeps the new head only when its character error
-on the held-back samples is lower than that of the head in use (the base model's, or the current
-adaptation's). Then the current one becomes `previous`. A new head is calibrated on the same
+its id) is held back. A run starts from the head in use for this base model when there is
+one (its weights are the start; the same recipe, 5 epochs, and the mean of the weights over the
+last 2 epochs is the new head), and from the base model alone (the identity adapter) when
+there is none: a new person, or a new base model, whose heads don't apply. The run keeps the new head by the
+**keep rule** (spec 001 FR-009), on the held-back samples in parts: *text* (samples of more than
+one character), the text of each *language* (the sample's language, as stored, with at least 200 held-back characters), and
+*single characters* (samples of one character). References are the best of the head in use and the
+`best` head (the kept head with the lowest text error when it was kept, stored beside `current`,
+measured again on the samples held back now), per part. The new head is kept when text is at most
+0.2 points above its reference, every judged language at most 0.4 points above, single characters at
+most 1.5 points above, and it is lower than the head in use in text or in single characters (all errors
+are character errors in percent points). The margins are set from the run-to-run spread of this recipe
+retrained on the same samples. With fewer than 40 held-back single characters or fewer than 500
+held-back text characters the old rule applies: kept only when the error over all held-back samples is lower than the
+head in use's. Then the current one becomes `previous`, and the new head becomes `best` when its text
+error is lower than the old best's (`adaptation revert` swaps `current` and `previous` only; `best`
+is not shown). A new head is calibrated on the same
 held-back samples (Calibration) and keeps its temperature; when the run has nothing new to
 learn from, or the new head isn't kept, a head in use without a temperature (made before
 calibration) gets one from the held-back samples, nothing else in it changed. It needs 40 samples to learn from and 10
@@ -1052,6 +1066,13 @@ held back, runs only when something changed, and, unless `-f`, only while chargi
 stops when the charger is unplugged. With `-r` the person asked for it in a client (spec 002):
 charging is enough, and it runs at the lowest priority so the device stays usable. An adaptation belongs to one base model file (its hash is in
 the file); after a model update it is ignored until the next run.
+
+Each run (not a skipped one) appends a line to `adaptation/LANG/log`: `TIME kept|rejected TRAIN HELD
+ERROR_BEFORE ERROR_AFTER kit K N gate WHY text IN NEW lone IN NEW [real-only]`, the first fields as
+before (character error over all held-back samples, 0 to 1); `WHY` is `plain ok|no-gain` (the plain rule) or
+`rule ok|no-gain|text|lone|lang:XX`, and the last four numbers are the held-back error of text and of
+single characters for the head in use and the new head. A reader of the log takes the first
+nine fields and ignores what follows (`real-only`, when present, is still the last word).
 
 An adaptation is the base model's, so it is kept under the language that has the base model
 (`adaptation/en/`), and it learns from the samples of every language that reads with it: that
@@ -1088,7 +1109,7 @@ learns from them.
   counts are of real samples. When there are generated lines, a head from the real samples alone
   is trained too, from the same start, and the head with the lines is kept only when its error on
   the held-back samples is lower than that one's and lower than the head in use's; otherwise the
-  real-only head is kept if it is lower than the head in use's, else the run is rejected (`log`
+  real-only head is kept if the keep rule keeps it, else the run is rejected (`log`
   says `real-only` when the real-only head was the one considered). With no generated lines
   nothing changes: one head is trained. A run with generated lines takes about twice as long
   (two heads are trained). Lines the base model can't read, or whose text is a held-back sample's,

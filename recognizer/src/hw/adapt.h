@@ -49,6 +49,30 @@ int hw_held_back(const char *id);
 enum { HW_ADAPT_NONE, HW_ADAPT_REAL, HW_ADAPT_KIT };
 int hw_adapt_choose(double inuse, double real, double kit, int have_kit);
 
+/* The keep rule (spec 001 FR-009): the held-back samples judged in parts: text (samples of more
+ * than one character), the text of each language, and single characters. A head's result on them: */
+#define HW_PARTS_LANGS 8
+struct hw_adapt_parts {
+	size_t tchars, terr;            /* text: characters, errors */
+	size_t lchars, lerr;            /* single characters: samples, errors */
+	int nlang;
+	char lang[HW_PARTS_LANGS][36];
+	size_t lc[HW_PARTS_LANGS], le[HW_PARTS_LANGS];       /* text characters and errors per language */
+};
+/* margins in character error (fractions), and the held-back counts below which a part is not
+ * judged on its own */
+#define HW_KEEP_TEXT 0.002
+#define HW_KEEP_LANG 0.004
+#define HW_KEEP_LONE 0.015
+#define HW_KEEP_MIN_LONE 40
+#define HW_KEEP_MIN_TEXT 500
+#define HW_KEEP_MIN_LANG 200
+/* Whether `cand` is kept. `use` is the head in use, `best` the best one kept before (NULL: none), all
+ * measured on the same held-back samples; `why` (may be NULL) gets "plain" or "rule" followed by what decided:
+ * "ok", "no-gain", "text", "lone" or "lang:XX" (a static string). */
+int hw_adapt_keep(const struct hw_adapt_parts *cand, const struct hw_adapt_parts *use,
+		  const struct hw_adapt_parts *best, const char **why);
+
 /* An adaptation belongs to a base model, so to the language that has it: for a language reading
  * with another's base model (a layer) that language. hw_lang_base (recog.h); -1 when no base
  * model reads lang. */
