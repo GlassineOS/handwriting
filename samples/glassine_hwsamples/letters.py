@@ -544,8 +544,8 @@ def restore_space(sp, cw, ch, per_mm):
 
 class Writing:
     """what is open in My letters' writing pages: the spaces' ink, the page, the marked character, the layout; and the
-    pen on them. A stroke belongs to the space most of it lies in (FR-034); with a character marked, only its space
-    takes the pen. Toolkit-free: the window hands over what the pen reports and draws what this holds; every call
+    pen on them. A stroke belongs to the space most of it lies in (FR-034).
+    Toolkit-free: the window hands over what the pen reports and draws what this holds; every call
     that changes what is shown answers with the rectangle (x, y, w, h) to draw again, never the whole page when a
     stroke or a Clear changes a space."""
 
@@ -553,7 +553,7 @@ class Writing:
         self.chars = list(chars)
         self.book = Book(self.chars)
         self.first = 0                  # the index of the first character of the page shown
-        self.mark = None                # a written character opened to be written again (FR-035)
+        self.mark = None                # the written character the page was opened for: framed, nothing more (FR-035)
         self.grid = None                # the page's spaces (page_grid)
         self.per_mm = 0.0               # the px per millimetre samples are stored with (the app's units)
         self.mm = 0.0                   # the area's true px per millimetre on the panel: what the spaces are measured with
@@ -628,14 +628,10 @@ class Writing:
         sp = self.book.space(c)
         return bool(sp.strokes or sp.ids)
 
-    def takes_pen(self, c):
-        return self.mark is None or c == self.mark
-
     def clear_rect(self, c):
-        """the target of c's Clear: at the top right of the space; None when there is nothing to clear (or the space
-        doesn't take the pen)"""
+        """the target of c's Clear: at the top right of the space; None when there is nothing to clear"""
         r = self.space_rect(c)
-        if not r or not self.takes_pen(c) or not self.has(c):
+        if not r or not self.has(c):
             return None
         w, h = CLEAR_W * self.z, CLEAR_H * self.z
         return (r[0] + r[2] - w, r[1], w, h)
@@ -678,7 +674,7 @@ class Writing:
             self.tap, self.tap_ink = c, [point]
             return None
         c = self.char_at(x, y)
-        if not c or not self.takes_pen(c):
+        if not c:
             return None
         self._start(c, point)
         return (point[0] - 3, point[1] - 3, 6, 6)
@@ -721,7 +717,7 @@ class Writing:
         return sp.char, None
 
     def _settle(self):
-        """the stroke just written goes to the space most of it lies in, where that takes the pen: a pen that comes down
+        """the stroke just written goes to the space most of it lies in: a pen that comes down
         just beside a space's edge would leave a stroke there that only the neighbour's Clear removes; -> its space"""
         sp, st = self.cur_space, self.cur
         r = self.space_rect(sp.char)
@@ -733,7 +729,7 @@ class Writing:
             if c:
                 inside[c] = inside.get(c, 0.0) + math.hypot(b[0] - a[0], b[1] - a[1])
         c = max(inside, key=inside.get, default=sp.char)
-        if c == sp.char or inside[c] <= inside.get(sp.char, 0.0) or not self.takes_pen(c):
+        if c == sp.char or inside[c] <= inside.get(sp.char, 0.0):
             return sp
         to = self.space_rect(c)
         sp.strokes = [s for s in sp.strokes if s is not st]

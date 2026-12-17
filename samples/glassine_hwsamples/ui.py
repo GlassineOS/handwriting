@@ -860,10 +860,6 @@ class UI:
         self.letters_load()
         self.redraw()
 
-    def letters_done(self):
-        """Done, after a character was written again: back to the overview, which shows it among the others"""
-        self.letters_to_all()
-
     def letters_clear(self, c):
         lb = self.lb
         if lb:

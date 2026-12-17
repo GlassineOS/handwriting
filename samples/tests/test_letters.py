@@ -607,10 +607,6 @@ class Pen(unittest.TestCase):
         # a letter of a that only reaches into b stays a's
         self.assertEqual(line([(bx - 80, by + 60), (bx + 20, by + 60)]), ("a", None))
         self.assertEqual((len(a.strokes), b.strokes), (1, []))
-        # with a marked, nothing goes to another space
-        w.mark = "a"
-        self.assertEqual(line([(bx - 5, by + 100), (bx + 50, by + 30)]), ("a", None))
-        self.assertEqual((len(a.strokes), b.strokes), (2, []))
 
     def test_only_the_pen_writes_on_a_dirty_rectangle_of_its_own_never_the_page(self):
         w = self.writing()
@@ -623,21 +619,17 @@ class Pen(unittest.TestCase):
         c, r = w.release(sx + 56, sy + 97, self.pt(sx + 56, sy + 97, 10))
         self.assertEqual((c, r), ("e", None))
 
-    def test_with_a_character_marked_only_its_space_takes_the_pen(self):
+    def test_with_a_character_marked_every_space_is_still_written_in_and_cleared(self):
         w = self.writing(mark="g")
-        for c in "abfhl":
+        for c in "ag":
             sx, sy, sw, sh = w.space_rect(c)
-            self.assertIsNone(w.press(sx + 60, sy + 100, self.pt(sx + 60, sy + 100)), c)
-            self.assertEqual(w.release(sx + 60, sy + 100), (None, None))
+            self.assertEqual(self.stroke(w, sx + 60, sy + 100)[0], (c, None))
+            self.assertEqual(len(w.book.space(c).strokes), 1)
+            x, y, cw, ch = w.clear_rect(c)
+            w.press(x + 5, y + 5, self.pt(x + 5, y + 5))
+            self.assertEqual(w.release(x + 5, y + 5)[0], c)
             self.assertEqual(w.book.space(c).strokes, [])
-        sx, sy, sw, sh = w.space_rect("g")
-        self.assertIsNotNone(w.press(sx + 60, sy + 100, self.pt(sx + 60, sy + 100)))
-        w.release(sx + 60, sy + 100)
-        self.assertEqual(len(w.book.space("g").strokes), 1)
-        # and the others have no Clear
-        w.book.space("h").ids = ["x"]
-        self.assertIsNone(w.clear_rect("h"))
-        self.assertIsNotNone(w.clear_rect("g"))
+        self.assertEqual(w.mark, "g")
 
     def test_clear_shows_only_where_there_is_something_and_acts_when_the_tap_lifts_on_it(self):
         w = self.writing()
@@ -1013,7 +1005,7 @@ class Pages(PagesBase):
         self.assertEqual((u.lb["view"], w.mark), ("write", None))
         self.assertIn("q", w.page_chars())
         u.letters_open_char("a")
-        u.letters_done()
+        u.letters_to_all()
         self.assertEqual((u.lb["view"], w.mark), ("all", None))
 
     def test_go_on_writing_leads_to_the_next_empty_place(self):

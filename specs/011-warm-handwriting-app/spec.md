@@ -290,7 +290,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   003), as the person's own ink, all scaled down by the same amount and set on shared baselines, in the
   order of the writing pages, on one page where the window has room. Characters not written yet are
   faint. Nothing is written in it. Tapping a character opens its writing page: an unwritten one ready to
-  write, a written one marked, with only that character's space taking the pen until the person goes back.
+  write, a written one marked so it is found at once. Every space of the page can be written in and cleared, as always.
   What was there before is replaced only by what they write after clearing it.
 - **FR-013**: "Which one is nicer?" is spec 003 Scenario 2 as a play on its own: two of the person's
   versions, ink only, one tap, "both fine" and "skip"; nothing is scored or ranked on screen. It runs
