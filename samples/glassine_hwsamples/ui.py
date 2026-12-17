@@ -754,12 +754,12 @@ class UI:
         wm.save()
         return W.LETTERS_NOLEARN
 
-    def letters_area(self, w, h, per_mm, z=1.0):
+    def letters_area(self, w, h, per_mm, z=1.0, mm=0.0):
         """the writing area's size: the spaces are laid out for it; a different layout is drawn again"""
         lb = self.lb
         if not lb:
             return False
-        ch = lb["w"].set_area(w, h, per_mm, z)
+        ch = lb["w"].set_area(w, h, per_mm, z, mm)
         if ch:
             self.letters_load()
         return ch
@@ -895,7 +895,7 @@ class UI:
             key = LT.ink_key(sp.strokes)
             if not sp.strokes or key in (sp.key, sp.queued):
                 continue
-            versions, why = LT.split_versions(sp.strokes, w.per_mm, c)
+            versions, why = LT.split_versions(sp.strokes, w.mm, c)
             if not versions:
                 sp.reason = why
                 continue
@@ -922,7 +922,7 @@ class UI:
             for c, versions, units, area, key, note, lang in todo:
                 sp = w.book.space(c)
                 kept, new, gone = LT.plan_store(sp.placed, versions)
-                res = wr.store_lone(c, lang, new, units, area, gone)
+                res = wr.store_lone(c, lang, [LT.one_width(v) for v in new], units, area, gone)
                 if not res["why"]:
                     ids = iter(res["ids"])
                     sp.placed = {**{i: v for i, v in kept}, **{next(ids): v for v in new}}
@@ -3069,6 +3069,7 @@ class Canvas(Gtk.DrawingArea):
         self.connect("button-release-event", self.on_release)
         self.connect("touch-event", self.on_touch)          # fingers don't write (palms rest on it)
         self.connect("size-allocate", lambda w, a: (self.pen_place(), self.letters_sync()))
+        self.mm = 0.0                   # millimetres of a design px on this display (Window.place), 0: unknown
         self.letters_timer = None
         self.pen_tried = False
         self.z = 1.0                        # design px per GTK px (Window.place): the paper's lines are LINE * z
@@ -3173,7 +3174,7 @@ class Canvas(Gtk.DrawingArea):
         """the area's size (or the display's) changed: the spaces are laid out again, the page drawn again"""
         if letters_writing(self.ui):
             a = self.get_allocation()
-            if a.width > 1 and self.ui.letters_area(a.width, a.height, self.per_mm(), self.z):
+            if a.width > 1 and self.ui.letters_area(a.width, a.height, self.per_mm(), self.z, self.z / self.mm if self.mm else 0.0):
                 self.queue_draw()
                 self.on_change()
 
@@ -3331,11 +3332,7 @@ class Canvas(Gtk.DrawingArea):
     def payload(self):
         """the strokes with one width for every point (pressure, tilt only when every point
         has them), the units with the scale and the report rate, and the area"""
-        pts = [p for s in self.strokes for p in s]
-        has_p = all(p[3] is not None for p in pts)
-        has_t = has_p and all(p[4] is not None and p[5] is not None for p in pts)
-        k = 6 if has_t else 4 if has_p else 3
-        strokes = [[p[:k] for p in s] for s in self.strokes]
+        strokes = LT.one_width(self.strokes)
         dts = [b[2] - a[2] for s in self.strokes for a, b in zip(s, s[1:]) if b[2] > a[2]]
         rate = round(1000 / statistics.median(dts)) if len(dts) >= 8 else 0
         units = "device:%s" % client.fmt(round(self.per_mm(), 4)) + (":%d" % rate if rate else "")
@@ -3376,6 +3373,8 @@ class Canvas(Gtk.DrawingArea):
         a = self.get_allocation()
         z = self.z
         if letters_writing(self.ui):
+            if not self.ui.lb["w"].grid:    # opened with the area's size unchanged: no size-allocate lays it out
+                self.letters_sync()
             HM.letters_grid(cr, self.ui, a.width, a.height, z)
             return True
         PT.fill(cr, 0, 0, a.width, a.height, t.paper)
@@ -3713,7 +3712,7 @@ class Window(Gtk.ApplicationWindow):
         z, mm = f / n, S.mm_per_px(f, dens)
         if (z, mm) != (self.z, self.mm):
             self.z, self.mm, self.geom = z, mm, None
-            self.canvas.z = z
+            self.canvas.z, self.canvas.mm = z, mm
             self.canvas.letters_sync()
             return True
         return False

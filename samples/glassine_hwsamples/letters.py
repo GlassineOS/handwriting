@@ -27,6 +27,7 @@ PAUSE_MS = 2500                   # after this long without a stroke the spaces 
 GAP_MM = 2.0                      # strokes this near sideways belong to one version
 WIDE_GAP_MM = 5.0                 # ... for the characters made of two marks side by side
 TWO_MARKS = "\"'„“”‚‘’"
+TAP_MM = 1.5                      # a pen that moves further than this from a Clear's press is writing
 RATIO = 1.5                       # a cut between versions must be this many times wider than any gap left inside one
 
 
@@ -218,6 +219,16 @@ def baseline(h):
 # ---------------------------------------------------------------- dividing a space's ink into versions
 
 
+def one_width(strokes):
+    """the strokes with one width for every point: pressure, and tilt, only when every point has them (a mouse has
+    neither)"""
+    pts = [p for s in strokes for p in s]
+    has_p = all(len(p) > 3 and p[3] is not None for p in pts)
+    has_t = has_p and all(len(p) > 5 and p[4] is not None and p[5] is not None for p in pts)
+    k = 6 if has_t else 4 if has_p else 3
+    return [[tuple(p[:k]) for p in s] for s in strokes]
+
+
 def extent(stroke):
     xs = [p[0] for p in stroke]
     return min(xs), max(xs)
@@ -315,7 +326,15 @@ def in_a_space(sample):
     ar = sample.get("area") or {}
     box = ar.get("box") or []
     line = ar.get("line") or 0
-    return len(box) == 4 and box[0] == 0 and line > 0 and box[2] > 0 and abs((box[3] - box[1]) - line) < 1e-6
+    if not (len(box) == 4 and box[0] == 0 and line > 0 and box[2] > 0 and abs((box[3] - box[1]) - line) < 1e-6):
+        return False
+    st = [s for s in sample.get("strokes") or [] if s]
+    if not st:
+        return True
+    # ink whose middle isn't in the space (the first version of these pages kept it in the page's px): its place is unknown
+    x0, y0, x1, y1 = ink_bounds(st)
+    high = (box[1] + BASELINE * line) / BASELINE
+    return 0 <= (x0 + x1) / 2 <= box[2] and 0 <= (y0 + y1) / 2 <= high
 
 
 def place_in_space(sample, cw, ch, per_mm):
@@ -536,12 +555,15 @@ class Writing:
         self.first = 0                  # the index of the first character of the page shown
         self.mark = None                # a written character opened to be written again (FR-035)
         self.grid = None                # the page's spaces (page_grid)
-        self.per_mm = 0.0
-        self.z = 1.0                    # design px per px of the area (the Clear targets are in design px)
+        self.per_mm = 0.0               # the px per millimetre samples are stored with (the app's units)
+        self.mm = 0.0                   # the area's true px per millimetre on the panel: what the spaces are measured with
+        self.z = 1.0                    # px of the area per design px (the Clear targets are in design px)
         self.size = (0, 0)
-        self.cur = None                 # the stroke being written
+        self.cur = None                 # the stroke being written (in its space's px)
+        self.last = None                # its last point, in the area's px
         self.cur_space = None
         self.tap = None                 # a pen or finger pressed on a Clear: its character, acts when it lifts there
+        self.tap_ink = None             # the pen's points since it went down on a Clear: a stroke once it moves on
 
     # ---- the page
 
@@ -560,10 +582,12 @@ class Writing:
     def page_chars(self):
         return self.chars[self.first:self.first + self.per_page]
 
-    def set_area(self, w, h, per_mm, z=1.0):
-        """the area the spaces are laid out in; -> True when the layout changed (the page is drawn again)"""
+    def set_area(self, w, h, per_mm, z=1.0, mm=0.0):
+        """the area the spaces are laid out in; mm: its true px per millimetre where that isn't per_mm;
+        -> True when the layout changed (the page is drawn again)"""
         per_mm = px_per_mm(per_mm)
-        g = page_grid(w, h, per_mm, pad=GRID_PAD * z)
+        self.mm = mm if mm > 0 else per_mm
+        g = page_grid(w, h, self.mm, pad=GRID_PAD * z)
         same = g == self.grid and (w, h) == self.size and z == self.z
         self.grid, self.per_mm, self.z, self.size = g, per_mm, z, (w, h)
         self.first = page_first(self.first, g.n)
@@ -612,7 +636,7 @@ class Writing:
         r = self.space_rect(c)
         if not r or not self.takes_pen(c) or not self.has(c):
             return None
-        w, h = CLEAR_W / self.z, CLEAR_H / self.z
+        w, h = CLEAR_W * self.z, CLEAR_H * self.z
         return (r[0] + r[2] - w, r[1], w, h)
 
     def clear_at(self, x, y):
@@ -630,44 +654,66 @@ class Writing:
 
     # ---- the pen
 
+    def _local(self, point):
+        """a point of the area in the px of the space being written in"""
+        r = self.space_rect(self.cur_space.char) or (0, 0)
+        return (point[0] - r[0], point[1] - r[1]) + tuple(point[2:])
+
+    def _start(self, c, point):
+        sp = self.book.space(c)
+        self.cur_space = sp
+        self.cur = [self._local(point)]
+        self.last = point
+        sp.strokes.append(self.cur)
+        sp.cleared = False
+        sp.reason = ""
+
     def press(self, x, y, point):
         """the pen goes down at x, y with point (a stroke's first point): on a Clear it is a tap, in a space that takes
         the pen it starts a stroke there; -> the rectangle to draw again, or None when nothing changed"""
         c = self.clear_at(x, y)
         if c:
-            self.tap = c
+            self.tap, self.tap_ink = c, [point]
             return None
         c = self.char_at(x, y)
         if not c or not self.takes_pen(c):
             return None
-        sp = self.book.space(c)
-        self.cur, self.cur_space = [point], sp
-        sp.strokes.append(self.cur)
-        sp.cleared = False
-        sp.reason = ""
-        r = self.space_rect(c)
-        return (point[0] - 3, point[1] - 3, 6, 6) if r else None
+        self._start(c, point)
+        return (point[0] - 3, point[1] - 3, 6, 6)
 
     def move(self, point):
-        """-> the rectangle the new piece of the stroke touches"""
+        """-> the rectangle the new piece of the stroke touches. A pen that went down on a Clear and moves on is
+        writing (a tall letter reaches there): the stroke starts where it went down"""
+        if self.tap and self.tap_ink:
+            self.tap_ink.append(point)
+            a = self.tap_ink[0]
+            if math.hypot(point[0] - a[0], point[1] - a[1]) < TAP_MM * self.mm:
+                return None
+            pts, c = self.tap_ink, self.tap
+            self.tap = self.tap_ink = None
+            self._start(c, pts[0])
+            self.cur.extend(self._local(p) for p in pts[1:])
+            self.last = point
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            return (min(xs) - 4, min(ys) - 4, max(xs) - min(xs) + 8, max(ys) - min(ys) + 8)
         if self.cur is None:
             return None
-        last = self.cur[-1]
-        self.cur.append(point)
+        last, self.last = self.last, point
+        self.cur.append(self._local(point))
         return (min(last[0], point[0]) - 4, min(last[1], point[1]) - 4, abs(point[0] - last[0]) + 8, abs(point[1] - last[1]) + 8)
 
     def release(self, x, y, point=None):
         """the pen lifts: a stroke ends (-> (character, None)), or a tap on a Clear acts when it lifts on it (-> (character,
         the rectangle drawn again)); (None, None) when nothing was going on"""
         if self.tap:
-            c, self.tap = self.tap, None
+            c, self.tap, self.tap_ink = self.tap, None, None
             if self.clear_at(x, y) == c:
                 return c, self.clear(c)
             return None, None
         if self.cur is None:
             return None, None
         if point is not None:
-            self.cur.append(point)
+            self.cur.append(self._local(point))
         sp, self.cur, self.cur_space = self.cur_space, None, None
         return sp.char, None
 
