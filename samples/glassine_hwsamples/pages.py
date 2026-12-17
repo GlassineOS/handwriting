@@ -1149,7 +1149,7 @@ def sample_detail(cr, ui, hits, w, h, y):
 GROUPS = (("Small letters", "abcdefghijklmnopqrstuvwxyz"), ("Capitals", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
           ("Digits and marks", "0123456789.,?!:;’-()\"&@/+#%_=$"))
 # what a language adds to them (its own letters and marks); nothing for English
-EXTRA = {"de": (("Small letters", "äöüß"), ("Capitals", "ÄÖÜ"), ("Digits and marks", "„“‚‘»«–€"))}
+EXTRA = {"de": (("Small letters", "äöüß"), ("Capitals", "ÄÖÜ"), ("Digits and marks", "„“‚‘»«€"))}
 
 
 def groups(lang):

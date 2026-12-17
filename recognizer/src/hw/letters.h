@@ -13,7 +13,7 @@
 				  * which a reader of version 1 would take for one of them alone */
 #define HW_LETTERS_VERSION_MIN 1 /* the oldest read (version 1 has no context rules) */
 #define HW_LETTERS_BUILD 20     /* how it is built: part of the inputs, so a change rebuilds it */
-#define HW_FONT_BUILD 3         /* how the font is made from it: part of its fingerprint, so a change makes it again */
+#define HW_FONT_BUILD 4         /* how the font is made from it: part of its fingerprint, so a change makes it again */
 #define HW_LETTERS_LATE_SHARE 0.8 /* a stroke longer than this of the rest of its character's ink is no late stroke */
 #define HW_LETTERS_TOUCH 0.1    /* a neighbour's stroke starting or ending this near (of a character's height) its ink is part of it */
 #define HW_LETTERS_FAVOURITE 2  /* a favourite variant is shown this many times as often (FR-031) */

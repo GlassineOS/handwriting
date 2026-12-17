@@ -4348,6 +4348,13 @@ int hw_letters_view(const struct hw_letters *L, struct hw_letters *out)
 			if (a->rule[r].var < a->nvar && map[a->rule[r].var] >= 0) { b->rule[b->nrules] = a->rule[r]; b->rule[b->nrules++].var = map[a->rule[r].var]; }
 		if (!b->nvar) b->covered = 0;
 	}
+	/* the long dashes are the hyphen's, longer (hw_base_glyphs): nobody tells them apart by hand, so one
+	 * written for them, at whatever height, isn't drawn where there is a hyphen */
+	const struct hw_base *B = hw_base_get();
+	const struct hw_letter *hy = letter_get(out, '-');
+	if (B && hy && hy->covered && hy->nvar)
+		for (size_t i = 0; i < out->n; i++)
+			if (hw_base_dash(B, out->l[i].cp) > 0) { out->l[i].covered = 0; out->l[i].nvar = 0; out->l[i].nrules = 0; }
 	return 0;
 }
 

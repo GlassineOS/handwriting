@@ -262,6 +262,32 @@ static int uniform(unsigned cp)
 	return 0;
 }
 
+static double char_width(const struct hw_base *B, unsigned cp)
+{
+	double lo = INFINITY, hi = -INFINITY;
+	for (size_t i = 0; i < B->n; i++)
+		for (size_t j = 0; B->c[i].cp == cp && j < B->c[i].nstrokes; j++)
+			for (size_t p = 0; p < B->c[i].s[j].n; p++) {
+				lo = fmin(lo, B->c[i].s[j].x[p]);
+				hi = fmax(hi, B->c[i].s[j].x[p]);
+			}
+	return hi > lo ? hi - lo : 0;
+}
+
+double hw_base_dash(const struct hw_base *B, unsigned cp)
+{
+	if (cp != 0x2013 && cp != 0x2014) return 0;
+	double w = char_width(B, '-'), d = char_width(B, cp);
+	return w > 0 && d > 0 ? fmin(fmax(d / w, 1.25), 4) : 0;
+}
+
+/* the person's own hyphen, the version the font draws most; NULL none */
+static const struct hw_variant *own_hyphen(const struct hw_letters *V)
+{
+	for (size_t i = 0; i < V->n; i++) if (V->l[i].cp == '-') return V->l[i].covered && V->l[i].nvar ? &V->l[i].var[0] : NULL;
+	return NULL;
+}
+
 int hw_base_glyphs(const struct hw_letters *V, const struct hw_base *B, struct hw_base_glyph **out, size_t *n)
 {
 	*out = NULL;
@@ -273,30 +299,37 @@ int hw_base_glyphs(const struct hw_letters *V, const struct hw_base *B, struct h
 	double k = m->cap > 1 ? m->cap / B->cap : 1;
 	double up = m->asc > 1 && B->asc > 1 ? (m->asc - 1) / (B->asc - 1) : 1;
 	double down = m->desc < 0 && B->desc < 0 ? m->desc / B->desc : 1;
+	const struct hw_variant *hy = own_hyphen(V);
 	size_t ng = 0;
 	for (size_t i = 0; i < B->n; i++) {
 		const struct hw_base_char *c = &B->c[i];
 		if (in_font(V, c->cp)) continue;
+		const double longer = hy ? hw_base_dash(B, c->cp) : 0;      /* > 0: the person's hyphen, that much longer */
+		const size_t ns = longer > 0 ? hy->nstrokes : c->nstrokes;
 		struct hw_base_glyph *o = &g[ng];
 		o->cp = c->cp;
 		struct hw_variant *v = &o->v;
-		v->s = calloc(c->nstrokes, sizeof *v->s);
+		v->s = calloc(ns, sizeof *v->s);
 		if (!v->s) { hw_base_glyphs_free(g, ng); return -1; }
-		v->nstrokes = c->nstrokes;
+		v->nstrokes = ns;
 		ng++;
 		double lo = INFINITY, hi = -INFINITY;
-		for (size_t j = 0; j < c->nstrokes; j++) {
-			size_t np = c->s[j].n;
+		for (size_t j = 0; j < ns; j++) {
+			size_t np = longer > 0 ? hy->s[j].n : c->s[j].n;
 			v->s[j].x = malloc(np * sizeof(double));
 			v->s[j].y = malloc(np * sizeof(double));
 			if (!v->s[j].x || !v->s[j].y) { hw_base_glyphs_free(g, ng); return -1; }
 			v->s[j].n = np;
 			for (size_t p = 0; p < np; p++) {
-				double x = c->s[j].x[p], y = c->s[j].y[p];
-				if (uniform(c->cp)) { x *= k; y *= k; }
-				else if (y > 1) y = 1 + (y - 1) * up;
-				else if (y < 0) y *= down;
-				x += m->slant * y;
+				double x, y;
+				if (longer > 0) { x = hy->s[j].x[p] * longer; y = hy->s[j].y[p]; }
+				else {
+					x = c->s[j].x[p]; y = c->s[j].y[p];
+					if (uniform(c->cp)) { x *= k; y *= k; }
+					else if (y > 1) y = 1 + (y - 1) * up;
+					else if (y < 0) y *= down;
+					x += m->slant * y;
+				}
 				v->s[j].x[p] = x;
 				v->s[j].y[p] = y;
 				if (x < lo) lo = x;

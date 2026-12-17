@@ -314,7 +314,8 @@ their letters in the person's style where there are any (spec 007 FR-015).
   base font: it maps every character of the base and the space; a covered character is
   drawn from the letter model, every other character from the base (or, with the generator,
   from the person's letters in their style: spec 007 FR-011), so no character falls
-  back to a system font. The base's letters are taken as pen strokes (their centre lines),
+  back to a system font. The dashes longer than the hyphen are the person's hyphen, at its height, drawn
+  longer, once the hyphen is covered. The base's letters are taken as pen strokes (their centre lines),
   so they are drawn like the person's: in the person's ink width (the pen's width on the
   writing paper they wrote their samples on, relative to their x-height), scaled to the
   person's line metrics (FR-007), in all three styles (FR-034); before the person has

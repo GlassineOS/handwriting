@@ -28,7 +28,7 @@ from glassine_hwsamples import client, flow, letters as LT, prompts as P  # noqa
 from test_samples import BIN, Case, Env, PagesBase  # noqa: E402
 
 # the board's groups (designs/handwriting/Letters.dc.html, groups()): the German alphabet, in its order
-BOARD_DE = ["abcdefghijklmnopqrstuvwxyzäöüß", "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ", "0123456789", ".,;:!?-–()„“\u2019/&@+=%€"]
+BOARD_DE = ["abcdefghijklmnopqrstuvwxyzäöüß", "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ", "0123456789", ".,;:!?-_()„“\u2019/&@#+=%€"]
 LANGS = sorted(os.listdir(ROOT / "prompts"))
 _ROOTS = []
 
@@ -107,7 +107,7 @@ class Lists(unittest.TestCase):
     def test_german_is_the_boards_alphabet_in_its_order(self):
         g = LT.groups("de", prompts_root())
         self.assertEqual(["".join(x) for x in g], BOARD_DE)
-        self.assertEqual(len(LT.flatten(g)), 89)
+        self.assertEqual(len(LT.flatten(g)), 90)
 
     def test_english_is_german_without_umlauts_and_sz_and_with_english_quotes(self):
         en = ["".join(x) for x in LT.groups("en", prompts_root())]
@@ -126,8 +126,10 @@ class Lists(unittest.TestCase):
             self.assertEqual(len(chars), len(set(chars)), lang)
             self.assertTrue(all(len(c) == 1 for c in chars), lang)
         both = LT.alphabet(["en", "de"], prompts_root())
-        self.assertLessEqual(len(both), 90)
+        self.assertLessEqual(len(both), 92)
         self.assertEqual(len(both), len(set(both)))
+        for c in "–—":                                                  # the hyphen's, longer: nobody tells them apart by hand
+            self.assertNotIn(c, both)
 
     def test_several_languages_are_the_union_in_group_order(self):
         both = LT.alphabet_groups(["de", "en"], prompts_root())      # (the order of the arguments is not the order of the result)
