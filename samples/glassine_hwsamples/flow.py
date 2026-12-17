@@ -456,6 +456,44 @@ class Writer:
             self.delete(old_id)
         return sh
 
+    def store_lone(self, char, lang, versions, units, area, old_ids=()):
+        """My letters (spec 011 FR-034, FR-035): each version of one character written on its own in a space is
+        kept as an ordinary prompted sample of that character, marked careful, its strokes as written. A check that
+        fails does not ask: the space says which character it is, so the sample is kept as spec 003 FR-007 says.
+        The space's old samples (old_ids) go only once every new one is kept; if one can't be kept, the new ones
+        are taken back and the old ones stay. -> {"ids": [kept], "why": "" | why nothing was kept}"""
+        new, why = [], ""
+        for strokes in versions:
+            p = P.Prompt(char, "letters", lang, written="careful")
+            sh = None
+            for keep in (False, True):
+                self.rec.write(SESSION, lang, units, area, strokes)
+                try:
+                    reading = self.rec.read(SESSION) if not keep else sh.reading
+                    if sh is None:
+                        sh = Shown(p, strokes, units, area, reading or [], "kept", unread=reading is None)
+                    self._store(sh, keep=keep)
+                finally:
+                    self.rec.end(SESSION)
+                if sh.status != "check":
+                    break
+            if sh.sample_id:
+                new.append(sh)
+            else:
+                why = sh.why or "not-kept"
+                break
+        if why:
+            keep_ids = set(old_ids)             # a new sample the very ink of an old one is the old one: it stays
+            for sh in new:
+                if sh.sample_id in keep_ids:
+                    sh.sample_id = None
+                self._take_back(sh)
+            return {"ids": [], "why": why}
+        for oid in old_ids:
+            if oid not in {sh.sample_id for sh in new}:
+                self.delete(oid)
+        return {"ids": [sh.sample_id for sh in new], "why": ""}
+
     def _carry_version_marks(self, old_id, new_id):
         """the marks on a character's ways stay (FR-033): the old sample's way-out and
         favourite marks go to the new one; its own out marks go with it"""

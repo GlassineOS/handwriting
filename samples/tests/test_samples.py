@@ -256,7 +256,7 @@ class PromptsGerman(unittest.TestCase):
     def test_sets_sources_and_form(self):
         self.assertEqual(set(self.sets), set(P.SETS) | {P.OWN})
         files = {f.name for f in (ROOT / "prompts" / "de").glob("*.txt")}
-        self.assertEqual(files, {s + ".txt" for s in P.SETS} | {"warm.txt"})     # (and Write something's, spec 011)
+        self.assertEqual(files, {s + ".txt" for s in P.SETS} | {"warm.txt", "alphabet.txt"})     # (and Write something's, spec 011, and My letters')
         self.assertEqual(set(P.sources("de", root=str(self.dir))), files)
         for name in P.SETS:
             raw = (ROOT / "prompts" / "de" / (name + ".txt")).read_text(encoding="utf-8").split("\n")

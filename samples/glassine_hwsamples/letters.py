@@ -1,0 +1,676 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""My letters (spec 011 FR-009, FR-031, FR-034, FR-035): the person's alphabet, written on roomy
+writing pages and shown on an overview. Toolkit-free: the lists, whether the alphabet is full,
+the pages' layout, the division of a space's ink into its versions, where a stored sample sits in
+a space again, and the overview's scale. letters pages (home.py) and the window (ui.py) draw and
+act on what this decides.
+
+A space is written with up to three versions of one character side by side. Each version is stored as
+an ordinary prompted sample of that one character (spec 002 FR-007), `careful`, its strokes as
+written (never scaled) in the space's own coordinates: the area of the sample is the space, its
+line the space's height, so the guide the recognizer assumes (two thirds of a line from the top,
+docs/recognizer.md, Size) is the dashed baseline the page draws."""
+
+import math
+import os
+
+from . import prompts as P
+
+ALPHABET_FILE = "alphabet.txt"
+MIN_VERSIONS = 3                  # lone samples that fill a place: as many as make a character covered (spec 003 FR-007)
+MAX_VERSIONS = 3                  # a space yields up to three
+PER_PAGE = 12                     # a writing page: 3 x 4, turned 4 x 3
+MIN_W_MM, MIN_H_MM = 45.0, 35.0   # a space measured on the panel, at least (FR-034)
+BASELINE = 2.0 / 3.0              # the baseline's place in a space: where the recognizer assumes the guide
+DEFAULT_PER_MM = 1 / 0.224        # a screen whose size isn't known: glassine_ui.size's fallback, a design px at Default is 0.224 mm
+PAUSE_MS = 2500                   # after this long without a stroke the spaces written are stored
+GAP_MM = 2.0                      # strokes this near sideways belong to one version
+WIDE_GAP_MM = 5.0                 # ... for the characters made of two marks side by side
+TWO_MARKS = "\"'„“”‚‘’"
+RATIO = 1.5                       # a cut between versions must be this many times wider than any gap left inside one
+
+
+# ---------------------------------------------------------------- the lists
+
+
+def groups(lang, root=None):
+    """the characters of a language's alphabet, one list per group (small letters, capitals, digits, the marks)"""
+    base = os.path.join(root or P.models_dir(), lang)
+    lines = P.read_lines(os.path.join(base, "prompts", ALPHABET_FILE)) or P.read_lines(os.path.join(base, ALPHABET_FILE))
+    out = []
+    for line in lines:
+        if line.startswith("#"):
+            continue
+        out.append([c for c in line if not c.isspace()])
+    return out
+
+
+def alphabet_groups(langs, root=None):
+    """the alphabet of the languages in use: each group the union of the languages' groups (English first, then
+    the others by name), every character once, in the order of its first appearance"""
+    order = sorted({P.base_lang(l) for l in langs}, key=lambda x: (x != "en", x))
+    per = [groups(l, root) for l in order]
+    out = []
+    for i in range(max((len(g) for g in per), default=0)):
+        seen, grp = set(), []
+        for g in per:
+            for c in g[i] if i < len(g) else []:
+                if c not in seen:
+                    seen.add(c)
+                    grp.append(c)
+        out.append(grp)
+    return out
+
+
+def flatten(groups_):
+    """the groups as one list, in the order of the writing pages, no character twice"""
+    seen, out = set(), []
+    for g in groups_:
+        for c in g:
+            if c not in seen:
+                seen.add(c)
+                out.append(c)
+    return out
+
+
+def alphabet(langs, root=None):
+    """the alphabet as one list, in the order of the writing pages, no character twice"""
+    return flatten(alphabet_groups(langs, root))
+
+
+def languages_in_use(state, available):
+    """the prompt languages of this writer: the one chosen and those it was written in, among the languages the
+    app has prompts for"""
+    have = {P.base_lang(l) for l in available}
+    used = {P.base_lang(l) for l in getattr(state, "langs", {})} | {P.base_lang(state.lang)}
+    return sorted(used & have, key=lambda x: (x != "en", x)) or sorted(have, key=lambda x: (x != "en", x))[:1]
+
+
+def lang_of(char, state_lang, langs, root=None):
+    """the language a character's sample is written to: the writer's own when its alphabet has the character,
+    else the first language that has it"""
+    mine = P.base_lang(state_lang)
+    for l in [mine] + [x for x in sorted(langs, key=lambda x: (x != "en", x)) if x != mine]:
+        if any(char in g for g in groups(l, root)):
+            return l
+    return mine or "en"
+
+
+# ---------------------------------------------------------------- what is written, and whether it is full
+
+
+def lone_counts(rows, chars=None):
+    """{character: lone samples}: the samples of one character on its own, written anywhere in the app (FR-031).
+    rows: [(id, time, text)] or the recognizer's listing"""
+    out = {}
+    for r in rows:
+        text = r[-1] if len(r) == 3 else r[4]
+        if len(text) == 1 and (chars is None or text in chars):
+            out[text] = out.get(text, 0) + 1
+    return out
+
+
+def written(counts, c):
+    """a character shows in the person's hand: one lone sample is enough to see it"""
+    return counts.get(c, 0) >= 1
+
+
+def filled(counts, c):
+    """a place is filled: as many lone samples as make the character covered (spec 003 FR-007)"""
+    return counts.get(c, 0) >= MIN_VERSIONS
+
+
+def is_full(chars, counts):
+    """the alphabet is full when every character's place is filled (FR-031). counts: {character: lone samples},
+    from lone_counts()"""
+    return bool(chars) and all(filled(counts, c) for c in chars)
+
+
+def nothing_written(chars, counts):
+    return not any(written(counts, c) for c in chars)
+
+
+def first_empty(chars, counts):
+    """the index of the first character whose place isn't filled; None when the alphabet is full"""
+    for i, c in enumerate(chars):
+        if not filled(counts, c):
+            return i
+    return None
+
+
+# ---------------------------------------------------------------- the writing pages
+
+
+def px_per_mm(per_mm):
+    """a panel's px per millimetre; 0 and the 1.0 a toolkit answers for a screen it knows nothing about: the default"""
+    return DEFAULT_PER_MM if not per_mm or per_mm <= 1.0 else float(per_mm)
+
+
+class Grid:
+    """the spaces of a writing page laid out in a w x h area: cols x rows spaces of cw x ch"""
+
+    def __init__(self, cols, rows, cw, ch, ox=0.0):
+        self.cols, self.rows, self.cw, self.ch, self.ox = cols, rows, cw, ch, ox
+
+    @property
+    def n(self):
+        return self.cols * self.rows
+
+    def rect(self, i):
+        r, c = divmod(i, self.cols)
+        return (self.ox + c * self.cw, r * self.ch, self.cw, self.ch)
+
+    def at(self, x, y):
+        """the space index at x, y of the area, or None"""
+        x -= self.ox
+        if x < 0 or y < 0:
+            return None
+        c, r = int(x // self.cw), int(y // self.ch)
+        return r * self.cols + c if c < self.cols and r < self.rows else None
+
+    def __eq__(self, o):
+        return isinstance(o, Grid) and (self.cols, self.rows, self.cw, self.ch, self.ox) == (o.cols, o.rows, o.cw, o.ch, o.ox)
+
+    def __repr__(self):
+        return "Grid(%d x %d of %.1f x %.1f)" % (self.cols, self.rows, self.cw, self.ch)
+
+
+def page_grid(w, h, per_mm, land=None, pad=0.0):
+    """the spaces of a page in a w x h area (px) on a panel of per_mm px per millimetre: up to 12, 3 across and 4
+    down (turned, 4 across and 3 down), each at least 45 x 35 mm. A window with less room has fewer spaces, never
+    smaller ones; one that has no room for a single space gets one at its least size (the area then shows part of
+    it). pad: room left at each side of the spaces. -> Grid"""
+    pm = px_per_mm(per_mm)
+    w_all, w = w, w - 2 * pad
+    mw, mh = MIN_W_MM * pm, MIN_H_MM * pm
+    if land is None:
+        land = w > h * 1.1
+    best = None
+    for cols in range(1, 5):
+        for rows in range(1, 5):
+            n = cols * rows
+            if n > PER_PAGE or w / cols < mw - 1e-6 or h / rows < mh - 1e-6:
+                continue
+            # the most spaces, then the shape the screen has (3 x 4 upright, 4 x 3 turned), then the larger spaces
+            shape = (cols >= rows) == land
+            key = (n, shape, (w / cols) * (h / rows))
+            if best is None or key > best[0]:
+                best = (key, cols, rows)
+    if best is None:
+        return Grid(1, 1, max(w, mw), max(h, mh), pad)
+    return Grid(best[1], best[2], w / best[1], h / best[2], pad)
+
+
+def pages_of(n_chars, per_page):
+    return max(1, -(-n_chars // max(1, per_page)))
+
+
+def page_first(first, per_page):
+    """the index of the first character of the page that holds `first`"""
+    return (max(0, first) // max(1, per_page)) * max(1, per_page)
+
+
+def baseline(h):
+    """the baseline's y in a space of height h"""
+    return h * BASELINE
+
+
+# ---------------------------------------------------------------- dividing a space's ink into versions
+
+
+def extent(stroke):
+    xs = [p[0] for p in stroke]
+    return min(xs), max(xs)
+
+
+def split_versions(strokes, per_mm, char=None):
+    """a space's strokes -> (versions, reason): the strokes of each version (up to three, left to right), or
+    ([], reason) when they can't be told apart. Strokes that overlap sideways or nearly touch belong to one
+    version (an i's dot and stem, the two bars of =, the marks of ä, ", ;, %, !, ?, the two strokes of k or x); the
+    gaps between versions are wider than those inside one. With more than three groups left (a character of two
+    marks side by side written three times), the versions are told apart only when the widest gaps are clearly
+    wider than the rest. reason: "" for no ink, else a short sentence"""
+    strokes = [s for s in strokes if s]
+    if not strokes:
+        return [], ""
+    pm = px_per_mm(per_mm)
+    thr = (WIDE_GAP_MM if char and char in TWO_MARKS else GAP_MM) * pm
+    items = sorted(((extent(s), s) for s in strokes), key=lambda it: it[0][0])
+    groups_ = []                                        # [left, right, [strokes]]
+    for (a, b), s in items:
+        if groups_ and a - groups_[-1][1] < thr:
+            g = groups_[-1]
+            g[1] = max(g[1], b)
+            g[2].append(s)
+        else:
+            groups_.append([a, b, [s]])
+    if len(groups_) <= MAX_VERSIONS:
+        return [g[2] for g in groups_], ""
+    gaps = sorted(((groups_[i + 1][0] - groups_[i][1], i) for i in range(len(groups_) - 1)), reverse=True)
+    for v in range(MAX_VERSIONS, 1, -1):
+        cuts = gaps[:v - 1]
+        rest = gaps[v - 1][0]
+        if cuts[-1][0] >= RATIO * max(rest, 1e-6) and cuts[-1][0] > thr:
+            at = sorted(i for _, i in cuts)
+            out, lo = [], 0
+            for i in at + [len(groups_) - 1]:
+                out.append([s for g in groups_[lo:i + 1] for s in g[2]])
+                lo = i + 1
+            return out, ""
+    return [], REASON_UNCLEAR
+
+
+REASON_UNCLEAR = "Hard to tell them apart. Leave a little more room between them."
+
+
+def reason_few(n):
+    """what a space with n versions (1 or 2) says: the rest is for a place to be filled"""
+    return {1: "Once more, and once more after that.", 2: "One more, a little apart."}.get(n, "")
+
+
+# ---------------------------------------------------------------- where a stored sample sits in a space
+
+
+def sample_scale(sample, per_mm):
+    """how much a stored sample's px are of this panel's: its px per millimetre against ours (true size), 1 when it
+    has none"""
+    pm = (sample.get("units") or {}).get("per_mm")
+    return px_per_mm(per_mm) / pm if pm else 1.0
+
+
+def ink_bounds(strokes):
+    xs = [p[0] for s in strokes for p in s]
+    ys = [p[1] for s in strokes for p in s]
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else (0, 0, 0, 0)
+
+
+def sample_baseline(sample):
+    """the baseline's y of a stored sample, in its own px: the guide its ink sits on (two thirds of each line of its
+    area from the top), else the ink's own bottom"""
+    st = [s for s in sample.get("strokes") or [] if s]
+    if not st:
+        return 0.0
+    ar = sample.get("area") or {}
+    line = ar.get("line") or 0
+    box = ar.get("box") or [0, 0, 0, 0]
+    if in_a_space(sample):
+        return box[1] + BASELINE * line         # the guide of the one line the box is
+    x0, y0, x1, y1 = ink_bounds(st)
+    if line > 0:
+        k = max(0, int((((y0 + y1) / 2) - box[1]) // line))
+        return box[1] + (k + BASELINE) * line
+    return y1
+
+
+def space_area(cw, ch, line, rot=0):
+    """the area a space's samples are stored with: the app's ordinary line (the recognizer takes a size from it), and a
+    box exactly one line high, from x 0, whose guide (two thirds of the line from its top) falls on the space's dashed
+    baseline; the ink may leave the box. -> (x0, y0, x1, y1, line, rotation, baseline)"""
+    base = baseline(ch)
+    return (0, base - BASELINE * line, cw, base + (1 - BASELINE) * line, line, rot, base)
+
+
+def in_a_space(sample):
+    """a sample written on a writing page: its box starts at x 0 and is exactly one line high (space_area)"""
+    ar = sample.get("area") or {}
+    box = ar.get("box") or []
+    line = ar.get("line") or 0
+    return len(box) == 4 and box[0] == 0 and line > 0 and box[2] > 0 and abs((box[3] - box[1]) - line) < 1e-6
+
+
+def place_in_space(sample, cw, ch, per_mm):
+    """the strokes of a sample written in a space, set into a space of cw x ch as they were written: true size,
+    the baseline on the baseline, centred as the space was; -> strokes (copies)"""
+    st = [[tuple(p) for p in s] for s in sample.get("strokes") or [] if s]
+    k = sample_scale(sample, per_mm)
+    box = (sample.get("area") or {}).get("box") or [0, 0, cw, ch]
+    dx = (cw - (box[2] - box[0]) * k) / 2
+    dy = baseline(ch) - sample_baseline(sample) * k
+    return [[(p[0] * k + dx, p[1] * k + dy) + tuple(p[2:]) for p in s] for s in st]
+
+
+def side_by_side(samples, cw, ch, per_mm, gap_mm=6.0):
+    """side_by_side_each() with the strokes of all the samples in one list"""
+    return [st for _, sts in side_by_side_each(samples, cw, ch, per_mm, gap_mm) for st in sts]
+
+
+def side_by_side_each(samples, cw, ch, per_mm, gap_mm=6.0):
+    """samples written elsewhere (their place on a page unknown), set side by side on the baseline at true size,
+    centred in a space of cw x ch; -> [(sample, its strokes)]. A row too wide for the space is moved left to fit"""
+    pm = px_per_mm(per_mm)
+    boxes, total = [], 0.0
+    for smp in samples:
+        st = [s for s in smp.get("strokes") or [] if s]
+        if not st:
+            continue
+        k = sample_scale(smp, per_mm)
+        x0, _, x1, _ = ink_bounds(st)
+        boxes.append((smp, st, k, x0, (x1 - x0) * k))
+        total += (x1 - x0) * k
+    total += gap_mm * pm * max(0, len(boxes) - 1)
+    x = max(0.0, (cw - total) / 2)
+    out = []
+    for smp, st, k, x0, w in boxes:
+        by = sample_baseline(smp)
+        dy = baseline(ch) - by * k
+        out.append((smp, [[(x + (p[0] - x0) * k, p[1] * k + dy) + tuple(p[2:]) for p in s] for s in st]))
+        x += w + gap_mm * pm
+    return out
+
+
+# ---------------------------------------------------------------- the overview
+
+
+def glyph(sample):
+    """a stored sample as one drawing for the overview: [[(x, y)]] in millimetres, x from the ink's left, y from its
+    baseline (up is negative); None when it has no ink or no size"""
+    st = [s for s in sample.get("strokes") or [] if s]
+    pm = (sample.get("units") or {}).get("per_mm")
+    if not st or not pm:
+        return None
+    x0, _, _, _ = ink_bounds(st)
+    by = sample_baseline(sample)
+    return [[((p[0] - x0) / pm, (p[1] - by) / pm) for p in s] for s in st]
+
+
+def glyph_size(g):
+    """(width, height above the baseline, depth below it) of a glyph in mm"""
+    xs = [p[0] for s in g for p in s]
+    ys = [p[1] for s in g for p in s]
+    return max(xs), max(0.0, -min(ys)), max(0.0, max(ys))
+
+
+def overview_scale(glyphs, cell_w, room_above, room_below):
+    """one scale for every letter of the overview (px per mm): the one at which the usual letter (all but the
+    largest tenth) fits its cell, so a letter that is too large stands out instead of being fitted"""
+    sizes = [glyph_size(g) for g in glyphs if g]
+    if not sizes:
+        return 3.0
+
+    def high(v):
+        v = sorted(v)
+        return v[min(len(v) - 1, int(len(v) * 0.9))] or 1.0
+    w, up, down = high([s[0] for s in sizes]), high([s[1] for s in sizes]), high([s[2] for s in sizes])
+    return max(0.5, min(cell_w / max(w, 1.0), room_above / max(up, 1.0), room_below / max(down, 1.0)))
+
+
+def preferred_id(char, model, rows):
+    """which written version the overview shows for char: the one the font prefers (the favourite way of the letter
+    model, else the way most used; one of its samples that is a lone sample of the character), else the newest lone
+    sample. rows: [(id, time, text)]; -> id or None"""
+    lone = {r[0]: r[1] for r in rows if r[-1] == char}
+    if not lone:
+        return None
+    d = ((model or {}).get("chars") or {}).get(char) or {}
+    vs = [v for v in d.get("variants") or [] if not v.get("left_out") and any(i in lone for i in v.get("ids") or [])]
+    if vs:
+        v = max(vs, key=lambda v: (bool(v.get("favourite")), v.get("use", 0)))
+        ids = [i for i in v.get("ids") or [] if i in lone]
+        return max(ids, key=lambda i: lone[i])
+    return max(lone, key=lambda i: lone[i])
+
+
+def newest(char, rows, n=MAX_VERSIONS):
+    """the ids of the last n lone samples of char, oldest first (the versions of a space opened again)"""
+    lone = sorted(((r[1], r[0]) for r in rows if r[-1] == char))
+    return [i for _, i in lone[-n:]]
+
+
+# ---------------------------------------------------------------- the spaces' ink
+
+
+def ink_key(strokes):
+    """what identifies a space's ink: changes with any stroke added, taken or moved"""
+    return (len(strokes), sum(len(s) for s in strokes),
+            round(sum(p[0] + 3 * p[1] for s in strokes for p in s), 3))
+
+
+def strokes_key(strokes):
+    """exactly one set of strokes, whatever their order: what a stored sample stands for in a space"""
+    return tuple(sorted(tuple((round(p[0], 4), round(p[1], 4), round(p[2], 3)) for p in s) for s in strokes if s))
+
+
+def plan_store(placed, versions):
+    """what storing a space's versions does, given the samples it stands for (placed: {id: the strokes as placed}):
+    a version of exactly the strokes of one stored sample keeps that id and isn't stored again; only the others are
+    new; only a stored sample that isn't a version of its own any more goes (after the new ones are kept).
+    -> (kept [(id, version)], new [versions], gone [ids])"""
+    by_key = {}
+    for i, st in placed.items():
+        by_key.setdefault(strokes_key(st), i)
+    kept, new, used = [], [], set()
+    for v in versions:
+        i = by_key.get(strokes_key(v))
+        if i is not None and i not in used:
+            used.add(i)
+            kept.append((i, v))
+        else:
+            new.append(v)
+    return kept, new, [i for i in placed if i not in used]
+
+
+class Space:
+    """one character's space: its ink (strokes in the space's own px), the samples it stands for (`ids`: stored from
+    this ink or opened with it), the key of the ink as it was stored, and what it says"""
+
+    def __init__(self, char):
+        self.char = char
+        self.strokes = []
+        self.ids = []                   # the samples this space shows: replaced once new ones are kept (FR-035)
+        self.key = None                 # ink_key() of the ink the ids were made from; None: nothing to compare
+        self.loaded = False             # what is stored was opened into the space (or there is nothing to open)
+        self.reason = ""                # why it isn't finished (a short sentence)
+        self.busy = 0                   # stores queued or running for it
+        self.placed = {}                # {sample id: its strokes exactly as set in the space}: what a store leaves alone
+        self.queued = None              # ink_key() of the ink last handed to a store (not stored twice)
+        self.raw = None                 # the stored samples' JSON, to set into the space as written (restore_space)
+        self.cleared = False            # the person cleared it: what is stored isn't put back until they write again
+
+    def dirty(self):
+        return bool(self.strokes) and ink_key(self.strokes) != self.key
+
+    def clear(self):
+        self.strokes = []
+        self.reason = ""
+
+
+class Book:
+    """the spaces of the alphabet by character; what a page shows is looked up here"""
+
+    def __init__(self, chars):
+        self.chars = list(chars)
+        self.spaces = {c: Space(c) for c in self.chars}
+
+    def space(self, c):
+        return self.spaces[c]
+
+    def dirty(self):
+        return [c for c in self.chars if self.spaces[c].dirty()]
+
+    def snapshot(self, c, per_mm):
+        """what storing c's ink would do now: ("none", [], "") nothing to store, ("unclear", [], reason), or
+        ("ok", versions, reason): the versions and a note when fewer than three"""
+        sp = self.spaces[c]
+        if not sp.dirty():
+            return "none", [], ""
+        versions, why = split_versions(sp.strokes, per_mm, c)
+        if not versions:
+            return "unclear", [], why
+        return "ok", versions, reason_few(len(versions)) if len(versions) < MIN_VERSIONS else ""
+
+
+# ---------------------------------------------------------------- the pages, and the pen on them
+
+GRID_PAD = 16                     # room at each side of the spaces, in design px
+CLEAR_W, CLEAR_H = 80, 44         # a space's Clear, in design px (a target of its own, at the space's top right)
+
+
+def restore_space(sp, cw, ch, per_mm):
+    """the stored samples of a space (sp.raw: their JSON) set into it as written, unless the person has cleared it or
+    written in it since: true size, on the baseline; where a sample's place on a page is unknown (written elsewhere),
+    side by side on the baseline"""
+    if not getattr(sp, "raw", None) or sp.dirty() or sp.cleared or sp.busy:
+        return
+    raw = sp.raw
+    if all(in_a_space(s) for s in raw):
+        each = [(s, place_in_space(s, cw, ch, per_mm)) for s in raw]
+    else:
+        each = side_by_side_each(raw, cw, ch, per_mm)
+    strokes = [st for _, sts in each for st in sts]
+    sp.placed = {s["id"]: sts for s, sts in each if s.get("id") is not None and sts}
+    sp.strokes = strokes
+    sp.key = ink_key(strokes)
+
+
+
+class Writing:
+    """what is open in My letters' writing pages: the spaces' ink, the page, the marked character, the layout; and the
+    pen on them. The pen writes in the space where a stroke starts (FR-034); with a character marked, only its space
+    takes the pen. Toolkit-free: the window hands over what the pen reports and draws what this holds; every call
+    that changes what is shown answers with the rectangle (x, y, w, h) to draw again, never the whole page when a
+    stroke or a Clear changes a space."""
+
+    def __init__(self, chars):
+        self.chars = list(chars)
+        self.book = Book(self.chars)
+        self.first = 0                  # the index of the first character of the page shown
+        self.mark = None                # a written character opened to be written again (FR-035)
+        self.grid = None                # the page's spaces (page_grid)
+        self.per_mm = 0.0
+        self.z = 1.0                    # design px per px of the area (the Clear targets are in design px)
+        self.size = (0, 0)
+        self.cur = None                 # the stroke being written
+        self.cur_space = None
+        self.tap = None                 # a pen or finger pressed on a Clear: its character, acts when it lifts there
+
+    # ---- the page
+
+    @property
+    def per_page(self):
+        return self.grid.n if self.grid else PER_PAGE
+
+    @property
+    def pages(self):
+        return pages_of(len(self.chars), self.per_page)
+
+    @property
+    def page(self):
+        return self.first // self.per_page + 1
+
+    def page_chars(self):
+        return self.chars[self.first:self.first + self.per_page]
+
+    def set_area(self, w, h, per_mm, z=1.0):
+        """the area the spaces are laid out in; -> True when the layout changed (the page is drawn again)"""
+        per_mm = px_per_mm(per_mm)
+        g = page_grid(w, h, per_mm, pad=GRID_PAD * z)
+        same = g == self.grid and (w, h) == self.size and z == self.z
+        self.grid, self.per_mm, self.z, self.size = g, per_mm, z, (w, h)
+        self.first = page_first(self.first, g.n)
+        if not same:
+            for c in self.page_chars():
+                restore_space(self.book.space(c), g.cw, g.ch, per_mm)
+        return not same
+
+    def turn(self, d):
+        """a page on (d=1) or back (-1); never past the first or the last; the page's first index"""
+        self.first = max(0, min(self.first + d * self.per_page, page_first(len(self.chars) - 1, self.per_page)))
+        self.mark = None
+        return self.first
+
+    def show(self, char, mark=False):
+        """the page that holds char, char marked when asked"""
+        i = self.chars.index(char)
+        self.first = page_first(i, self.per_page)
+        self.mark = char if mark else None
+
+    # ---- where things are
+
+    def space_rect(self, c):
+        i = self.chars.index(c) - self.first
+        if not self.grid or not 0 <= i < self.grid.n:
+            return None
+        return self.grid.rect(i)
+
+    def char_at(self, x, y):
+        if not self.grid:
+            return None
+        i = self.grid.at(x, y)
+        j = None if i is None else self.first + i
+        return self.chars[j] if j is not None and j < len(self.chars) else None
+
+    def has(self, c):
+        sp = self.book.space(c)
+        return bool(sp.strokes or sp.ids)
+
+    def takes_pen(self, c):
+        return self.mark is None or c == self.mark
+
+    def clear_rect(self, c):
+        """the target of c's Clear: at the top right of the space; None when there is nothing to clear (or the space
+        doesn't take the pen)"""
+        r = self.space_rect(c)
+        if not r or not self.takes_pen(c) or not self.has(c):
+            return None
+        w, h = CLEAR_W / self.z, CLEAR_H / self.z
+        return (r[0] + r[2] - w, r[1], w, h)
+
+    def clear_at(self, x, y):
+        c = self.char_at(x, y)
+        r = self.clear_rect(c) if c else None
+        return c if r and r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3] else None
+
+    def clear(self, c):
+        """Clear: this space's ink goes; the samples it stands for stay until what is written next is stored
+        (FR-035); -> the rectangle to draw again"""
+        sp = self.book.space(c)
+        sp.clear()
+        sp.cleared = True
+        return self.space_rect(c)
+
+    # ---- the pen
+
+    def press(self, x, y, point):
+        """the pen goes down at x, y with point (a stroke's first point): on a Clear it is a tap, in a space that takes
+        the pen it starts a stroke there; -> the rectangle to draw again, or None when nothing changed"""
+        c = self.clear_at(x, y)
+        if c:
+            self.tap = c
+            return None
+        c = self.char_at(x, y)
+        if not c or not self.takes_pen(c):
+            return None
+        sp = self.book.space(c)
+        self.cur, self.cur_space = [point], sp
+        sp.strokes.append(self.cur)
+        sp.cleared = False
+        sp.reason = ""
+        r = self.space_rect(c)
+        return (point[0] - 3, point[1] - 3, 6, 6) if r else None
+
+    def move(self, point):
+        """-> the rectangle the new piece of the stroke touches"""
+        if self.cur is None:
+            return None
+        last = self.cur[-1]
+        self.cur.append(point)
+        return (min(last[0], point[0]) - 4, min(last[1], point[1]) - 4, abs(point[0] - last[0]) + 8, abs(point[1] - last[1]) + 8)
+
+    def release(self, x, y, point=None):
+        """the pen lifts: a stroke ends (-> (character, None)), or a tap on a Clear acts when it lifts on it (-> (character,
+        the rectangle drawn again)); (None, None) when nothing was going on"""
+        if self.tap:
+            c, self.tap = self.tap, None
+            if self.clear_at(x, y) == c:
+                return c, self.clear(c)
+            return None, None
+        if self.cur is None:
+            return None, None
+        if point is not None:
+            self.cur.append(point)
+        sp, self.cur, self.cur_space = self.cur_space, None, None
+        return sp.char, None
+
+    def finished(self, c):
+        """the space holds as many versions as fill a place, stored or not"""
+        return len(self.book.space(c).ids) >= MIN_VERSIONS

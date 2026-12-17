@@ -54,7 +54,7 @@ from glassine_ui import paint as PT  # noqa: E402
 from glassine_ui import size as S  # noqa: E402
 from glassine_ui import voices  # noqa: E402
 
-from . import APP_ID, client, flow, fontview, gen as GN, home as HM, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
+from . import APP_ID, client, flow, fontview, gen as GN, home as HM, letters as LT, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
 
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
@@ -298,6 +298,8 @@ class UI:
         self.neat_busy = False
         self.neat_again = None          # the payload to neaten once the running call is done
         self.pen_ink = None             # a neat.PenInk while the page goes through the pen interface
+        self.lb = None                  # My letters while its page is open (letters_open)
+        self.prompts_root = None        # where the alphabets are read from (the installed prompts), a test's or the render's own
         # the warm app (spec 011)
         self.home = None                # {"greeting", "invite", "note"}: what home shows this visit
         self.play = None                # the sheet's play: {"kind": neat|something, "prompt": (kind, text)}
@@ -440,6 +442,7 @@ class UI:
                     self.first_start()
                 else:
                     self.measure()          # a kept adaptation, letters that joined the font (spec 011 FR-021)
+                self.letters_samples_read()
             if err or self.shown_state() != before:
                 self.redraw()
             if self.again:
@@ -524,7 +527,7 @@ class UI:
 
     def door_ready(self):
         """what each door can show now: a door whose backend is not there says what it will hold (edge cases)"""
-        return {"letters": bool(self.own_chars()), "see": self.font_ready(), "neat": True, "write": True}
+        return {"letters": self.guest or bool(self.own_chars()), "see": self.font_ready(), "neat": True, "write": True}
 
     def font_sigs(self):
         """{char: signature} of what the font draws in the person's own hand: the signature changes
@@ -673,6 +676,322 @@ class UI:
         self.back_to = "see"
         self.start_best(loan[:12] or None)
 
+    # ---- My letters: the writing pages and the overview (spec 011 FR-009, FR-031, FR-034, FR-035)
+
+    def letters_groups(self):
+        """the alphabet of the languages this writer writes prompts in: its groups, in the order of the writing pages"""
+        langs = LT.languages_in_use(self.state, self.lang_list)
+        return LT.alphabet_groups(langs, self.prompts_root)
+
+    def letters_open(self):
+        """My letters opens (go): its state is made again from the stored samples; the view (the writing pages while
+        nothing is written, else the overview) is chosen once the samples are read"""
+        self.letters_leave()
+        groups = self.letters_groups()
+        w = LT.Writing(LT.flatten(groups))
+        self.lb = {"w": w, "writer": self.writer, "groups": groups, "view": None, "glyphs": {}, "fetching": set(), "note": "", "opened": False,
+                   "was_full": None, "counts_for": None, "counts": {}}
+        return self.lb
+
+    def letters_counts(self):
+        """{character: lone samples} of the alphabet, from the samples listed (those written on a writing page and any
+        written on their own elsewhere)"""
+        lb = self.lb
+        if not lb:
+            return {}
+        key = (id(self.samples), len(self.samples))
+        if lb["counts_for"] != key:
+            lb["counts_for"] = key
+            lb["counts"] = LT.lone_counts(self.samples, set(lb["w"].chars))
+        return lb["counts"]
+
+    def letters_full(self):
+        """whether the alphabet is full (FR-031)"""
+        lb = self.lb
+        return bool(lb) and LT.is_full(lb["w"].chars, self.letters_counts())
+
+    def letters_view(self):
+        """"write", "all", or None while the samples are being read"""
+        lb = self.lb
+        if not lb:
+            return None
+        if lb["view"] is None and (self.demo or lb.get("fresh")):
+            lb["view"] = "write" if LT.nothing_written(lb["w"].chars, self.letters_counts()) else "all"
+            self.letters_enter_view()
+        return lb["view"]
+
+    def letters_samples_read(self):
+        """a refresh finished while My letters is open: the view can be chosen"""
+        lb = self.lb
+        if lb and self.page == "letters":
+            lb["fresh"] = True
+            before = lb["view"]
+            self.letters_view()
+            full = self.letters_full()
+            if lb["was_full"] is False and full and lb["view"] == "all":
+                lb["opened"] = True
+            if lb["was_full"] is False and full and before == "write":
+                lb["opened"] = True             # said on the overview, which the person opens (nothing turns by itself)
+            lb["was_full"] = full
+            if lb["view"] != before:
+                self.redraw()
+
+    def letters_enter_view(self):
+        lb = self.lb
+        if lb["view"] == "write":
+            if not self.learning and not self.guest and not self.demo:
+                lb["note"] = self.letters_told()
+            self.letters_load()
+        else:
+            self.letters_glyph_sync()
+
+    def letters_told(self):
+        """with learning off, said once: letters can't be kept"""
+        wm = self.warm
+        if "letters-nolearn" in wm.told:
+            return ""
+        wm.told.append("letters-nolearn")
+        wm.save()
+        return W.LETTERS_NOLEARN
+
+    def letters_area(self, w, h, per_mm, z=1.0):
+        """the writing area's size: the spaces are laid out for it; a different layout is drawn again"""
+        lb = self.lb
+        if not lb:
+            return False
+        ch = lb["w"].set_area(w, h, per_mm, z)
+        if ch:
+            self.letters_load()
+        return ch
+
+    def letters_load(self):
+        """the stored samples of the spaces on this page are opened into them as written (FR-034): fetched in the
+        worker, set in when they come"""
+        lb = self.lb
+        w = lb["w"]
+        if self.demo or not w.grid:
+            return
+        todo = []
+        for c in w.page_chars():
+            sp = w.book.space(c)
+            if sp.loaded or sp.busy:
+                continue
+            sp.loaded = True
+            ids = LT.newest(c, self.samples)
+            if ids:
+                todo.append((c, ids))
+        if not todo:
+            return
+        rec = self.rec
+
+        def get():
+            out = {}
+            for c, ids in todo:
+                got = []
+                for i in ids:
+                    try:
+                        got.append(dict(rec.sample(i), id=i))
+                    except client.Error:
+                        pass
+                out[c] = (ids, got)
+            return out
+
+        def got(r):
+            if self.lb is not lb:
+                return
+            for c, (ids, smp) in r.items():
+                sp = w.book.space(c)
+                if sp.strokes or sp.cleared or sp.busy:
+                    continue                    # written in, or cleared, while it was being read
+                sp.ids, sp.raw = [s["id"] for s in smp], smp
+                if w.grid:
+                    LT.restore_space(sp, w.grid.cw, w.grid.ch, w.per_mm)
+            self.redraw()
+        self.run(get, got)
+
+    def letters_turn(self, d):
+        """Previous page, Next page: the spaces written are kept first; nothing turns by itself"""
+        lb = self.lb
+        if not lb:
+            return
+        self.letters_store()
+        lb["w"].turn(d)
+        lb["note"] = ""
+        self.letters_load()
+        self.redraw()
+
+    def letters_to_all(self):
+        """All letters (and the last page's Next): to the overview"""
+        lb = self.lb
+        if not lb:
+            return
+        self.letters_store()
+        lb["w"].mark = None
+        lb["view"] = "all"
+        lb["note"] = ""
+        self.letters_glyph_sync()
+        self.redraw()
+
+    def letters_open_char(self, c):
+        """a character of the overview: its writing page, an unwritten one ready to write, a written one marked (FR-035)"""
+        lb = self.lb
+        if not lb:
+            return
+        w = lb["w"]
+        w.show(c, mark=LT.written(self.letters_counts(), c))
+        lb["view"] = "write"
+        lb["note"] = ""
+        w.book.space(c).cleared = False
+        self.letters_load()
+        self.redraw()
+
+    def letters_go_on(self):
+        """Go on writing: the next page that has a place still to fill"""
+        lb = self.lb
+        if not lb:
+            return
+        i = LT.first_empty(lb["w"].chars, self.letters_counts())
+        w = lb["w"]
+        w.mark = None
+        if i is not None:
+            w.show(w.chars[i])
+        lb["view"] = "write"
+        lb["note"] = ""
+        self.letters_load()
+        self.redraw()
+
+    def letters_done(self):
+        """Done, after a character was written again: back to the overview, which shows it among the others"""
+        self.letters_to_all()
+
+    def letters_clear(self, c):
+        lb = self.lb
+        if lb:
+            lb["w"].clear(c)
+            lb["note"] = ""
+            self.redraw()
+
+    def letters_leave(self):
+        """My letters is left (a page, the app, a session): what is written in its spaces is kept now"""
+        if self.lb:
+            self.letters_store()
+
+    def letters_store(self, chars=None):
+        """the spaces written and not yet stored are divided into their versions and stored, in the worker, as ordinary
+        prompted samples of the one character, careful, as written (spec 002 FR-007, FR-034). A version made of exactly
+        the strokes of a stored sample keeps that sample and isn't stored again; what a space's samples were before
+        goes only once the new ones are kept (FR-035). A space whose versions can't be told apart says so and keeps
+        what it had. Ink written while a store runs is handed to the worker behind it (one thread, in order), so
+        nothing written is lost when the page, the app or the session is left. The samples go to the writer the page
+        was opened in."""
+        lb = self.lb
+        if not lb or self.demo:
+            return
+        w = lb["w"]
+        wr = lb["writer"]
+        todo = []
+        for c in chars or w.book.dirty():
+            sp = w.book.space(c)
+            key = LT.ink_key(sp.strokes)
+            if not sp.strokes or key in (sp.key, sp.queued):
+                continue
+            versions, why = LT.split_versions(sp.strokes, w.per_mm, c)
+            if not versions:
+                sp.reason = why
+                continue
+            if not self.learning:
+                lb["note"] = lb["note"] or self.letters_told()
+                continue
+            ch = w.grid.ch if w.grid else 0
+            cw = w.grid.cw if w.grid else 0
+            rot = read_file(ROTATION_FILE)
+            rot = int(rot) if rot in ("0", "90", "180", "270") else 0
+            area = LT.space_area(cw, ch, LINE * w.z, rot)
+            units = "device:%s" % client.fmt(round(w.per_mm, 4))
+            lang = LT.lang_of(c, self.state.lang, [x for x in self.lang_list], self.prompts_root)
+            note = LT.reason_few(len(versions)) if len(versions) < LT.MIN_VERSIONS else ""
+            sp.busy += 1
+            sp.queued = key
+            todo.append((c, [[tuple(p) for p in s] for s in versions], units, area, key, note, lang))
+        if not todo:
+            self.redraw()
+            return
+
+        def job():
+            out = {}
+            for c, versions, units, area, key, note, lang in todo:
+                sp = w.book.space(c)
+                kept, new, gone = LT.plan_store(sp.placed, versions)
+                res = wr.store_lone(c, lang, new, units, area, gone)
+                if not res["why"]:
+                    ids = iter(res["ids"])
+                    sp.placed = {**{i: v for i, v in kept}, **{next(ids): v for v in new}}
+                    res["all"] = [i for i, _ in kept] + res["ids"]
+                out[c] = res
+            return out
+
+        def fin(r):
+            for c, versions, units, area, key, note, lang in todo:
+                sp = w.book.space(c)
+                sp.busy -= 1
+                res = (r or {}).get(c)
+                if res and not res["why"]:
+                    sp.ids, sp.key, sp.raw, sp.reason = res["all"], key, None, note
+                    lb["glyphs"].pop(c, None)
+                else:
+                    if sp.queued == key:
+                        sp.queued = None        # the ink is tried again at the next pause or leave
+                    if res and res["why"] == "learning":
+                        lb["note"] = lb["note"] or self.letters_told()
+                    else:
+                        sp.reason = "This one couldn’t be kept. Try it once more."
+            if self.lb is lb:
+                self.refresh()
+                self.redraw()
+
+        self.busy += 1
+
+        def done(r, err):
+            self.busy -= 1
+            if err:
+                print("glassine-handwriting-samples: error: %s" % err, file=sys.stderr, flush=True)
+            fin(None if err else r)
+        self.work.do(job, done)
+
+    def letters_glyph_sync(self):
+        """the overview's ink: the version the font prefers (else the newest) of each written character, fetched when
+        it isn't here yet or the preferred one changed"""
+        lb = self.lb
+        if not lb or self.demo:
+            return
+        counts = self.letters_counts()
+        model = (self.font or {}).get("model")
+        need = {}
+        for c in lb["w"].chars:
+            if LT.written(counts, c):
+                pid = LT.preferred_id(c, model, self.samples)
+                if pid and (lb["glyphs"].get(c) or (None,))[0] != pid and c not in lb["fetching"]:
+                    need[c] = pid
+        if not need:
+            return
+        lb["fetching"].update(need)
+        rec = self.rec
+
+        def get():
+            out = {}
+            for c, pid in need.items():
+                try:
+                    out[c] = (pid, LT.glyph(rec.sample(pid)))
+                except client.Error:
+                    out[c] = (pid, None)
+            return out
+
+        def got(r):
+            lb["fetching"] -= set(need)
+            if self.lb is lb:
+                lb["glyphs"].update(r)
+        self.run(get, got)
+
     def see_changed(self, text):
         self.see_text = text
         self.redraw()
@@ -680,6 +999,8 @@ class UI:
     # ---- sheets: Neaten my writing and Write something (FR-006, FR-010)
 
     def start_sheet(self, kind, prompt=None):
+        if self.page == "letters":
+            self.letters_leave()
         # the neatening reads the writing to place its letters: in a language no recognizer reads, in English
         self.neat = N.Neat(self.rec, "en" if self.unread() else self.state.lang)
         self.neat_shown, self.neat_text, self.neat_orig = {}, "", False
@@ -786,6 +1107,8 @@ class UI:
         if self.sheet:
             self.sheet = None
         self.exporting = None
+        self.letters_leave()            # My letters' spaces are kept in the session they were written in
+        self.lb = None
         self.session = session
         self.view_reset()
         if self.on_switch:
@@ -950,8 +1273,10 @@ class UI:
     def go(self, page):
         """a tab, or a page beneath one: Samples and Coverage beneath Learn, a guest's Samples
         beneath Contribute, Neaten my writing beneath Autograph (spec 002 FR-026)"""
-        if self.guest and page in ("font", "learn", "coverage", "neat", "others", "models", "letters", "see", "workshop"):
+        if self.guest and page in ("font", "learn", "coverage", "neat", "others", "models", "see", "workshop"):
             page = "home"               # not in a guest's session (spec 002 FR-018)
+        if self.page == "letters" and (page != "letters" or self.lb is None):
+            self.letters_leave()        # what is written in My letters' spaces is kept (FR-034)
         if self.page == "neat" and self.neat is not None:
             self.settle_sheet()         # leaving a sheet: what it holds is kept as the plays say (FR-020)
         if (not self.guest and self.page == "write" and self.tab == "font" and self.writer
@@ -982,6 +1307,8 @@ class UI:
         self.spot = self.gen = None
         if page != "write" and not self.demo:
             self.refresh()
+        if page == "letters":
+            self.letters_open()
         if page in ("font", "letters", "see"):
             self.load_font(build=page == "letters")
         if page == "home":
@@ -2729,7 +3056,7 @@ class Canvas(Gtk.DrawingArea):
     def __init__(self, ui, on_change):
         super().__init__()
         self.ui, self.on_change = ui, on_change
-        self.inks = {"write": [], "neat": [], "along": []}   # Write's ink, Neaten my writing's and the write-along field's, each kept apart
+        self.inks = {"write": [], "neat": [], "along": [], "letters": []}   # Write's ink, Neaten my writing's and the write-along field's, each kept apart
         self.along_gen = 0                      # the ui's along_gen the field's ink was cleared at
         self.cur = None
         self.timer = None
@@ -2740,8 +3067,9 @@ class Canvas(Gtk.DrawingArea):
         self.connect("button-press-event", self.on_press)
         self.connect("motion-notify-event", self.on_motion)
         self.connect("button-release-event", self.on_release)
-        self.connect("touch-event", lambda w, e: True)      # fingers don't write (palms rest on it)
-        self.connect("size-allocate", lambda w, a: self.pen_place())
+        self.connect("touch-event", self.on_touch)          # fingers don't write (palms rest on it)
+        self.connect("size-allocate", lambda w, a: (self.pen_place(), self.letters_sync()))
+        self.letters_timer = None
         self.pen_tried = False
         self.z = 1.0                        # design px per GTK px (Window.place): the paper's lines are LINE * z
 
@@ -2806,7 +3134,8 @@ class Canvas(Gtk.DrawingArea):
 
     def slot(self):
         """whose ink: Neaten my writing's, the write-along field's, Write it again's, or Write's"""
-        return "neat" if self.ui.page == "neat" else "along" if along_page(self.ui) else "redo" if redoing(self.ui) else "write"
+        return ("letters" if letters_writing(self.ui) else "neat" if self.ui.page == "neat" else "along" if along_page(self.ui)
+                else "redo" if redoing(self.ui) else "write")
 
     @property
     def strokes(self):
@@ -2838,11 +3167,63 @@ class Canvas(Gtk.DrawingArea):
         d = e.get_source_device()
         return d is None or d.get_source() != Gdk.InputSource.TOUCHSCREEN
 
+    # ---- My letters' writing pages: one area for all the spaces; the pen writes in the space a stroke starts in
+
+    def letters_sync(self):
+        """the area's size (or the display's) changed: the spaces are laid out again, the page drawn again"""
+        if letters_writing(self.ui):
+            a = self.get_allocation()
+            if a.width > 1 and self.ui.letters_area(a.width, a.height, self.per_mm(), self.z):
+                self.queue_draw()
+                self.on_change()
+
+    def letters_dirty(self, r):
+        if r:
+            self.queue_draw_area(int(r[0]), int(r[1]), int(r[2]) + 1, int(r[3]) + 1)
+
+    def letters_arm(self):
+        """the spaces written are kept after a pause (and when the page is left): the timer restarts with every stroke"""
+        if self.letters_timer:
+            GLib.source_remove(self.letters_timer)
+        self.letters_timer = GLib.timeout_add(LT.PAUSE_MS, self.letters_pause)
+
+    def letters_pause(self):
+        self.letters_timer = None
+        lb = self.ui.lb
+        if lb and lb["w"].cur is not None:
+            self.letters_arm()              # the pen is down: not now
+        elif lb and letters_writing(self.ui):
+            self.ui.letters_store()
+        return False
+
+    def on_touch(self, w, e):
+        """a finger doesn't write; it can tap a space's Clear"""
+        if letters_writing(self.ui):
+            self.ui.touched()
+            wr = self.ui.lb["w"]
+            if e.type == Gdk.EventType.TOUCH_BEGIN:
+                c = wr.clear_at(e.x, e.y)
+                wr.tap = c
+            elif e.type == Gdk.EventType.TOUCH_END:
+                c, r = wr.release(e.x, e.y)
+                if c:
+                    self.letters_dirty(r)
+                    self.ui.lb["note"] = ""
+                    self.on_change()
+        return True
+
     def on_press(self, w, e):
         self.ui.touched()
         log("press", e.button, e.get_source_device().get_source() if e.get_source_device() else None,
             round(e.x), round(e.y))
         if e.button != 1 or not self.pen(e):
+            return True
+        if letters_writing(self.ui):
+            wr = self.ui.lb["w"]
+            if self.letters_timer:
+                GLib.source_remove(self.letters_timer)
+                self.letters_timer = None
+            self.letters_dirty(wr.press(e.x, e.y, self.point(e)))
             return True
         self.stop_timer()
         self.cur = [self.point(e)]
@@ -2854,6 +3235,9 @@ class Canvas(Gtk.DrawingArea):
         return True
 
     def on_motion(self, w, e):
+        if letters_writing(self.ui):
+            self.letters_dirty(self.ui.lb["w"].move(self.point(e)))
+            return True
         if self.cur is None:
             return True                   # hover (the pen above the screen): not stored
         p = self.point(e)
@@ -2864,6 +3248,17 @@ class Canvas(Gtk.DrawingArea):
         return True
 
     def on_release(self, w, e):
+        if letters_writing(self.ui):
+            wr = self.ui.lb["w"]
+            was_tap = wr.tap
+            c, r = wr.release(e.x, e.y, self.point(e) if self.pen(e) else None)
+            if was_tap:
+                if c:
+                    self.letters_dirty(r)
+                    self.on_change()
+            elif c:
+                self.letters_arm()
+            return True
         if self.cur is None:
             return True
         self.cur.append(self.point(e))
@@ -2980,6 +3375,9 @@ class Canvas(Gtk.DrawingArea):
         t = self.ui.theme
         a = self.get_allocation()
         z = self.z
+        if letters_writing(self.ui):
+            HM.letters_grid(cr, self.ui, a.width, a.height, z)
+            return True
         PT.fill(cr, 0, 0, a.width, a.height, t.paper)
         if z != 1:                          # the paper in design px, the ink in GTK px as written
             cr.save()
@@ -3055,8 +3453,13 @@ def writing(ui):
     """the pages with the writing area: Write (also Your best) and the introduction's Try one"""
     if ui.confirm or not ui.loaded:
         return False
-    return ((ui.page == "write" and not ui.sets_open and not ui.lang_open) or (ui.page == "wizard" and ui.wstep == "w-try") or
+    return (letters_writing(ui) or (ui.page == "write" and not ui.sets_open and not ui.lang_open) or (ui.page == "wizard" and ui.wstep == "w-try") or
             ui.page == "neat" or sheet_writing(ui) or along_page(ui))
+
+
+def letters_writing(ui):
+    """My letters' writing pages (spec 011 FR-034): the grid of spaces is the writing area"""
+    return bool(ui.page == "letters" and ui.lb and not ui.confirm and ui.loaded and ui.letters_view() == "write")
 
 
 def along_page(ui):
@@ -3080,6 +3483,8 @@ def redoing(ui):
 
 def parts(ui):
     """the top and bottom painters of a writing page"""
+    if letters_writing(ui):
+        return HM.letters_top, HM.letters_bottom
     if ui.page == "wizard":
         return pages.try_top, pages.try_bottom
     if ui.page == "neat":
@@ -3167,7 +3572,7 @@ def layout(ui, W, H, canvas=None):
     """where the parts of a writing page go: {name: (x, y, w, h)}. Portrait: the top, the
     writing area, the bottom. Landscape: the head across, a column beside the area, and
     the introduction's foot across"""
-    if W > H * 1.1:
+    if W > H * 1.1 and not letters_writing(ui):     # (the spaces of My letters take the width: its head stays on top)
         pages.LAND[0] = True
         hh = int(pages.write_head(_probe(), ui, Hits(), W))
         fh = pages.WIZ_FOOT if ui.page == "wizard" else 0
@@ -3309,6 +3714,7 @@ class Window(Gtk.ApplicationWindow):
         if (z, mm) != (self.z, self.mm):
             self.z, self.mm, self.geom = z, mm, None
             self.canvas.z = z
+            self.canvas.letters_sync()
             return True
         return False
 
@@ -3481,6 +3887,7 @@ class App(Gtk.Application):
 
     def do_shutdown(self):
         if self.win:
+            self.ui.letters_leave()         # the spaces of My letters are kept before the app ends
             if self.ui.work and not self.ui.work.drain(60):
                 print("glassine-handwriting-samples: exit before the last samples were kept", file=sys.stderr, flush=True)
             self.ui.rec.close()
@@ -3528,7 +3935,8 @@ SCREENS += ("models.none", "models.installed", "models.refused")
 # every one of them is drawn in all four voices and turned by tests/test_warm.py)
 SCREENS += ("home.need", "workshop.entry", "play.unsure")
 WARM_SCREENS = ("home.first", "home.quiet", "home.need", "home.note-recognizer", "home.note-letters", "home.guest",
-                "workshop.entry", "letters.sheet", "letters.new", "see.hand", "play.neat", "play.unsure",
+                "workshop.entry", "letters.write", "letters.write-some", "letters.again", "letters.all-some",
+                "letters.all", "letters.all-some.german", "letters.write-some.german", "see.hand", "play.neat", "play.unsure",
                 "play.something", "play.verse")
 # a guest's screens are the owner's pages in that writer's session (made-up names, no one's)
 GUEST_SCREENS = {"hello": "wizard.hello", "try": "wizard.try", "share": "wizard.donate", "age": "wizard.age",
@@ -3561,6 +3969,80 @@ def demo_ink(text, seed=1, x0=0.0):
         strokes.append(pts)
         x += 20 + rnd.uniform(-2, 2)
     return strokes, spans
+
+
+def demo_letter(c, rnd, pm, size=1.0, skew=0.0):
+    """a made-up letter (a loop, not anyone's writing) as strokes of (x, y) in mm, y from the baseline, up negative"""
+    tall = c.isupper() or c in "bdfhklt0123456789" or not c.isalnum() and c in "()/&@%€!?"
+    mark = c in ".,;:-–“”„’"
+    h = (3.0 if c in ".,’“”„" else 8.0 if mark else 20.0 if tall else 12.0) * size
+    w = max(2.0, h * (0.5 if c.isalnum() else 0.35))
+    low = 0.35 * h if c in "gjpqy,;" else 0.0
+    out = []
+    pts = []
+    for i in range(19):
+        a = i / 18 * 2 * math.pi
+        x = w / 2 + w / 2 * math.sin(a) + rnd.uniform(-.25, .25)
+        y = -h / 2 - h / 2 * math.cos(a) + low + rnd.uniform(-.25, .25)
+        pts.append((x - y * math.tan(math.radians(skew)) * -1, y))
+    out.append(pts)
+    if c in "ij!?:;=äöüÄÖÜ%\"":
+        out.append([(w / 2 - 1, -h - 3), (w / 2 + 1, -h - 3.2)])
+    return out
+
+
+def demo_letters(ui, sub, now):
+    """My letters' screens from made-up letters: the writing pages with nothing written or some, a letter marked to write again,
+    the overview filling up and full (spec 011 Scenario 4)"""
+    ui.page = ui.tab = "letters"
+    ui.prompts_root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prompts")
+    ui.lang_list = ["en", "de"]
+    ui.letters_open()
+    lb = ui.lb
+    w = lb["w"]
+    n = {"write": 0, "write-some": 7, "again": 12, "all-some": 42, "all": len(w.chars)}[sub]
+    ui.samples = []
+    for i, c in enumerate(w.chars[:n]):
+        for j in range(3):
+            ui.samples.append(("%016x" % (i * 8 + j), now - 3600 + i, c))
+    lb["fresh"] = True
+    lb["view"] = "write" if sub in ("write", "write-some", "again") else "all"
+    lb["was_full"] = False
+    odd = {"g": (1.4, 0.0), "k": (1.0, -24.0)}
+    rnd = random.Random(5)
+    for c in w.chars[:n]:
+        size, skew = odd.get(c, (1.0, 0.0))
+        lb["glyphs"][c] = ("demo", demo_letter(c, rnd, 1, size, skew))
+    if sub == "again":
+        w.show("g", mark=True)
+    elif sub == "all-some":
+        lb["opened"] = False
+    lb["demo_n"] = n
+    lb["demo_odd"] = odd
+
+
+def demo_fill_spaces(ui, pm):
+    """the written spaces of a made-up page: three versions of the letter side by side on the baseline"""
+    lb = ui.lb
+    w = lb["w"]
+    g = w.grid
+    if not g or "demo_n" not in lb:
+        return
+    rnd = random.Random(9)
+    pm = LT.px_per_mm(pm)
+    for c in w.page_chars():
+        sp = w.book.space(c)
+        if c not in w.chars[:lb["demo_n"]] or sp.strokes:
+            continue
+        size, skew = lb["demo_odd"].get(c, (1.0, 0.0))
+        sp.ids = ["demo"] * 3
+        by = LT.baseline(g.ch)
+        for v in range(3):
+            ox = g.cw * (v * 2 + 1) / 6
+            for st in demo_letter(c, rnd, pm, size, skew):
+                sp.strokes.append([(ox - 4 * pm + x * pm, by + y * pm) for x, y in st])
+        sp.key = LT.ink_key(sp.strokes)
+        sp.loaded = True
 
 
 def demo_font(installed, state="current"):
@@ -3735,7 +4217,7 @@ def demo_warm(ui, sec, sub, now):
         wm.log = [W.Note("letters", W.NOTE_LETTERS_NEW, "qy", now - 86400).as_json(),
                   W.Note("recognizer", W.NOTE_RECOGNIZER.format(gain="about one letter in ten"), time_=now - 5 * 86400).as_json()]
     elif sec == "letters":
-        ui.page = ui.tab = "letters"
+        demo_letters(ui, sub.replace(".german", ""), now)
     elif sec == "see":
         ui.page = ui.tab = "see"
         ui.see_text = "Meet me at the garden gate at ten, and bring the quiet zebra."
@@ -4049,7 +4531,12 @@ def paint(cr, ui, W, H, ink=None):
     for name, (x, y, w, h) in lay.items():
         cr.save()
         cr.translate(x, y)
-        if name == "area":
+        if name == "area" and letters_writing(ui):
+            mm = S.metrics()[0]
+            ui.letters_area(w, h, 1 / mm if mm else 0, 1.0)
+            demo_fill_spaces(ui, 1 / mm if mm else 0)
+            HM.letters_grid(cr, ui, w, h, 1.0)
+        elif name == "area":
             PT.fill(cr, 0, 0, w, h, ui.theme.paper)
             area_frame(cr, ui, w, h)
             if ink:

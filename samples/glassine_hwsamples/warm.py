@@ -120,6 +120,19 @@ LEARN_ONCE = ("What you write may teach this device to read you better and to wr
               "You can remove any of it in the workshop.")
 NOLEARN_ONCE = "This device is not keeping what you write right now. You can still write and neaten."
 
+# My letters (spec 011 FR-009, FR-031, FR-034, FR-035): the writing pages and the overview
+LETTERS_NOLEARN = "This device is not keeping what you write right now, so your letters can’t be kept. They stay on this page while you write."
+LETTERS_SUB = "Three times each, as you always write"
+LETTERS_AGAIN_TITLE = "Write “{c}” again"
+LETTERS_AGAIN_SUB = "The others stay as they are"
+LETTERS_AGAIN_HINT = "Clear it, then write it three times."
+LETTERS_ALL_SUB = "Faint ones are still to write"
+LETTERS_ALL_SUB_FULL = "Your alphabet, all in your hand"
+LETTERS_ALL_HINT = "Tap a letter to write it, or to write it again."
+LETTERS_ALL_HINT_FULL = "Tap a letter to write it again."
+LETTERS_OPENED = "Your whole alphabet is in your hand. “See it in my hand” and “Write something” are open now."
+LETTERS_LOADING = "Your letters are coming…"
+
 # notes
 NOTE_RECOGNIZER = "It slips {gain} less on your writing now."
 NOTE_LETTERS_NEW = "New letters in your own hand are in your font."
