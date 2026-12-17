@@ -1,0 +1,5 @@
+# The alphabet of My letters (spec 011 FR-031): one group per line, in the order of the writing pages: small letters, capitals, digits, then everyday punctuation and symbols. Every character is written on its own.
+abcdefghijklmnopqrstuvwxyzäöüß
+ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ
+0123456789
+.,;:!?-–()„“’/&@+=%€

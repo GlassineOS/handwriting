@@ -6,8 +6,8 @@ which tone is warm.py's. None of these pages shows a count, a chart, a table, an
 setting on home (FR-001): the workshop holds those."""
 from glassine_ui import paint as PT
 
-from . import fontview as FV, paging as PG, warm as W
-from .look import BTN_H, PAD, btn, btn_w, btns_right, card, chevron_row, icon, lbl, page_head, sep, soft_box
+from . import fontview as FV, letters as LT, paging as PG, warm as W
+from .look import BTN_H, PAD, Hits, btn, btn_rows, btn_w, btns_right, card, chevron_row, icon, lbl, page_head, sep, soft_box
 from . import pages as PGS
 
 DOOR_ICONS = {"neat": "edit_note", "letters": "draw", "see": "auto_stories", "write": "stylus_note"}
@@ -111,7 +111,7 @@ def doors(cr, ui, hits, x, y, w):
     k = ui.theme
     have = ui.door_ready()
     for did, name, phrase, empty in W.DOORS:
-        if ui.guest and did != "write":
+        if ui.guest and did not in ("write", "letters"):
             continue
         sub = phrase if have.get(did, True) else empty
         h = chevron_row(cr, k, hits, x, y, w, DOOR_ICONS[did], name, sub, lambda d=did: ui.open_door(d))
@@ -218,56 +218,308 @@ def own_letters(ui):
     return {c for c in LETTERS if FV._in_font(m, c)} if m else set()
 
 
-def letters_sheet(cr, ui, x, y, w):
-    """the alphabet as a hand-written sheet that fills in: the letters that are theirs in their hand, the
-    rest in a faint base; -> its height"""
+INK_W = 2.05                    # the pen's line in a space, at one design px to the px (the writing area's, ui.Canvas.on_draw)
+TOP_H = 68                      # the row under the head: the way back, the title, All letters
+
+
+def letters_row(cr, ui, hits, w, y, back, title, sub, right=None):
+    """the row under the head of My letters' pages: the way back, the title with its line, and on its right a button;
+    -> the y below"""
     k = ui.theme
-    model = PGS.preview_model(ui)
-    own = own_letters(ui)
-    cols = 13 if w > 560 else 9 if w > 380 else 7
+    by = y + (TOP_H - BTN_H) / 2
+    bw = btn_w(cr, k, back[0], "arrow_back")
+    btn(cr, k, hits, PAD, by, back[0], back[1], icon_name="arrow_back", w=bw)
+    rw = btn_w(cr, k, right[0]) if right else 0
+    tx = PAD + bw + 14
+    tw = w - tx - PAD - (rw + 10 if right else 0)
+    _, th = PT.measure(cr, title, k["row"], weight=600, maxw=tw)
+    _, sh = PT.measure(cr, sub, k["sub"], maxw=tw, wrap=True)
+    ty = y + max(2, (TOP_H - th - 2 - min(sh, 40)) / 2)
+    PT.text(cr, title, k["row"], tx, ty, k.ink, weight=600, maxw=tw)
+    PT.text(cr, sub, k["sub"], tx, ty + th + 2, k.soft, maxw=tw, wrap=True)
+    if right:
+        btn(cr, k, hits, w - PAD - rw, by, right[0], right[1], w=rw)
+    return y + TOP_H
+
+
+def letters_titles(ui, again):
+    wr = ui.lb["w"]
+    if again:
+        return W.LETTERS_AGAIN_TITLE.format(c=wr.mark), W.LETTERS_AGAIN_SUB
+    return "My letters", W.LETTERS_SUB
+
+
+def letters_top(cr, ui, hits, w, h=None, head=True):
+    """the writing pages' top: the head and the row with the way back, the title and All letters (FR-034) -> the y below"""
+    k = ui.theme
+    if h:
+        fill(cr, ui, w, h)
+    y = PGS.head(cr, ui, hits, w, HOME_SUB) if head else 0
+    y = PG.body(cr, y)
+    again = ui.lb["w"].mark is not None
+    title, sub = letters_titles(ui, again)
+    if again:
+        return letters_row(cr, ui, hits, w, y, ("All letters", ui.letters_to_all), title, sub)
+    return letters_row(cr, ui, hits, w, y, ("Home", ui.go_home), title, sub, ("All letters", ui.letters_to_all))
+
+
+def letters_bottom(cr, ui, hits, w, h, canvas=None, foot=True):
+    """the writing pages' bottom: a word where there is one, and Previous, Page n of m, Next page (the last page's
+    All letters); with a character marked, Done -> its height"""
+    k = ui.theme
+    fill(cr, ui, w, h)
+    wr = ui.lb["w"]
+    again = wr.mark is not None
+    if again:
+        items_w = btn_w(cr, k, "Done")
+    else:
+        items_w = (btn_w(cr, k, "Previous") + 12 + PT.measure(cr, "Page %d of %d" % (wr.page, wr.pages), k["mono"])[0] + 12 +
+                   btn_w(cr, k, "All letters" if wr.page >= wr.pages else "Next page"))
+    hint = ui.lb["note"] or (W.LETTERS_AGAIN_HINT if again else "")
+    room = w - 2 * PAD - items_w - 14
+    th = PT.measure(cr, hint, k["sub"], maxw=max(80, room), wrap=True)[1] if hint else 0
+    rh = max(76, th + 28)
+    y = (rh - BTN_H) / 2
+    if hint:
+        PT.text(cr, hint, k["sub"], PAD, (rh - th) / 2, k.soft, maxw=max(80, room), wrap=True)
+    right = w - PAD
+    if again:
+        btn(cr, k, hits, right - items_w, y, "Done", ui.letters_done, pri=True, w=items_w)
+        return rh
+    nl = "All letters" if wr.page >= wr.pages else "Next page"
+    nw = btn_w(cr, k, nl)
+    btn(cr, k, hits, right - nw, y, nl, ui.letters_to_all if wr.page >= wr.pages else (lambda: ui.letters_turn(1)), pri=True, w=nw)
+    right -= nw + 12
+    lw = PT.measure(cr, "Page %d of %d" % (wr.page, wr.pages), k["mono"])[0]
+    _, lh = PT.measure(cr, "Page", k["mono"])
+    PT.text(cr, "Page %d of %d" % (wr.page, wr.pages), k["mono"], right - lw, y + (BTN_H - lh) / 2, k.ink)
+    right -= lw + 12
+    pw = btn_w(cr, k, "Previous")
+    btn(cr, k, hits, right - pw, y, "Previous", (lambda: ui.letters_turn(-1)) if wr.page > 1 else None, w=pw)
+    return rh
+
+
+def letters_grid(cr, ui, w, h, z):
+    """the writing pages' area, drawn in the writing area's own px (z design px to the px): each space with its
+    character small in its corner, the one dashed baseline, Clear where there is something to clear, and its ink as
+    written. Only the spaces inside the clip are drawn, so a stroke draws its own corner of the page, not all of it."""
+    k = ui.theme
+    wr = ui.lb["w"]
+    g = wr.grid
+    PT.fill(cr, 0, 0, w, h, k.paper)
+    if not g:
+        return
+    x0, y0, x1, y1 = cr.clip_extents()
+    for i, c in enumerate(wr.page_chars()):
+        sx, sy, sw, sh = g.rect(i)
+        if sx > x1 or sy > y1 or sx + sw < x0 or sy + sh < y0:
+            continue
+        sp = wr.book.space(c)
+        marked = wr.mark == c
+        mine = wr.takes_pen(c)
+        cr.save()
+        cr.translate(sx, sy)
+        # the space's edge: one line, shared with its neighbours (the first of a row and of a column draws its left and top)
+        cr.set_source_rgba(*PT.color(k.soft))
+        cr.set_line_width(1)
+        first_col, first_row = i % g.cols == 0, i < g.cols
+        if first_col:
+            cr.move_to(0.5, 0)
+            cr.line_to(0.5, sh)
+        if first_row:
+            cr.move_to(0, 0.5)
+            cr.line_to(sw, 0.5)
+        cr.move_to(sw - 0.5, 0)
+        cr.line_to(sw - 0.5, sh)
+        cr.move_to(0, sh - 0.5)
+        cr.line_to(sw, sh - 0.5)
+        cr.stroke()
+        if marked:
+            cr.set_source_rgba(*PT.color(k.ink))
+            cr.set_line_width(3.5)
+            cr.rectangle(1.75, 1.75, sw - 3.5, sh - 3.5)
+            cr.stroke()
+        by = LT.baseline(sh)
+        cr.set_source_rgba(*PT.color(k.rule))
+        cr.set_line_width(1.5)
+        cr.set_dash([5, 4])
+        cr.move_to(12 * z, by)
+        cr.line_to(sw - 12 * z, by)
+        cr.stroke()
+        cr.set_dash([])
+        cr.save()                                    # text in design px
+        cr.scale(z, z)
+        PT.text(cr, c, k["cellF"], 12, 8, k.soft)
+        why = sp.reason or (LT.reason_few(len(sp.ids)) if sp.ids and sp.strokes and not sp.dirty() else "")
+        if why and mine:
+            _, th = PT.measure(cr, why, k["sub"], maxw=sw / z - 24, wrap=True)
+            PT.text(cr, why, k["sub"], 12, sh / z - th - 8, k.soft, maxw=sw / z - 24, wrap=True)
+        if wr.clear_rect(c):
+            tw, th = PT.measure(cr, "Clear", k["sub"])
+            cx = sw / z - 12 - tw
+            PT.text(cr, "Clear", k["sub"], cx, (LT_CLEAR_H - th) / 2, k.ink)
+            cr.set_source_rgba(*PT.color(k.ink))
+            cr.set_line_width(1)
+            cr.move_to(cx, (LT_CLEAR_H + th) / 2 + 1.5)
+            cr.line_to(cx + tw, (LT_CLEAR_H + th) / 2 + 1.5)
+            cr.stroke()
+        cr.restore()
+        cr.restore()
+        # the ink as written (in the area's px, unclipped to the space: a stroke belongs to where it started)
+        cr.save()
+        cr.set_source_rgba(*PT.color(k.pen))
+        cr.set_line_width(max(2.0, INK_W * z))
+        cr.set_line_cap(1)
+        cr.set_line_join(1)
+        for st in sp.strokes:
+            if not st:
+                continue
+            ex = [p[0] + sx for p in st]
+            ey = [p[1] + sy for p in st]
+            if max(ex) + 4 < x0 or min(ex) - 4 > x1 or max(ey) + 4 < y0 or min(ey) - 4 > y1:
+                continue
+            cr.move_to(st[0][0] + sx, st[0][1] + sy)
+            for p in st[1:]:
+                cr.line_to(p[0] + sx, p[1] + sy)
+            if len(st) == 1:
+                cr.rel_line_to(0.1, 0)
+            cr.stroke()
+        cr.restore()
+
+
+LT_CLEAR_H = LT.CLEAR_H
+
+
+def overview_rows(groups, cols):
+    """[(group index, first column index, [characters])] of the overview's lines: each group on lines of cols"""
+    out = []
+    for gi, g in enumerate(groups):
+        for r in range(0, len(g), cols):
+            out.append((gi, g[r:r + cols]))
+    return out
+
+
+def letters_overview(cr, ui, hits, x, y, w, h):
+    """FR-035: every character of the alphabet in one view, one written version each (the one the font prefers) as the
+    person's own ink, all scaled alike and on shared baselines, in the order of the writing pages; the ones not written
+    yet faint. Nothing is written here: a tap opens the character's writing page. -> nothing"""
+    k = ui.theme
+    lb = ui.lb
+    cols = max(6, min(16, int(w // 62)))
+    groups = lb["groups"]
+    lines = overview_rows(groups, cols)
+    gap = 12
+    ah = max(44.0, min(110.0, (h - gap * (len(groups) - 1)) / max(1, len(lines))))
     cw = w / cols
-    xh = min(26, cw * 0.55)
-    rows = (len(LETTERS) + cols - 1) // cols
-    rh = xh * 3.0
-    soft_box(cr, k, x, y, w, rows * rh + 24)
-    for i, c in enumerate(LETTERS):
-        r, col = divmod(i, cols)
-        cx = x + col * cw + cw / 2 - xh * 0.35
-        by = y + 12 + r * rh + rh * 0.62
-        if model:
-            PGS.draw_hand(cr, k, model, c, cx, by, xh, cw, col=k.pen if c in own else k.dim)
-        else:
-            PT.text(cr, c, k["row"], cx, by - xh, k.ink if c in own else k.dim)
-    return rows * rh + 24
+    counts = ui.letters_counts()
+    gl = {c: v[1] for c, v in lb["glyphs"].items() if v and v[1]}
+    sc = LT.overview_scale(list(gl.values()), cw * 0.9, ah * 0.58, ah * 0.28)
+    base = ah * 0.68
+    yy, prev = y, None
+    for gi, row in lines:
+        if prev is not None and gi != prev:
+            yy += gap
+        prev = gi
+        cr.save()
+        cr.set_source_rgba(*PT.color(k.rule))
+        cr.set_line_width(1)
+        cr.move_to(x, yy + base + 0.5)
+        cr.line_to(x + w, yy + base + 0.5)
+        cr.stroke()
+        cr.restore()
+        for j, c in enumerate(row):
+            cx = x + j * cw
+            have = LT.written(counts, c)
+            g = gl.get(c) if have else None
+            if g:
+                gw = LT.glyph_size(g)[0]
+                ox = cx + cw / 2 - gw * sc / 2
+                cr.save()
+                cr.set_source_rgba(*PT.color(k.pen))
+                cr.set_line_width(2.6)
+                cr.set_line_cap(1)
+                cr.set_line_join(1)
+                for st in g:
+                    cr.move_to(ox + st[0][0] * sc, yy + base + st[0][1] * sc)
+                    for p in st[1:]:
+                        cr.line_to(ox + p[0] * sc, yy + base + p[1] * sc)
+                    if len(st) == 1:
+                        cr.rel_line_to(0.1, 0)
+                    cr.stroke()
+                cr.restore()
+            else:
+                tw, th = PT.measure(cr, c, k["cellF"])
+                PT.text(cr, c, k["cellF"], cx + cw / 2 - tw / 2, yy + base - th * 0.86, k.soft if have else k.dim)
+            hits.add(cx, yy, cw, ah, lambda c=c: ui.letters_open_char(c))
+        yy += ah
+
+
+def letters_footer(cr, ui, hits, w, y, hint):
+    """the overview's foot: a word, and Go on writing while a place is empty; Which one is nicer? when it is open;
+    when the alphabet is full See it in my hand and Write your best -> the y below"""
+    k = ui.theme
+    full = ui.letters_full()
+    items = []
+    if ui.guest:                                     # a guest's alphabet is theirs to write; nothing else opens from it
+        if full:
+            th = PT.text(cr, hint, k["sub"], PAD, y + 12, k.soft, maxw=w - 2 * PAD, wrap=True)[1] if hint else 0
+            return y + th + 24
+        items.append(("Go on writing", ui.letters_go_on, True, "edit"))
+    elif not full:
+        items.append(("Go on writing", ui.letters_go_on, True, "edit"))
+    else:
+        items.append(("See it in my hand", lambda: ui.go("see"), True))
+        items.append(("Write your best", ui.start_letters_best, False))
+    if not ui.guest and ui.pick_ready():
+        items.insert(0, ("Which one is nicer?", ui.start_pick, False))
+    right = w - PAD
+    rows = btn_rows(cr, k, items, w - 2 * PAD)
+    bw = sum(btn_w(cr, k, it[0], it[3] if len(it) > 3 else None) for it in rows[-1]) + 10 * (len(rows[-1]) - 1)
+    room = w - 2 * PAD - bw - 14
+    th = PT.measure(cr, hint, k["sub"], maxw=max(80, room), wrap=True)[1] if hint else 0
+    stacked = len(rows) > 1 or room < 160 or th > 60
+    if stacked:
+        if hint:
+            _, th = PT.text(cr, hint, k["sub"], PAD, y + 12, k.soft, maxw=w - 2 * PAD, wrap=True)
+            y += th + 20
+        by = y + 6 + (len(rows) - 1) * (BTN_H + 10)
+        btns_right(cr, k, hits, right, by, items, room=w - 2 * PAD)
+        return by + BTN_H + 14
+    rh = max(76, th + 28)
+    if hint:
+        PT.text(cr, hint, k["sub"], PAD, y + (rh - th) / 2, k.soft, maxw=max(80, room), wrap=True)
+    btns_right(cr, k, hits, right, y + (rh - BTN_H) / 2, items, room=w - 2 * PAD)
+    return y + rh
 
 
 def letters_page(cr, ui, hits, w, h):
-    """FR-009: the alphabet as a sheet that grows, two plays one tap away, and a sentence in their hand"""
+    """FR-009, FR-035: the overview of My letters (the writing pages are the window's writing area, letters_top, letters_grid
+    and letters_bottom): the alphabet in the person's own ink, a way to the places still to fill, and the plays"""
     k = ui.theme
     fill(cr, ui, w, h)
     y = PGS.head(cr, ui, hits, w, HOME_SUB)
-    y = home_bar(cr, ui, hits, w, y)
     y = PG.body(cr, y)
-    y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "My letters", "Your alphabet",
-                  "It fills in as you choose and write." if own_letters(ui) else "My letters grows as you write.", small=True)
-    y += letters_sheet(cr, ui, PAD, y, w - 2 * PAD) + 16
-    model = PGS.preview_model(ui)
-    if model and own_letters(ui):
-        xh = PGS.hand_fit(model, SHEET_SENTENCE, 22, w - 2 * PAD - 36, 70)
-        soft_box(cr, k, PAD, y, w - 2 * PAD, 70 + 28)
-        PGS.draw_hand(cr, k, model, SHEET_SENTENCE, PAD + 18, y + 14 + xh * model["metrics"].get("ascender", 1.5), xh,
-                      w - 2 * PAD - 36)
-        y += 70 + 28 + 16
-    bw = (w - 2 * PAD - 10) / 2
-    nicer = ui.pick_ready()
-    btn(cr, k, hits, PAD, y, "Which one is nicer?", ui.start_pick if nicer else None, icon_name="compare", w=bw, fit=True)
-    btn(cr, k, hits, PAD + bw + 10, y, "Write your best", ui.start_letters_best, pri=True, icon_name="draw", w=bw, fit=True)
-    y += BTN_H + 10
-    if not nicer:
-        PT.text(cr, "Which one is nicer? opens when you have written a few of the same letter twice.", k["sub"], PAD, y + 2,
-                k.soft, maxw=w - 2 * PAD, wrap=True)
-        y += 44
-    return page_end(cr, ui, y + 16)
+    lb = ui.lb
+    if not lb or ui.letters_view() is None:
+        PT.text(cr, W.LETTERS_LOADING, k["row"], PAD, y + 24, k.soft, maxw=w - 2 * PAD, wrap=True)
+        return page_end(cr, ui, y + 80)
+    full = ui.letters_full()
+    ui.letters_glyph_sync()
+    y = letters_row(cr, ui, hits, w, y, ("Home", ui.go_home), "My letters", W.LETTERS_ALL_SUB_FULL if full else W.LETTERS_ALL_SUB)
+    hint = W.LETTERS_OPENED if full and lb["opened"] and not ui.guest else W.LETTERS_ALL_HINT_FULL if full else W.LETTERS_ALL_HINT
+    # the foot first (its height), then the overview in what is left
+    probe = cairo_probe()
+    fh = letters_footer(probe, ui, Hits(), w, 0, hint)
+    y += 8
+    fy = max(y + 120, h - fh)
+    letters_overview(cr, ui, hits, PAD, y, w - 2 * PAD, fy - y - 4)
+    PG.foot(cr, fy)                                  # the foot stays; a large text splits the overview's body in pages
+    return letters_footer(cr, ui, hits, w, fy, hint)
+
+
+def cairo_probe():
+    import cairo
+    return cairo.Context(cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None))
 
 
 # ---------------------------------------------------------------- See it in my hand

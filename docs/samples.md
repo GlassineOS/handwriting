@@ -149,3 +149,32 @@ listed with its ink and its text and the label "Generated".
 Counts per language come from the `LANG` column of `kit list`; MiB used is `space` (all kits); "pieces not
 kept" is `rejected`. The limits step by 15 minutes (15 to 240) and 50 MiB (50 to 1000). Removing one line
 (`kit remove ID`) or all (`kit remove --all`) is asked once.
+
+## My letters' pages (spec 011)
+
+The app's "My letters" asks for every character of an alphabet list, one space each, before anything else. The list is
+`samples/prompts/LANG/alphabet.txt` (installed with the prompts): one line per group (small letters, capitals, digits,
+punctuation and symbols), at most about 90 characters; with several prompt languages in use the app takes the union
+without duplicates, in group order.
+
+- A writing page has up to 12 spaces (3 x 4, turned 4 x 3), each at least 45 x 35 mm on the panel, fewer in a smaller
+  window, never smaller ones. Only the pen writes; a stroke belongs to the space it started in.
+- A space's ink is divided into up to three versions by the gaps between strokes (2 mm; 5 mm for two-mark characters
+  such as the quotes); strokes that overlap or nearly touch stay together. When the division is unclear the space is not
+  finished and says why.
+- Each version is stored as an ordinary prompted sample of that one character (written `careful`), its points as
+  written and never scaled. The area carries the app's ordinary line (the recognizer takes the person's size from it)
+  and a box exactly one line high from x 0 whose guide, two thirds of the line from its top, falls on the space's dashed
+  baseline; ink may leave the box. A sample with such an area counts as written in a space; other lone samples of a
+  character (written elsewhere) count as written and are set side by side on the baseline.
+- A space keeps, per stored sample, the strokes exactly as set into it. A version made of exactly those strokes keeps
+  the sample (its time, reading, marks and how it was written) and is not stored again; only new or changed versions
+  are stored, and a sample that is no longer a version of its own goes after the new ones are kept. Ink written
+  while a store runs is stored behind it, also when the page, the app or the session is left; the samples go to the
+  writer the page was opened in.
+- A character is covered with three samples (the recognizer's minimum for a letter's ways); the alphabet is full when
+  every character is (`letters.is_full`).
+- Clearing a space and writing it again deletes its old samples only once the new ones are stored; if storing fails the
+  old ones stay. A failed lone-character check keeps the sample without asking (spec 003 FR-007).
+- Nothing is stored while learning is off; the page says so once.
+- A guest gets the same pages on their own store; the owner's letters are never shown to them.

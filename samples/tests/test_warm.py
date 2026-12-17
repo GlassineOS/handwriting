@@ -86,6 +86,7 @@ class Words(unittest.TestCase):
         out += [W.NEED, W.NEED_REASON, W.QUIET, W.LEARN_ONCE, W.NOLEARN_ONCE, W.NOTE_RECOGNIZER, W.NOTE_LETTERS_NEW,
                 W.NOTE_LETTERS_CHANGED, W.NOTE_LETTERS_BOTH] + list(W.ASK.values())
         out += [x for d in W.DOORS for x in d[1:]]
+        out += [getattr(W, n) for n in dir(W) if n.startswith("LETTERS_") and isinstance(getattr(W, n), str)]
         for lang in LANGS:
             out += [t for _, t in W.load_prompts(lang, models_root())]
         return [t for t in out if t]
@@ -604,7 +605,8 @@ class Home(unittest.TestCase):
         ui, pages, home = gui()
         shown, u = self.shown_on(ui, pages, "guest")
         self.assertIn("Write something", shown)
-        for t in ("Neaten my writing", "My letters", "See it in my hand", "Workshop"):
+        self.assertIn("My letters", shown)              # a guest's own alphabet to write first (spec 011 edge cases)
+        for t in ("Neaten my writing", "See it in my hand", "Workshop"):
             self.assertNotIn(t, shown)
 
     def test_the_workshop_holds_the_machinery_and_the_since_last_time_place(self):
