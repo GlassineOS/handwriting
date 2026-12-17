@@ -361,6 +361,55 @@ class Split(unittest.TestCase):
         strokes = [[(x * self.PM, 150 + y * self.PM, 8 * i, 0.5, 0, 0) for i, (x, y) in enumerate(s)] for s in dot]
         self.assertEqual(len(LT.split_versions(strokes, self.PM, "i")[0]), 1)
 
+    def slanted(self, gap_mm, order=None, n=3):
+        """ä-like capitals, slanted: a long leg under the one before, a leg, a bar, two dots, the dots first or last"""
+        one = [[(0, 0), (9, -14)], [(9, -14), (8, -5)], [(6, -6), (8, -6.2)], [(6, -14), (6.5, -13)], [(10, -13), (10.5, -12)]]
+        out = []
+        for v in range(n):
+            x = 5 + v * (10.5 + gap_mm)
+            for i in (order or [range(5)] * n)[v]:
+                out.append([((x + a) * self.PM, 150 + b * self.PM, len(out) + k / 10, 0.5, 0, 0) for k, (a, b) in enumerate(one[i])])
+        return out
+
+    def test_versions_whose_feet_reach_under_the_one_before_are_told_apart(self):
+        for gap in (1.0, 0.3, -1.2, -2.0):
+            for order in (None, [(0, 1, 2, 3, 4), (0, 1, 3, 2, 4), (3, 0, 1, 2, 4)]):
+                ink = self.slanted(gap, order)
+                v, why = LT.split_versions(ink, self.PM, "Ä")
+                self.assertEqual([[ink.index(s) for s in ver] for ver in v],
+                                 [list(range(5)), list(range(5, 10)), list(range(10, 15))], (gap, order, why))
+
+    def test_a_dot_far_from_its_letter_is_no_version(self):
+        for v in range(3):
+            ink = self.slanted(0.3)
+            ink[5 * v + 4] = [(p[0] + 3.2 * self.PM,) + p[1:] for p in ink[5 * v + 4]]
+            got, why = LT.split_versions(ink, self.PM, "Ä")
+            self.assertEqual([len(x) for x in got], [5, 5, 5], (v, why))
+        one = self.slanted(0, n=1)
+        one[4] = [(p[0] + 5 * self.PM,) + p[1:] for p in one[4]]
+        self.assertEqual(LT.split_versions(one, self.PM, "Ä"), ([], LT.REASON_UNCLEAR))
+
+    def test_a_space_stored_as_fewer_samples_than_it_holds_is_stored_again(self):
+        ink = [[(p[0], p[1] - 80) + p[2:] for p in s] for s in self.slanted(0.3)]
+        area = {"box": [0, 0, 250, 120], "line": 120}
+        for parts in ([ink], [ink[:14], ink[14:]], [ink[:5], ink[5:10], ink[10:]]):
+            sp = LT.Space("Ä")
+            sp.raw = [{"id": i, "strokes": st, "units": {"per_mm": self.PM}, "area": area} for i, st in enumerate(parts)]
+            LT.restore_space(sp, 250, 120, self.PM)
+            self.assertEqual(sp.dirty(), len(parts) < 3, len(parts))
+            kept, new, gone = LT.plan_store(sp.placed, LT.split_versions(sp.strokes, self.PM, "Ä")[0])
+            self.assertEqual((len(kept), len(new), len(gone)), (3, 0, 0) if len(parts) == 3 else (0, 3, len(parts)))
+
+    def test_one_letter_alone_is_not_cut(self):
+        v, why = LT.split_versions(self.slanted(0, n=1), self.PM, "Ä")
+        self.assertEqual((why, [len(x) for x in v]), ("", [5]))
+
+    def test_a_version_keeps_the_order_it_was_written_in(self):
+        ink = self.slanted(6.0, [(4, 3, 2, 1, 0)] * 3)
+        v, _ = LT.split_versions(ink, self.PM, "Ä")
+        self.assertEqual([ink.index(s) for ver in v for s in ver], list(range(15)))
+        self.assertEqual(LT.in_writing_order(sorted(v[0], key=lambda s: s[0][0])), v[0])        # (stored left to right)
+
     def test_a_gap_is_measured_in_millimetres_not_pixels(self):
         # the same ink on a panel with twice the px per mm is divided the same
         for pm in (3.0, 5.0, 9.0):
