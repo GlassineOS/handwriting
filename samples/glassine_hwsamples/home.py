@@ -242,13 +242,6 @@ def letters_row(cr, ui, hits, w, y, back, title, sub, right=None):
     return y + TOP_H
 
 
-def letters_titles(ui, again):
-    wr = ui.lb["w"]
-    if again:
-        return W.LETTERS_AGAIN_TITLE.format(c=wr.mark), W.LETTERS_AGAIN_SUB
-    return "My letters", W.LETTERS_SUB
-
-
 def letters_top(cr, ui, hits, w, h=None, head=True):
     """the writing pages' top: the head and the row with the way back, the title and All letters (FR-034) -> the y below"""
     k = ui.theme
@@ -256,26 +249,18 @@ def letters_top(cr, ui, hits, w, h=None, head=True):
         fill(cr, ui, w, h)
     y = PGS.head(cr, ui, hits, w, HOME_SUB) if head else 0
     y = PG.body(cr, y)
-    again = ui.lb["w"].mark is not None
-    title, sub = letters_titles(ui, again)
-    if again:
-        return letters_row(cr, ui, hits, w, y, ("All letters", ui.letters_to_all), title, sub)
-    return letters_row(cr, ui, hits, w, y, ("Home", ui.go_home), title, sub, ("All letters", ui.letters_to_all))
+    return letters_row(cr, ui, hits, w, y, ("Home", ui.go_home), "My letters", W.LETTERS_SUB, ("All letters", ui.letters_to_all))
 
 
 def letters_bottom(cr, ui, hits, w, h, canvas=None, foot=True):
     """the writing pages' bottom: a word where there is one, and Previous, Page n of m, Next page (the last page's
-    All letters); with a character marked, Done -> its height"""
+    All letters) -> its height"""
     k = ui.theme
     fill(cr, ui, w, h)
     wr = ui.lb["w"]
-    again = wr.mark is not None
-    if again:
-        items_w = btn_w(cr, k, "Done")
-    else:
-        items_w = (btn_w(cr, k, "Previous") + 12 + PT.measure(cr, "Page %d of %d" % (wr.page, wr.pages), k["mono"])[0] + 12 +
-                   btn_w(cr, k, "All letters" if wr.page >= wr.pages else "Next page"))
-    hint = ui.lb["note"] or (W.LETTERS_AGAIN_HINT if again else "")
+    items_w = (btn_w(cr, k, "Previous") + 12 + PT.measure(cr, "Page %d of %d" % (wr.page, wr.pages), k["mono"])[0] + 12 +
+               btn_w(cr, k, "All letters" if wr.page >= wr.pages else "Next page"))
+    hint = ui.lb["note"]
     room = w - 2 * PAD - items_w - 14
     th = PT.measure(cr, hint, k["sub"], maxw=max(80, room), wrap=True)[1] if hint else 0
     rh = max(76, th + 28)
@@ -283,9 +268,6 @@ def letters_bottom(cr, ui, hits, w, h, canvas=None, foot=True):
     if hint:
         PT.text(cr, hint, k["sub"], PAD, (rh - th) / 2, k.soft, maxw=max(80, room), wrap=True)
     right = w - PAD
-    if again:
-        btn(cr, k, hits, right - items_w, y, "Done", ui.letters_done, pri=True, w=items_w)
-        return rh
     nl = "All letters" if wr.page >= wr.pages else "Next page"
     nw = btn_w(cr, k, nl)
     btn(cr, k, hits, right - nw, y, nl, ui.letters_to_all if wr.page >= wr.pages else (lambda: ui.letters_turn(1)), pri=True, w=nw)
@@ -316,7 +298,6 @@ def letters_grid(cr, ui, w, h, z):
             continue
         sp = wr.book.space(c)
         marked = wr.mark == c
-        mine = wr.takes_pen(c)
         cr.save()
         cr.translate(sx, sy)
         # the space's edge: one line, shared with its neighbours (the first of a row and of a column draws its left and top)
@@ -351,7 +332,7 @@ def letters_grid(cr, ui, w, h, z):
         cr.scale(z, z)
         PT.text(cr, c, k["cellF"], 12, 8, k.soft)
         why = sp.reason or (LT.reason_few(len(sp.ids)) if sp.ids and sp.strokes and not sp.dirty() else "")
-        if why and mine:
+        if why:
             _, th = PT.measure(cr, why, k["sub"], maxw=sw / z - 24, wrap=True)
             PT.text(cr, why, k["sub"], 12, sh / z - th - 8, k.soft, maxw=sw / z - 24, wrap=True)
         if wr.clear_rect(c):
