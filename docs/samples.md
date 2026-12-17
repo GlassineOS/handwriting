@@ -158,7 +158,7 @@ punctuation and symbols), at most about 90 characters; with several prompt langu
 without duplicates, in group order.
 
 - A writing page has up to 12 spaces (3 x 4, turned 4 x 3), each at least 45 x 35 mm on the panel, fewer in a smaller
-  window, never smaller ones. Only the pen writes; a stroke belongs to the space it started in.
+  window, never smaller ones. Only the pen writes; a stroke belongs to the space most of it lies in.
 - A space's ink is divided into up to three versions by the gaps between strokes (2 mm; 5 mm for two-mark characters
   such as the quotes); strokes that overlap or nearly touch stay together. When the division is unclear the space is not
   finished and says why.

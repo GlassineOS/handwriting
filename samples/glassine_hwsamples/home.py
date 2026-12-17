@@ -365,7 +365,7 @@ def letters_grid(cr, ui, w, h, z):
             cr.stroke()
         cr.restore()
         cr.restore()
-        # the ink as written (in the area's px, unclipped to the space: a stroke belongs to where it started)
+        # the ink as written (in the area's px, unclipped to the space: a stroke belongs to the space most of it lies in)
         cr.save()
         cr.set_source_rgba(*PT.color(k.pen))
         cr.set_line_width(max(2.0, INK_W * z))

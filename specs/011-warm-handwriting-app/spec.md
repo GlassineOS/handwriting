@@ -280,7 +280,9 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   down when turned). Each has a space of its own of at least about 45 by 35 mm, measured on the panel,
   with one baseline, the printed character small in its corner and no smaller boxes inside. A window with
   less room shows fewer characters on a page, never smaller spaces. Ink stays exactly where and as large
-  as it was written. The person turns the pages; none turns by itself. A space can be cleared on its own without touching the others. The
+  as it was written. The person turns the pages; none turns by itself. A stroke belongs to the space most
+  of it lies in, wherever the pen came down, so a space can be cleared on its own, all of its ink, without
+  touching the others. The
   characters written side by side in a space are told apart by the gaps between them; where that isn't
   clear, the space stays marked as not finished, with a short word on why.
 - **FR-035**: **Overview.** It shows one written version of every character, the one the font prefers (spec
