@@ -80,16 +80,24 @@ when their alphabet is full, and leads straight to the next empty place in "My l
 
 ### Scenario 4 – My letters (Priority: P1)
 
-**Given** the person has written no letters yet, **When** they open "My letters", **Then** they see
-their alphabet as a sheet of empty places, each with its character shown faintly, and can write at
-once. They write each character on its own, a few times side by side; it takes its place in the sheet
-and the next one is ready. They can stop anywhere and go on later where they stopped.
+**Given** the person has written no letters yet, **When** they open "My letters", **Then** the first
+writing page is there and takes the pen at once: a dozen characters, each with generous space to write
+it a few times side by side, as large as they always write. They turn the page when they are ready;
+nothing moves on by itself. They can stop anywhere and go on later where they stopped.
+
+**Given** some letters are written, **When** the person opens the overview, **Then** they see their whole
+alphabet at one look, in their own ink, all scaled down alike and on shared lines, so a letter that is
+too large, leans or is simply off stands out; characters not written yet are faint.
+
+**Given** the overview, **When** they tap a letter that feels off, **Then** the writing page it is on
+opens with that letter marked; they clear it, write it again in the same generous space, and are one tap
+from seeing it among the others.
 
 **Given** the last empty place is filled, **When** the sheet is full, **Then** the app shows the
 whole alphabet in their hand and says what opened: "See it in my hand" and "Write something".
 
-**Given** a full alphabet, **When** the person opens "My letters", **Then** it shows their
-alphabet as a hand-written sheet that changes as they choose, not as a table. Two plays are one tap
+**Given** a full alphabet, **When** the person opens "My letters", **Then** it opens on the overview:
+their alphabet, hand-written, changing as they choose, not a table. Two plays are one tap
 away: "Which one is nicer?" (two of their own versions side by side, one tap, "both fine", "skip")
 and "Write your best" (one letter or short word at a time, unhurried). A letter chosen or newly
 written appears in the sheet, and in the sentence shown on the page, the moment it counts, so the
@@ -227,9 +235,10 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   one page: any typed or pasted text, shown in the style the person picked, with the letters that are
   really theirs distinguishable from any still on loan (spec 003 FR-030). It opens with a full
   alphabet (FR-032).
-- **FR-009**: "My letters" is the person's alphabet as a sheet they fill (FR-031): letters they have
-  written appear in their hand, the rest are empty places with the character shown faintly, and the
-  sheet changes as plays finish (FR-013, FR-014). The detail pages of spec 003 (a letter's ways, its samples) are a step behind a
+- **FR-009**: "My letters" is the person's alphabet (FR-031), in two views: **writing pages**, the only
+  place its characters are written (FR-034), and the **overview**, the sheet that only shows them
+  (FR-035). It opens on the writing pages while nothing is written yet, on the overview after that, and
+  each view is one tap from the other. The sheet changes as plays finish (FR-013, FR-014). The detail pages of spec 003 (a letter's ways, its samples) are a step behind a
   letter, in the workshop, and not part of the sheet.
 - **FR-010**: "Write something" offers one prompt at a time from a shipped, varied set (FR-011), with
   "another one" and "open sheet" always at hand, and gives every finished piece back as something to
@@ -267,6 +276,19 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 - **FR-033**: Once the alphabet is full, the first prompts of "Write something" are short words that
   between them hold the letter pairs the person's languages use most, so that their joined writing is
   learned early. They are worded as any other prompt, and can be skipped.
+- **FR-034**: **Writing pages.** A page holds up to 12 characters (3 across and 4 down, or 4 across and 3
+  down when turned). Each has a space of its own of at least about 45 by 35 mm, measured on the panel,
+  with one baseline, the printed character small in its corner and no smaller boxes inside. A window with
+  less room shows fewer characters on a page, never smaller spaces. Ink stays exactly where and as large
+  as it was written. The person turns the pages; none turns by itself. A space can be cleared on its own without touching the others. The
+  characters written side by side in a space are told apart by the gaps between them; where that isn't
+  clear, the space stays marked as not finished, with a short word on why.
+- **FR-035**: **Overview.** It shows one written version of every character, the one the font prefers (spec
+  003), as the person's own ink, all scaled down by the same amount and set on shared baselines, in the
+  order of the writing pages, on one page where the window has room. Characters not written yet are
+  faint. Nothing is written in it. Tapping a character opens its writing page: an unwritten one ready to
+  write, a written one marked, with only that character's space taking the pen until the person goes back.
+  What was there before is replaced only by what they write after clearing it.
 - **FR-013**: "Which one is nicer?" is spec 003 Scenario 2 as a play on its own: two of the person's
   versions, ink only, one tap, "both fine" and "skip"; nothing is scored or ranked on screen. It runs
   in short rounds that end on their own, and the letters it changed are shown in the sheet when a
@@ -324,7 +346,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   invitations off; home still greets and still makes the open invitation.
 - **FR-024**: No note, invitation or door counts generated ink, and none shows how many samples the
   person has written or how many more are wanted (the sheet of FR-009 shows its empty places, without
-  a count), nor scores, levels, streaks, badges, trophies or
+  a count; the writing pages show which page of how many is open), nor scores, levels, streaks, badges, trophies or
   comparisons with anyone. Time away is never penalised and is mentioned only in the greeting's
   wording (FR-002).
 - **FR-025**: A letter is stale when the person's recent careful writing of it clearly differs from
@@ -427,7 +449,7 @@ people not involved in building the app.
 Boards come first in GlassineOS/ui `designs/handwriting`, each in portrait and turned, in all three
 looks, before any app UI: home on a first visit, on a quiet day, with an invitation from a need, with
 a progress note about the recognizer and with one about letters; each door's play (neatening with
-unsure words shown, the alphabet sheet empty, partly filled and at the moment it is full, writing one
-character several times, a door that isn't open yet, putting a letter's division right, "Which one is nicer?", "Write your best", a prompt
+unsure words shown, a writing page empty and partly
+filled, the overview partly filled and full, writing one letter again from the overview, a door that isn't open yet, putting a letter's division right, "Which one is nicer?", "Write your best", a prompt
 and its piece given back, see it in my hand); an attention note offered and declined; and the
 workshop's entry with its "since last time" place.
