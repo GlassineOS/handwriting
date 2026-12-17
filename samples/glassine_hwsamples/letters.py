@@ -544,7 +544,7 @@ def restore_space(sp, cw, ch, per_mm):
 
 class Writing:
     """what is open in My letters' writing pages: the spaces' ink, the page, the marked character, the layout; and the
-    pen on them. The pen writes in the space where a stroke starts (FR-034); with a character marked, only its space
+    pen on them. A stroke belongs to the space most of it lies in (FR-034); with a character marked, only its space
     takes the pen. Toolkit-free: the window hands over what the pen reports and draws what this holds; every call
     that changes what is shown answers with the rectangle (x, y, w, h) to draw again, never the whole page when a
     stroke or a Clear changes a space."""
@@ -562,6 +562,7 @@ class Writing:
         self.cur = None                 # the stroke being written (in its space's px)
         self.last = None                # its last point, in the area's px
         self.cur_space = None
+        self.cur_was = None             # (cleared, reason) of its space before it
         self.tap = None                 # a pen or finger pressed on a Clear: its character, acts when it lifts there
         self.tap_ink = None             # the pen's points since it went down on a Clear: a stroke once it moves on
 
@@ -662,6 +663,7 @@ class Writing:
     def _start(self, c, point):
         sp = self.book.space(c)
         self.cur_space = sp
+        self.cur_was = (sp.cleared, sp.reason)
         self.cur = [self._local(point)]
         self.last = point
         sp.strokes.append(self.cur)
@@ -714,8 +716,32 @@ class Writing:
             return None, None
         if point is not None:
             self.cur.append(self._local(point))
-        sp, self.cur, self.cur_space = self.cur_space, None, None
+        sp = self._settle()
+        self.cur = self.cur_space = None
         return sp.char, None
+
+    def _settle(self):
+        """the stroke just written goes to the space most of it lies in, where that takes the pen: a pen that comes down
+        just beside a space's edge would leave a stroke there that only the neighbour's Clear removes; -> its space"""
+        sp, st = self.cur_space, self.cur
+        r = self.space_rect(sp.char)
+        if not r:
+            return sp
+        inside = {}
+        for a, b in zip(st, st[1:]):
+            c = self.char_at((a[0] + b[0]) / 2 + r[0], (a[1] + b[1]) / 2 + r[1])
+            if c:
+                inside[c] = inside.get(c, 0.0) + math.hypot(b[0] - a[0], b[1] - a[1])
+        c = max(inside, key=inside.get, default=sp.char)
+        if c == sp.char or inside[c] <= inside.get(sp.char, 0.0) or not self.takes_pen(c):
+            return sp
+        to = self.space_rect(c)
+        sp.strokes = [s for s in sp.strokes if s is not st]
+        sp.cleared, sp.reason = self.cur_was
+        new = self.book.space(c)
+        new.strokes.append([(p[0] + r[0] - to[0], p[1] + r[1] - to[1]) + tuple(p[2:]) for p in st])
+        new.cleared, new.reason = False, ""
+        return new
 
     def finished(self, c):
         """the space holds as many versions as fill a place, stored or not"""

@@ -527,15 +527,6 @@ class Pen(unittest.TestCase):
         r = w.move(self.pt(x + to[0], y + to[1], 5))
         return w.release(x + to[0], y + to[1], self.pt(x + to[0], y + to[1], 10)), r
 
-    def test_a_stroke_belongs_to_the_space_it_started_in_even_if_it_leaves(self):
-        w = self.writing()
-        g = w.grid
-        sx, sy, sw, sh = g.rect(0)
-        (c, _), _ = self.stroke(w, sx + sw - 10, sy + 80, to=(60, 0))           # ends in the next space
-        self.assertEqual(c, "a")
-        self.assertEqual(len(w.book.space("a").strokes), 1)
-        self.assertEqual(w.book.space("b").strokes, [])
-
     def test_ink_is_kept_where_it_was_written_in_every_space(self):
         """the space's own px, so the grid draws it under the pen and the sample's baseline is the space's"""
         w = self.writing()
@@ -592,6 +583,32 @@ class Pen(unittest.TestCase):
         self.assertEqual(len(sp.strokes), 2)                     # nothing cleared
         sx, sy, _, _ = w.space_rect("a")
         self.assertEqual([p[:2] for p in sp.strokes[1]], [(x - sx, y + d - sy) for d in (0, 2, 30, 60, 60)])
+
+    def test_a_stroke_belongs_to_the_space_most_of_it_lies_in(self):
+        w = self.writing()
+        ax, ay, aw, ah = w.space_rect("a")
+        bx, by, _, _ = w.space_rect("b")
+        w.clear("a")
+
+        def line(pts):
+            w.press(*pts[0], self.pt(*pts[0]))
+            for p in pts[1:]:
+                w.move(self.pt(*p))
+            return w.release(*pts[-1], self.pt(*pts[-1]))
+        # the pen comes down just left of b's edge and writes in b: it is b's, where it was written
+        self.assertEqual(line([(bx - 5, by + 100), (bx + 20, by + 60), (bx + 50, by + 30)]), ("b", None))
+        a, b = w.book.space("a"), w.book.space("b")
+        self.assertEqual((a.strokes, a.cleared), ([], True))
+        self.assertEqual([p[:2] for p in b.strokes[0]][:3], [(-5, 100), (20, 60), (50, 30)])
+        w.clear("b")
+        self.assertFalse(a.strokes or b.strokes)                 # b's Clear leaves nothing of it
+        # a letter of a that only reaches into b stays a's
+        self.assertEqual(line([(bx - 80, by + 60), (bx + 20, by + 60)]), ("a", None))
+        self.assertEqual((len(a.strokes), b.strokes), (1, []))
+        # with a marked, nothing goes to another space
+        w.mark = "a"
+        self.assertEqual(line([(bx - 5, by + 100), (bx + 50, by + 30)]), ("a", None))
+        self.assertEqual((len(a.strokes), b.strokes), (2, []))
 
     def test_only_the_pen_writes_on_a_dirty_rectangle_of_its_own_never_the_page(self):
         w = self.writing()
