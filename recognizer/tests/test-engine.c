@@ -209,6 +209,14 @@ static void test_adapt_keep(void)
 	CHECK(!hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "rule text"), "text 0.33 points worse: not kept");
 	c = parts(3000, 150, 100, 1, 2000, 70, 1000, 80);
 	CHECK(!hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "rule lang:de"), "German text 1 point worse although total text equal: not kept");
+	/* German has 1000 held-back characters at 7 %: one standard error is 0.8 points, the margin there */
+	c = parts(3000, 150, 100, 1, 2000, 70, 1000, 77);
+	CHECK(hw_adapt_keep(&c, &use, NULL, &why), "German text 0.7 points worse (within its standard error), single characters better: kept");
+	c = parts(3000, 150, 100, 1, 2000, 70, 1000, 79);
+	CHECK(!hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "rule lang:de"), "German text 0.9 points worse (beyond its standard error): not kept");
+	/* English has 2000 held-back characters at 4 %: one standard error is 0.43, so 0.5 points is beyond it */
+	c = parts(3000, 150, 100, 1, 2000, 90, 1000, 70);
+	CHECK(!hw_adapt_keep(&c, &use, NULL, &why) && !strcmp(why, "rule lang:en"), "English text 0.5 points worse: not kept");
 	c = parts(3000, 145, 100, 11, 2000, 70, 1000, 70);
 	CHECK(hw_adapt_keep(&c, &use, NULL, &why), "text better, single characters 1 point worse (within the margin): kept");
 	c = parts(3000, 145, 100, 13, 2000, 70, 1000, 70);

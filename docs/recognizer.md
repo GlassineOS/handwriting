@@ -1044,14 +1044,14 @@ out: neither learned from nor held back, so a head learns only what the base mod
 its check isn't made on samples the base model already knows. Of the rest, one sample in five (by
 its id) is held back. A run starts from the head in use for this base model when there is
 one (its weights are the start; the same recipe, 5 epochs, and the mean of the weights over the
-last 2 epochs is the new head), and from the base model alone (the identity adapter) when
+last 2 epochs is trained, and the new head is the mean of that and the head in use, weight by weight, so a retraining moves the head in use only half way), and from the base model alone (the identity adapter) when
 there is none: a new person, or a new base model, whose heads don't apply. The run keeps the new head by the
 **keep rule** (spec 001 FR-009), on the held-back samples in parts: *text* (samples of more than
 one character), the text of each *language* (the sample's language, as stored, with at least 200 held-back characters), and
 *single characters* (samples of one character). References are the best of the head in use and the
 `best` head (the kept head with the lowest text error when it was kept, stored beside `current`,
 measured again on the samples held back now), per part. The new head is kept when text is at most
-0.2 points above its reference, every judged language at most 0.4 points above, single characters at
+0.2 points above its reference, every judged language at most its margin above (0.4 points, or one standard error of its error rate, `sqrt(p (1 - p) / n)` over its `n` held-back characters, when that is larger: about 0.8 points for German with 1000 held-back characters; a retraining of the same samples moves such a small part by that much by chance), single characters at
 most 1.5 points above, and it is lower than the head in use in text or in single characters (all errors
 are character errors in percent points). The margins are set from the run-to-run spread of this recipe
 retrained on the same samples. With fewer than 40 held-back single characters or fewer than 500

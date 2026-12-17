@@ -154,13 +154,17 @@ included unless they pick them one by one.
   in a client (spec 002) while the device charges; either way it is checked against a
   held-back part of the person's own samples and reported to the client that asked. A new
   adaptation starts from the adaptation in use for that base model when there is one, and from
-  the base model alone when there is none (a new person, or a new base model). It is kept by the
+  the base model alone when there is none (a new person, or a new base model); when there is one,
+  what the run keeps is the mean, weight by weight, of the retrained adaptation and the one in use, so
+  that a retraining moves the adaptation in use half way. It is kept by the
   **keep rule**, which judges the held-back samples in parts: ordinary text as a whole, the text of
   each language that has enough held-back characters, and single characters (a sample whose text is
   one character). The new adaptation is compared with the best result so far: for each part, the
   better of the adaptation in use and the best one kept before it, both measured again on the
   samples held back now. It is kept when its total text error is not worse than that by more than 0.2
-  points of character error, the text error of no judged language is worse by more than 0.4 points,
+  points of character error, the text error of no judged language is worse by more than its margin (0.4 points, or one
+  standard error of that language's error rate over its held-back characters when that is larger: a
+  language with about 1000 held-back characters and a 7 % error has 0.8 points),
   its single-character error is not worse by more than 1.5 points, and it is better than the
   adaptation in use in total text or in single characters. The margins are set from the run-to-run
   spread of a retraining on the same samples, so that a retraining's luck neither rejects a head

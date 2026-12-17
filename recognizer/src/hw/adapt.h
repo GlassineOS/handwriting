@@ -62,7 +62,8 @@ struct hw_adapt_parts {
 /* margins in character error (fractions), and the held-back counts below which a part is not
  * judged on its own */
 #define HW_KEEP_TEXT 0.002
-#define HW_KEEP_LANG 0.004
+#define HW_KEEP_LANG 0.004      /* a language's margin is at least this, else one standard error of its rate */
+#define HW_ADAPT_BLEND 0.5      /* the kept head: this share retrained, the rest the head in use */
 #define HW_KEEP_LONE 0.015
 #define HW_KEEP_MIN_LONE 40
 #define HW_KEEP_MIN_TEXT 500

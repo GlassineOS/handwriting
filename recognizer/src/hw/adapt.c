@@ -250,7 +250,11 @@ int hw_adapt_keep(const struct hw_adapt_parts *c, const struct hw_adapt_parts *u
 		for (int j = 0; j < u->nlang; j++) if (!strcmp(u->lang[j], c->lang[k])) ref = rate(u->le[j], u->lc[j]);
 		if (b) for (int j = 0; j < b->nlang; j++)
 			if (!strcmp(b->lang[j], c->lang[k]) && (ref < 0 || rate(b->le[j], b->lc[j]) < ref)) ref = rate(b->le[j], b->lc[j]);
-		if (ref >= 0 && rate(c->le[k], c->lc[k]) > ref + HW_KEEP_LANG) {
+		/* the margin: a language with few held-back characters can't be told apart below one standard
+		 * error of its rate (German, ~1000 characters, 7 %: 0.8 points; retrainings differ by that much) */
+		double lm = HW_KEEP_LANG, se = ref >= 0 && c->lc[k] ? sqrt(ref * (1 - ref) / (double)c->lc[k]) : 0;
+		if (se > lm) lm = se;
+		if (ref >= 0 && rate(c->le[k], c->lc[k]) > ref + lm) {
 			snprintf(lw, sizeof lw, "rule lang:%s", c->lang[k]);
 			*why = lw;
 			return 0;
@@ -292,6 +296,16 @@ static void start_from_use(struct hw_head *h, const struct hw_lang *l)
 {
 	if (l->has_adapted > 0 && l->adapted.nparam == h->nparam && l->adapted.rank == h->rank && l->adapted.dim == h->dim)
 		memcpy(h->mem, l->adapted.mem, h->nparam * sizeof(float));
+}
+
+/* the head kept is part way from the head in use to the retrained one (HW_ADAPT_BLEND): a retraining
+ * is one draw, and one draw on its own moved German by up to a point either way while English moved
+ * the other way; with the head in use in it the draw's noise is halved. Nothing to blend with: unchanged. */
+static void blend_with_use(struct hw_head *h, const struct hw_lang *l)
+{
+	if (l->has_adapted > 0 && l->adapted.nparam == h->nparam && l->adapted.rank == h->rank && l->adapted.dim == h->dim)
+		for (size_t p = 0; p < h->nparam; p++)
+			h->mem[p] = (1.0f - HW_ADAPT_BLEND) * l->adapted.mem[p] + HW_ADAPT_BLEND * h->mem[p];
 }
 
 /* the adaptation in use, without a temperature (made before calibration), gets the one its
@@ -765,8 +779,10 @@ int hw_adapt_run(const struct hw_adapt_opts *o)
 		have_real = 1;
 		start_from_use(&real, l);
 		train(&real, tr, ntr, o, &aborted);
+		if (!aborted) blend_with_use(&real, l);
 	}
 	if (!aborted) train(&cand, tr, ntot, o, &aborted);
+	if (!aborted) blend_with_use(&cand, l);
 	if (aborted) {
 		if (o->verbose) printf("adapt %s: stopped (unplugged)\n", lang);
 		progress(o, "skip\tunplugged");
