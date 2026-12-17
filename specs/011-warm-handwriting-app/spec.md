@@ -7,7 +7,9 @@ the recognizer's training. This spec changes how the app approaches the person, 
 looks (the look stays the GlassineOS look): it opens like a welcome, not like a dashboard;
 the pleasant things (neatening a line of writing, seeing text in their own hand, choosing their
 nicest letters) are the front door; writing is rewarding in itself; and the learning that
-follows from it is reported honestly as progress, never handed over as a task.
+follows from it is reported honestly as progress, never handed over as a task. One thing comes
+first: the person writes their alphabet, every character on its own, and writing in their hand
+opens when it is full.
 
 ## Context
 
@@ -38,6 +40,7 @@ what is a step behind.
 | progress note | a note that something got measurably better |
 | attention note | a note that something would do better with a little of the person's time |
 | workshop | the pages that show the machinery in detail (samples, coverage, adaptation, contribution, other writers) |
+| alphabet | the characters of FR-031, each written on its own by the person; full when every one is |
 | classic writing mode | spec 002's prompted writing session, kept as one optional part (FR-030) |
 
 ## User scenarios
@@ -68,15 +71,25 @@ and the strength between original and neatest is one soft control, not a setting
 
 ### Scenario 3 – See it in my hand (Priority: P1)
 
-**Given** home, **When** the person taps "See it in my hand", **Then** they can type or paste any
-text and see it written as ink in their own hand (specs 003 and 007), in the style they picked,
-with the letters they have shaped themselves softly marked among those still on loan, and a way to
-write the missing ones now (a play, Scenario 4).
+**Given** the person's alphabet is full, **When** they tap "See it in my hand", **Then** they can
+type or paste any text and see it written as ink in their own hand (specs 003 and 007), in the style
+they picked, with any character outside their alphabet that is still on loan softly marked.
 
-### Scenario 4 – My nicest letters, as a game (Priority: P1)
+**Given** the alphabet isn't full yet, **When** they tap it, **Then** one sentence says that it opens
+when their alphabet is full, and leads straight to the next empty place in "My letters" (Scenario 4).
 
-**Given** the person opens "My letters", **When** the page appears, **Then** it shows their
-alphabet as a hand-written sheet that fills in as they choose, not as a table. Two plays are one tap
+### Scenario 4 – My letters (Priority: P1)
+
+**Given** the person has written no letters yet, **When** they open "My letters", **Then** they see
+their alphabet as a sheet of empty places, each with its character shown faintly, and can write at
+once. They write each character on its own, a few times side by side; it takes its place in the sheet
+and the next one is ready. They can stop anywhere and go on later where they stopped.
+
+**Given** the last empty place is filled, **When** the sheet is full, **Then** the app shows the
+whole alphabet in their hand and says what opened: "See it in my hand" and "Write something".
+
+**Given** a full alphabet, **When** the person opens "My letters", **Then** it shows their
+alphabet as a hand-written sheet that changes as they choose, not as a table. Two plays are one tap
 away: "Which one is nicer?" (two of their own versions side by side, one tap, "both fine", "skip")
 and "Write your best" (one letter or short word at a time, unhurried). A letter chosen or newly
 written appears in the sheet, and in the sentence shown on the page, the moment it counts, so the
@@ -84,12 +97,16 @@ person sees their hand change under the pen.
 
 ### Scenario 5 – Writing is its own reward (Priority: P1)
 
-**Given** the person taps "Write something", **When** the app offers a prompt, **Then** the prompt
+**Given** a full alphabet, **When** the person taps "Write something" and the app offers a prompt, **Then** the prompt
 is something pleasant to write for its own sake: a line of verse or a proverb to copy out, a tongue
 twister, a made-up word to give a meaning, a list to invent ("five names for a cat that doesn't
 exist"), a few lines to write as slowly as they like, or simply an open sheet. Each finished piece
 is given back at once as something to enjoy (neatened, or set in their hand as a keepsake), before
 anything is asked of them.
+
+**Given** joined writing that was divided into its letters in the wrong place, **When** the person
+looks at the piece letter by letter, **Then** they can put the division right with a tap (spec 003
+FR-049).
 
 **Given** any prompt, **When** it is read, **Then** it asks for nothing about the person: no names,
 places, dates, relations, health, work, money or opinions, and it never builds on what they wrote
@@ -141,9 +158,16 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 
 ## Edge cases
 
-- First visit, no samples: home greets and offers "Neaten my writing" and "Write something"; the
-  other doors say what they will hold when they open ("My letters grows as you write"). No empty
-  tables.
+- First visit, no samples: home greets and offers "My letters" and "Neaten my writing"; the other
+  two doors say that they open when the alphabet is full (FR-032). No empty tables.
+- The person never fills the alphabet: "Neaten my writing" stays theirs to use for as long as they
+  like, and the recognizer learns from what they confirm there. The closed doors don't remind them.
+- A character the person never uses: it has its place like the rest; the alphabet holds only everyday
+  characters (FR-031).
+- The person takes up another language: its further characters join the sheet as empty places and
+  are offered as a play; what has opened stays open.
+- A written letter is deleted later: its place is empty again and what has opened stays open. Erasing
+  all samples empties the alphabet and closes the doors of FR-032 again.
 - The recognizer is unsure of most of a sheet: the sheet is still neatened where it can be; the
   unsure words are offered for correction a few at a time, and "Leave it" is as easy as correcting.
 - The person only ever uses one play: the others stay one tap away and are not pushed in a rotating
@@ -151,8 +175,9 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 - Generated lines or generated ink exist: they never count towards samples, letters, progress or an
   attention note (FR-018, FR-024), and nothing is described as the person's writing when it was
   generated.
-- Learning is off (spec 001 FR-010): neatening and "See it in my hand" work as they can; "Write
-  something" gives its piece back as usual and keeps nothing; no progress or attention note appears,
+- Learning is off (spec 001 FR-010): neatening works as it can; letters can't be kept, so the
+  alphabet doesn't fill and "My letters" says why; with a full alphabet from before, "See it in my
+  hand" works and "Write something" gives its piece back as usual and keeps nothing; no progress or attention note appears,
   and the app says once, in its own words, that it is not keeping what they write (FR-019).
 - The generator or the font isn't installed or ready: the doors that need it say what they will do
   when it is, and offer what still works, with no error wording.
@@ -160,8 +185,8 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   prompt is replaced; the person is not told it failed.
 - Very small windows, large text, turned screen: home keeps its greeting, its invitation and its
   doors and moves the rest to following pages as the app's pages do (spec 002 FR-026).
-- A guest writer (spec 002) uses the app: they get the greeting, "Write something" and the way to
-  finish; nothing of the owner's progress, letters or notes is shown to them.
+- A guest writer (spec 002) uses the app: they get the greeting, their own alphabet to write first if
+  they like, "Write something", which is open to them from the start, and the way to finish; nothing of the owner's progress, letters or notes is shown to them.
 - Two notes are waiting: they are shown one at a time, the most recent first; they never pile up as a
   list on home.
 
@@ -185,7 +210,8 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   lines?").
 - **FR-004**: The doors are, in this order, **Neaten my writing**, **My letters**, **See it in my
   hand** and **Write something**, each with a short human phrase saying what is behind it. A door
-  opens its play within one touch and leads back to home with one touch. No door is hidden behind a
+  opens its play within one touch and leads back to home with one touch; a door that isn't open yet
+  (FR-032) says so in its phrase. No door is hidden behind a
   menu or "More".
 - **FR-005**: The app has no tab bar. Home is the one place from which everything starts; the
   workshop (FR-027) is entered from it and leads back to it.
@@ -199,11 +225,11 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 - **FR-007**: A neatened sheet can be kept (as ink in the person's own files) or let go in one tap. Keeping is never required to continue.
 - **FR-008**: "See it in my hand" is spec 003's write-along and spec 007's Autograph in your hand on
   one page: any typed or pasted text, shown in the style the person picked, with the letters that are
-  really theirs distinguishable from those still on loan (spec 003 FR-030), and with a way to write
-  the missing letters (FR-014).
-- **FR-009**: "My letters" is the person's alphabet as a sheet that grows: letters they have made
-  their own appear in their hand, the rest in a faint base, and the sheet changes as plays finish
-  (FR-013, FR-014). The detail pages of spec 003 (a letter's ways, its samples) are a step behind a
+  really theirs distinguishable from any still on loan (spec 003 FR-030). It opens with a full
+  alphabet (FR-032).
+- **FR-009**: "My letters" is the person's alphabet as a sheet they fill (FR-031): letters they have
+  written appear in their hand, the rest are empty places with the character shown faintly, and the
+  sheet changes as plays finish (FR-013, FR-014). The detail pages of spec 003 (a letter's ways, its samples) are a step behind a
   letter, in the workshop, and not part of the sheet.
 - **FR-010**: "Write something" offers one prompt at a time from a shipped, varied set (FR-011), with
   "another one" and "open sheet" always at hand, and gives every finished piece back as something to
@@ -217,17 +243,36 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   interpreted for meaning, topic, mood or behaviour, and no prompt, greeting or note is shaped by it.
   Prompt choice may use which characters are weak (FR-014), never what the person wrote about.
 - **FR-012**: Every play can be left at any moment with nothing lost or owed, and has a visible way
-  to skip its current step. Nothing in the app is required, timed, ranked or counted against the
-  person.
+  to skip its current step. Nothing in the app is timed, ranked or counted against the person, and only
+  the alphabet (FR-032) has to come before something else.
 
 ### Choosing and writing letters
 
+- **FR-031**: The **alphabet** is the letters of the languages the person writes prompts in (spec 002
+  FR-027), small and capital, with the digits and the everyday punctuation and symbols: a shipped list
+  per language, of no more than about 90 characters. Each character is asked for and written on its
+  own, several times side by side in one go, as many as make it covered (spec 003 FR-007). Only
+  characters written on their own fill a place: which character the ink is, and where it starts and
+  ends, is then known and not worked out. Letters written on their own before, in any mode, count. The
+  alphabet is full when every place is filled. The places are filled in any order, and a place can be
+  written again at any time.
+- **FR-032**: **What the alphabet opens.** Until it is full, these are closed: "See it in my hand" and
+  everything else that writes in the person's style (spec 007 FR-008), tuning (spec 007 FR-038), and
+  prompts of words and sentences ("Write something", and words and pairs in "Write your best"),
+  because joined writing can only be divided into its letters well by comparing it with the person's
+  own. "Neaten my writing", "My letters" and the workshop are never closed. Where a closed thing is
+  met, one sentence says that it opens when the alphabet is full and leads to the next empty place;
+  no number of characters missing is given. Once opened, it stays open until all samples are erased.
+  Guest writers have nothing closed.
+- **FR-033**: Once the alphabet is full, the first prompts of "Write something" are short words that
+  between them hold the letter pairs the person's languages use most, so that their joined writing is
+  learned early. They are worded as any other prompt, and can be skipped.
 - **FR-013**: "Which one is nicer?" is spec 003 Scenario 2 as a play on its own: two of the person's
   versions, ink only, one tap, "both fine" and "skip"; nothing is scored or ranked on screen. It runs
   in short rounds that end on their own, and the letters it changed are shown in the sheet when a
   round finishes.
 - **FR-014**: "Write your best" asks for one letter, pair or short word at a time, unhurried, taken
-  from characters the font doesn't hold in the person's hand yet, the characters the recognizer
+  from characters added to the alphabet since it was full, the characters the recognizer
   reads worst (spec 002 FR-004) and letters whose recent writing has drifted from the version in use
   (FR-025). The pieces are marked careful (spec 003 FR-001), and each letter newly made the person's
   shows in the sheet when the play ends.
@@ -236,10 +281,11 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 
 ### Samples as a by-product
 
-- **FR-016**: Real samples come from what the person does in the plays: confirmed writing in
-  "Neaten my writing" (FR-020), careful writing in "Write your best", pieces in "Write something".
+- **FR-016**: Real samples come from what the person does in the plays: the letters of their alphabet
+  (FR-031), confirmed writing in "Neaten my writing" (FR-020), careful writing in "Write your best", pieces in "Write something".
   The rules of specs 001 and 002 apply unchanged: only confirmed writing becomes a sample, never ink
-  from a private field, exact spans where the text was shown. The plays tell the person once, plainly,
+  from a private field, exact spans where the text was shown. Words written before the alphabet is full
+  teach the recognizer at once; their joined letters teach the font and the style once it is. The plays tell the person once, plainly,
   that what they write may teach their device's recognizer and font and can be removed in the
   workshop.
 - **FR-017**: Plays are chosen and written so that their natural output is the real handwriting the
@@ -277,7 +323,8 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   least 3 days and, once declined twice, for at least 14. The person can turn needs-based
   invitations off; home still greets and still makes the open invitation.
 - **FR-024**: No note, invitation or door counts generated ink, and none shows how many samples the
-  person has written or how many more are wanted, nor scores, levels, streaks, badges, trophies or
+  person has written or how many more are wanted (the sheet of FR-009 shows its empty places, without
+  a count), nor scores, levels, streaks, badges, trophies or
   comparisons with anyone. Time away is never penalised and is mentioned only in the greeting's
   wording (FR-002).
 - **FR-025**: A letter is stale when the person's recent careful writing of it clearly differs from
@@ -315,8 +362,10 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 
 - **Greeting**: a warm sentence or two, varying with time and absence; carries no personal data.
 - **Invitation**: one suggested play with its reason; open, or drawn from a need.
-- **Play**: Neaten my writing, My letters (Which one is nicer?, Write your best), See it in my hand,
-  Write something.
+- **Play**: Neaten my writing, My letters (the alphabet, Which one is nicer?, Write your best), See it
+  in my hand, Write something.
+- **Alphabet**: the everyday characters of the person's languages, each written on its own; empty,
+  partly filled or full (FR-031), and what it opens (FR-032).
 - **Note**: a progress or attention message derived from a measured event, shown once.
 - **Prompt**: a shipped piece of text or instruction for "Write something"; asks nothing personal.
 - **Measured event**: a kept adaptation; a letter that entered or changed in the font; a character
@@ -328,7 +377,7 @@ Measured on the host from recorded sessions and stroke files, and on the device 
 people not involved in building the app.
 
 - **SC-001**: From the app starting, "Neaten my writing" takes the pen in 2 touches or fewer, and
-  every door opens its play in 1.
+  every open door opens its play in 1.
 - **SC-002**: Home shows no number, chart, table or setting, in any state of the person's data (a
   fixed set of states, from none to full).
 - **SC-003**: In a use study, at least 8 of 10 people, asked in their own words what the app is for,
@@ -346,6 +395,11 @@ people not involved in building the app.
   still passes.
 - **SC-008**: No network request is made from the app in any play, note or workshop page (host test
   and a run on the device with the network off).
+- **SC-009**: In a use study, at least 8 of 10 people who start the alphabet fill it, in 15 minutes of
+  writing or less, in one sitting or several.
+- **SC-010**: On recorded writing of people who join their letters, fewer shared strokes are divided in
+  the wrong place with the person's own alphabet to compare with than without it, and at most 1 in 10
+  (hand-checked divisions).
 
 ## Assumptions
 
@@ -373,6 +427,7 @@ people not involved in building the app.
 Boards come first in GlassineOS/ui `designs/handwriting`, each in portrait and turned, in all three
 looks, before any app UI: home on a first visit, on a quiet day, with an invitation from a need, with
 a progress note about the recognizer and with one about letters; each door's play (neatening with
-unsure words shown, the growing alphabet sheet, "Which one is nicer?", "Write your best", a prompt
+unsure words shown, the alphabet sheet empty, partly filled and at the moment it is full, writing one
+character several times, a door that isn't open yet, putting a letter's division right, "Which one is nicer?", "Write your best", a prompt
 and its piece given back, see it in my hand); an attention note offered and declined; and the
 workshop's entry with its "since last time" place.

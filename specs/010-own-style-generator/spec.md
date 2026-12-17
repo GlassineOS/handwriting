@@ -13,8 +13,8 @@ device, and generated ink never teaches the generator.
 
 The recognizer adapts to a person on the device (spec 001 FR-009), but adaptation needs samples, and
 a person who has written two sessions has few. The generator (spec 007: its package, its terms, the
-style worked out on the device from the person's samples, and no training of the generator on the
-device) can write many more lines in that style. This spec says how those lines are made, kept apart
+style worked out on the device from the person's samples, with a private tuned copy where it
+helps) can write many more lines in that style. This spec says how those lines are made, kept apart
 from real samples, and used by adaptation.
 
 Spec 007 FR-028 and spec 003 FR-024 say generated ink is never data about the person's hand. This
@@ -45,8 +45,9 @@ check on held-back real samples); otherwise the one from real samples alone is k
 ### Scenario 2 – Not enough samples yet (Priority: P1)
 
 **Given** fewer real samples than generation needs, **When** the person opens the generated lines page,
-**Then** it says how many more they need ("Write 8 more prompts so lines can be written in your
-hand") and where to write them; generation is shown as waiting, not as an error.
+**Then** it says what is missing (the alphabet, spec 011 FR-032, or how many more prompts: "Write 8
+more prompts so lines can be written in your hand") and where to write it; generation is shown as
+waiting, not as an error.
 
 ### Scenario 3 – See and remove what was generated (Priority: P2)
 
@@ -132,7 +133,8 @@ in your hand (spec 007 FR-035).
 - **FR-008**: Generated lines teach only the recognizer's adaptation, in addition to the real samples
   it learns from. The adaptation's held-back samples are real samples only: no generated line is held
   back or used to check, and the style a kit's lines are written in is worked out without the
-  held-back samples of the adaptation they are for (nor is any of them a text of a line). The
+  held-back samples of the adaptation they are for (nor is any of them a text of a line); a tuned
+  copy (spec 007 FR-038) is part of the style, so one tuned on any of them isn't used for the kit. The
   adaptation is kept only when its character error on the held-back real samples is lower than that of
   the head in use, as before. When there are generated lines, one from the real samples alone is made
   as well, and the one with generated lines is kept only when its error on those samples is lower
@@ -178,7 +180,8 @@ in your hand (spec 007 FR-035).
 ### Which one did you write?
 
 - **FR-015**: The imitation in a pair of spec 009 can be written by the generator on the device when
-  the person asks (not in the background), in a style worked out without the pair's own ink, which is
+  the person asks (not in the background), in a style (and tuned copy, if any) worked out without the
+  pair's own ink, which is
   held back as spec 009 FR-005 says. The pair set is of spec 009's format with the generator's
   version, is the person's data as spec 009 FR-007 says, and a pair made on the device cannot be told
   from one made elsewhere. The quality steps of FR-004 to FR-007 apply to the imitation.
@@ -246,7 +249,8 @@ Host level, with a stand-in generator:
 
 - The generator itself, its package, its terms and the style (spec 007), and Autograph's text in your
   hand (spec 007 FR-035 to FR-037); this spec adds the quality steps they use.
-- Training or tuning the generator on the device or from the person's data centrally.
+- Tuning the generator to the person (spec 007 FR-038).
+- Training the shipped generator on the device, or from anyone's tuned copy.
 - Sharing, syncing or contributing generated lines or kits.
 - The look of the generated lines page (UI boards first).
 

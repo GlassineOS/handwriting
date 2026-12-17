@@ -202,7 +202,7 @@ their letters in the person's style where there are any (spec 007 FR-015).
   each letter taking its own part into its variants, and the bits of the joining stroke
   that lead into the letter and out of it are kept with it as its entry and exit (so the
   letter can be drawn joined as the person joins it); joined samples alone don't make a
-  character covered. Samples count whatever the language of their prompt: a German ä, ö, ü or ß written
+  character covered. Where the person put such a cut right (FR-049), theirs is used. Samples count whatever the language of their prompt: a German ä, ö, ü or ß written
   alone counts; a word whose strokes no recognizer has assigned doesn't yet. Which strokes are a
   character's goes by where the ink lies as well as by the order of writing: a stroke written
   after the rest (an i's dot, the bar of a t or an f, the arms of an E, the second stroke of
@@ -296,6 +296,11 @@ their letters in the person's style where there are any (spec 007 FR-015).
 
   Each way of writing a character offers its samples: exactly the samples that form it,
   each opening the same way.
+- **FR-049**: **Putting a cut right.** Where a joined word is shown letter by letter (a sample opened
+  from a character, FR-033, and a kept piece of the handwriting app), the person can see which ink went
+  to which letter and move a cut with a tap where it belongs. A cut they set is kept with the sample,
+  is never moved by a later build, and counts for everything that learns from the sample's letters
+  (the letter model, the style and tuning, spec 007). It can be undone.
 - **FR-030**: How many usable samples each character has is known from the samples
   themselves, whether the letter model has learned them yet or not: a page about the
   person's letters shows these counts as soon as it opens, says whether the letter model is
