@@ -145,7 +145,10 @@ export them as one file in the sample format; nothing leaves the device otherwis
   adding its prompt texts.
 - **FR-004**: Prompt choice (Scenario 4) weighs coverage (samples per character and per
   letter pair) and the recognizer's error on the person's samples; the same prompt is not
-  shown again until the set has been worked through.
+  shown again until the set has been worked through. Until the owner's alphabet is full
+  (spec 011 FR-031, FR-032), Write offers single characters only, the empty places of the
+  alphabet first; words and sentences open with it. A guest writer is offered their alphabet
+  first and can choose any set.
 - **FR-005**: The writing area looks and feels like the keyboard's writing paper (shell
   spec 006): the same line height, guide lines and ink; the area's size, line spacing and
   the screen's orientation are recorded with each sample.

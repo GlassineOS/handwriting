@@ -39,7 +39,8 @@ This spec adds five things that rest on it, each a better way to show text in in
   a made-up hand clearly unlike the person's, so they see at a glance they didn't write it.
 
 The generator is the same for everyone and ships with the system; what is the person's is only
-their **style**, worked out on the device from their own samples, never elsewhere. The
+their **style**, worked out on the device from their own samples, never elsewhere. It includes a
+private copy of the generator tuned to their hand, where that brings it closer (FR-038). The
 generator may be trained on data with non-commercial terms (such as the BRUSH dataset, used
 with its authors' permission), so it ships in a package of its own that carries those terms,
 and nothing in the system depends on it: without it, everything is as specs 003 and 005 say.
@@ -59,7 +60,9 @@ Terms used below:
 | Term | Meaning |
 |---|---|
 | generator | the shipped model that writes a text as pen strokes in a given style |
-| style | what the generator needs to write in one person's hand, worked out from their samples |
+| style | what the generator needs to write in one person's hand, worked out from their samples; with tuning, the tuned copy is part of it |
+| tuned copy | a private copy of the generator, adjusted on the device to one person's writing (FR-038) |
+| alphabet | the everyday characters of the person's languages, each written on its own (spec 011 FR-031) |
 | generated ink | strokes the generator wrote; never written by a pen |
 | letter in your style | a generated way of writing a character the letter model doesn't cover |
 | rewritten word | a word at Neatest replaced by generated ink of its text in the person's style |
@@ -72,11 +75,10 @@ Terms used below:
 
 ### Scenario 1 – Letters you haven't written yet (Priority: P1)
 
-**Given** the generator is installed and the person has written their first session of prompts
-(at least 20 words) in the samples app, **When** their style is ready and they open the font page
-on the Autograph tab, **Then** the preview shows the whole sentence in their style: the letters
-they wrote at least 3 times from their own samples, the others in their style, none in the
-base's print. The alphabet (spec 003 FR-048) says which characters are "written by you" and which are "in your
+**Given** the generator is installed and the person's alphabet is full, **When** their style is ready
+and they open the font page on the Autograph tab, **Then** the preview shows the whole sentence in
+their hand, none of it in the base's print: the characters of their alphabet from their own samples,
+and characters outside it (an é, a rarer symbol) in their style. The alphabet (spec 003 FR-048) says which characters are "written by you" and which are "in your
 style, not written yet", each with a way to write it now.
 
 **Given** that font page, **When** the person installs or rebuilds Autograph, **Then** apps that
@@ -86,14 +88,18 @@ use Autograph show the letters in their style where their own letters are still 
 (spec 003 FR-008, FR-032), **Then** that character comes from their own samples and is listed as
 written by them.
 
-### Scenario 2 – Your style, from the first session (Priority: P1)
+### Scenario 2 – Your style, from your alphabet (Priority: P1)
 
-**Given** a person who has just written their first session and the generator is installed,
+**Given** a person who has just filled their alphabet and the generator is installed,
 **When** the device is charging and idle (or they ask on the font page), **Then** their style is
 worked out in the background at the lowest priority, with its progress shown and the device
 usable meanwhile. Until it is ready, everything is as without the generator, and the font page
-says "Your style is being worked out" or, with too few samples, "Write a few more prompts so
-your style can be worked out".
+says "Your style is being worked out" or, while the alphabet isn't full, that writing in their hand
+opens when it is, with the way to write it (spec 011 FR-032).
+
+**Given** the person has written some lines as well, **When** the device is next charging and idle,
+**Then** the generator is tuned to their hand in the background (FR-038), and what it writes from then
+on looks more like their own writing.
 
 ### Scenario 3 – Typed words in your hand (Priority: P2)
 
@@ -153,7 +159,7 @@ reaches a contribution.
 - **A word with letters written and letters not yet written**: at Neatest's setting (spec 003
   FR-043) the covered letters are set on the person's own glyphs and the others on their letters
   in your style; when rewritten the whole word is generated.
-- **Very few samples**: the style isn't ready (FR-008) and nothing generated is shown.
+- **The alphabet isn't full, or very few samples**: the style isn't ready (FR-008) and nothing generated is shown.
 - **All samples erased**: the style is erased with them, Autograph returns to the base, and kept
   generated ink is dropped (FR-030); everything shows as without the generator.
 - **A new version of the generator**: the style is worked out again for it; until it is ready the
@@ -202,7 +208,7 @@ reaches a contribution.
   FR-043, words without ink set in the person's font, text from elsewhere as the app shows it
   without. Nothing waits for the generator and nothing fails without it. Where the person would
   use a feature of this spec, one plain sentence says that it isn't available and why (not
-  installed, style not ready yet, too few samples), with a way to install the package where the
+  installed, alphabet not full, style not ready yet), with a way to install the package where the
   system offers one.
 
 ### The person's style
@@ -211,7 +217,7 @@ reaches a contribution.
   store: prompted samples whose spans are exact (spec 003 FR-007's usable samples) and, as they
   allow, whole words and sentences. Never from a guest's store, from generated or neatened ink,
   or from a private field. No step of it happens anywhere but on the device: the generator ships
-  ready, and only the style is learned, from the samples where they are.
+  ready, and only the style, with the tuned copy (FR-038), is learned, from the samples where they are.
 - **FR-006a**: Writing shown as the person's that they did not write (letters in your style, typed words
   in your hand, text in your hand, text from elsewhere the person chose to see in their hand, FR-026)
   is written in a style that prefers
@@ -225,8 +231,8 @@ reaches a contribution.
   progress shown and the device usable meanwhile. It is worked out again when samples were added
   or removed, or the generator changed. The same samples and the same generator always give the
   same style.
-- **FR-008**: A style is ready only when it was worked out from at least a first session's
-  samples (at least 20 words with exact spans) and passes a check on held-back samples: ink it
+- **FR-008**: A style is ready only once the person's alphabet has been filled (spec 011 FR-031,
+  FR-032), and when it passes a check on held-back samples: ink it
   writes for their texts is read by the recognizer as those texts at least as often as the
   person's own ink of them is, and is closer to the person's own ink of them (by likeness, FR-009)
   than ink in every shipped other hand is. A new style replaces the one before only when it does
@@ -240,6 +246,20 @@ reaches a contribution.
   readable only by them, erased with the samples (all of them, or one client's when that changes
   it), never exported (an import works it out again), never contributed, and never leaving the
   device. A writer's store (spec 002) has no style.
+- **FR-038**: **Tuning.** With the style ready and at least 10 lines of the person's own writing, the
+  device makes a private copy of the generator adjusted to their hand, from the samples of FR-006
+  and with their letters divided as spec 003 FR-007 and FR-049 say. Generated ink takes no part in it.
+  - It runs as FR-007 says (charging and idle, or when asked; lowest priority; progress shown), stops
+    when the charger is unplugged and starts again at the next charge, and is made again when the person
+    has written clearly more since, or the generator changed.
+  - It is used only when, on held-back samples whose texts it was not tuned on, its ink is closer to
+    the person's own by likeness (FR-009) than the shipped generator's, and is read as its text about as
+    often, within a margin documented with the recognizer. Otherwise the shipped generator goes on
+    being used with their style, and nothing is announced.
+  - The tuned copy is part of the style: the person's data under FR-010 (never exported, contributed,
+    shared or leaving the device; erased with the samples), under the generator's terms (FR-002). No
+    shipped model ever learns from it or from anyone's tuning.
+  - The person can turn tuning off in the handwriting settings; that removes the copy.
 
 ### Letters in your style
 
@@ -456,9 +476,12 @@ Host level, with a stand-in generator where the real one isn't needed:
 - without the generator package, and with a damaged one, every host acceptance test of specs 003
   and 005 passes unchanged, the capability says the generator isn't usable, and each feature's
   sentence of FR-005 is given;
-- a style worked out twice from the same samples is the same; one from too few samples, or one
+- a style worked out twice from the same samples is the same; one without a full alphabet, or one
   that fails the held-back check, is not ready and nothing generated is shown; a guest's store has
   none; erasing the samples erases it and the kept generated ink;
+- a tuned copy that isn't closer by likeness on held-back samples, or is read worse beyond the margin,
+  isn't used; a used one is in no export or contribution, and erasing the samples or turning tuning off
+  removes it; no held-back text is among the texts it was tuned on;
 - with a ready style, the letter model's build gives letters in your style for exactly the base
   characters it doesn't cover and the generator writes, up to 3 ways each; a covered character
   comes only from the person's samples; Autograph built from it passes the font validator, maps
@@ -497,13 +520,14 @@ package removed, it shows the base's letters and the sentence of FR-005.
   under the repository's rules on models and data. (Its use in a person's own adaptation is spec 010.)
 - Writing in another real person's hand, or sharing the person's style; styles from a guest's
   store.
-- Training or tailoring the generator itself on the device beyond working out the style.
+- Training the shipped generator on the device, or from anyone's tuned copy.
 - Scripts and languages the generator wasn't trained for.
 
 ## Assumptions
 
-- A first session of the samples app (at least 20 prompted words) is enough for a usable style; the
-  readiness check (FR-008) decides it per person.
+- A full alphabet is enough for a usable style; the readiness check (FR-008) decides it per person.
+- About ten lines of a person's writing already give most of what tuning can give; measured on the
+  host and to be re-checked as generators change.
 - The generator can be trained on data the project may use; when its data carry non-commercial
   terms, shipping it as a package of its own under those terms is allowed by them.
 - Writing regions (spec 005) and the neat ink layer (spec 003) are what apps draw generated ink
@@ -511,7 +535,7 @@ package removed, it shows the base's letters and the sentence of FR-005.
 
 ## Success criteria
 
-- **SC-001**: After a first session (at least 20 words with exact spans) and with the generator
+- **SC-001**: With a full alphabet and the generator
   installed, every character of the preview sentence on the font page is in the person's own hand
   or their style, none in the base's print, once the style is ready.
 - **SC-002**: Likeness: on a fixed held-back set of at least 20 writers, a writer-identification
@@ -537,13 +561,18 @@ package removed, it shows the base's letters and the sentence of FR-005.
 - **SC-010**: In a blind check, the person judges text in your hand to be more their own than the
   same text set in Autograph's font in at least 8 of 10 lines, and no letter occurring twice in a
   line is the same drawing.
+- **SC-011**: On recorded writing of people the shipped generator never learned from, tuning on 10 of
+  their lines makes more of the generated letters recognisably their own for people who join their
+  letters and for people who print, and the recognizer's errors on the result rise by no more than
+  2 points.
+- **SC-012**: Tuning finishes within one night's charge, without making the device less responsive.
 
 ## Design boards
 
 Needed in GlassineOS/ui `designs/handwriting` before implementation, each in portrait and
 landscape: the font page with letters in your style (preview, the write-along field in your style, the
 note's count) and the alphabet with the three sources among its keys; a character in your style, not written yet; the style being worked out
-and "write a few more prompts"; the generator row on the Autograph tab with its terms, installed
+or tuned, and the sentence shown until the alphabet is full; the tuning setting; the generator row on the Autograph tab with its terms, installed
 and not installed (the sentence of FR-005 and the way to install); the export page's sentence on
 letters left out; the handwriting settings with "Typed words in my hand"; the writing page at
 Neatest with Rewrite and "Show rewritten", rewritten words picked out and the count of rewritten
