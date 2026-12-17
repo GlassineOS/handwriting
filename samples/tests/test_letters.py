@@ -536,6 +536,63 @@ class Pen(unittest.TestCase):
         self.assertEqual(len(w.book.space("a").strokes), 1)
         self.assertEqual(w.book.space("b").strokes, [])
 
+    def test_ink_is_kept_where_it_was_written_in_every_space(self):
+        """the space's own px, so the grid draws it under the pen and the sample's baseline is the space's"""
+        w = self.writing()
+        for i in range(w.grid.n):
+            sx, sy, sw, sh = w.grid.rect(i)
+            (c, _), _ = self.stroke(w, sx + 60, sy + 70, to=(40, 5))
+            st, = w.book.space(c).strokes
+            self.assertEqual([p[:2] for p in st], [(60, 70), (100, 75), (100, 75)], c)
+            x0, y0, x1, y1, line, *_ = LT.space_area(sw, sh, LINE)
+            self.assertTrue(LT.in_a_space({"strokes": [st], "area": {"box": [x0, y0, x1, y1], "line": line}}), c)
+
+    def test_ink_stored_outside_its_space_is_shown_on_the_baseline(self):
+        """what the first version of the pages stored in the page's px: its place is unknown, its ink is not lost"""
+        x0, y0, x1, y1, line, *_ = LT.space_area(337.6, 242.0, 120.6)
+        smp = {"id": "s", "units": {"per_mm": 5.56}, "area": {"box": [x0, y0, x1, y1], "line": line},
+               "strokes": [[(411 + i, 368 + i * 3, i, 0.5, 0, 0) for i in range(11)]]}
+        self.assertFalse(LT.in_a_space(smp))
+        sp = LT.Space("ö")
+        sp.raw = [smp]
+        LT.restore_space(sp, 223.0, 180.0, 5.56)
+        bx0, by0, bx1, by1 = LT.ink_bounds(sp.strokes)
+        self.assertTrue(0 <= bx0 and bx1 <= 223 and 0 <= by0 and by1 <= 180, (bx0, by0, bx1, by1))
+        (gx, up, down) = LT.glyph_size(LT.glyph(smp))
+        self.assertLess(down, 3)
+        self.assertLess(up, 12)
+
+    def test_the_spaces_are_measured_on_the_panel(self):
+        """a panel whose GTK px are larger than the units say (157 mm wide, 701 px): three across, not two"""
+        w = LT.Writing(LT.alphabet(["de"], prompts_root()))
+        w.set_area(701, 735, 5.5594, 0.8042, 4.467)
+        self.assertEqual((w.grid.cols, w.grid.rows), (3, 4))
+        self.assertGreaterEqual(w.grid.cw / 4.467, 45)
+        self.assertEqual(w.per_mm, 5.5594)                       # the stored units stay the app's
+        self.stroke(w, 60, 100)
+        self.assertAlmostEqual(w.clear_rect("a")[2], LT.CLEAR_W * 0.8042)     # where its word is drawn
+
+    def test_points_have_one_width(self):
+        full, bare = (1, 2, 3, 0.5, 0.0, 0.0), (1, 2, 3, None, None, None)
+        self.assertEqual(LT.one_width([[full, full]]), [[full, full]])
+        self.assertEqual(LT.one_width([[full], [bare]]), [[(1, 2, 3)], [(1, 2, 3)]])
+        self.assertEqual(LT.one_width([[(1, 2, 3, 0.5, None, None)]]), [[(1, 2, 3, 0.5)]])
+
+    def test_a_tall_letter_starting_on_the_clear_is_written(self):
+        w = self.writing()
+        self.stroke(w, 60, 100)
+        cx, cy, cw, ch = w.clear_rect("a")
+        x, y = cx + 20, cy + 20
+        w.press(x, y, self.pt(x, y))
+        self.assertIsNone(w.move(self.pt(x, y + 2, 1)))          # a tap that trembles is still a tap
+        self.assertIsNotNone(w.move(self.pt(x, y + 30, 2)))
+        w.move(self.pt(x, y + 60, 3))
+        w.release(x, y + 60, self.pt(x, y + 60, 4))
+        sp = w.book.space("a")
+        self.assertEqual(len(sp.strokes), 2)                     # nothing cleared
+        sx, sy, _, _ = w.space_rect("a")
+        self.assertEqual([p[:2] for p in sp.strokes[1]], [(x - sx, y + d - sy) for d in (0, 2, 30, 60, 60)])
+
     def test_only_the_pen_writes_on_a_dirty_rectangle_of_its_own_never_the_page(self):
         w = self.writing()
         sx, sy, sw, sh = w.grid.rect(4)
