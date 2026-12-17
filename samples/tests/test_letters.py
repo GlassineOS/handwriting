@@ -361,6 +361,34 @@ class Split(unittest.TestCase):
         strokes = [[(x * self.PM, 150 + y * self.PM, 8 * i, 0.5, 0, 0) for i, (x, y) in enumerate(s)] for s in dot]
         self.assertEqual(len(LT.split_versions(strokes, self.PM, "i")[0]), 1)
 
+    def slanted(self, gap_mm, order=None, n=3):
+        """ä-like capitals, slanted: a long leg under the one before, a leg, a bar, two dots, the dots first or last"""
+        one = [[(0, 0), (9, -14)], [(9, -14), (8, -5)], [(6, -6), (8, -6.2)], [(6, -14), (6.5, -13)], [(10, -13), (10.5, -12)]]
+        out = []
+        for v in range(n):
+            x = 5 + v * (10.5 + gap_mm)
+            for i in (order or [range(5)] * n)[v]:
+                out.append([((x + a) * self.PM, 150 + b * self.PM, len(out) + k / 10, 0.5, 0, 0) for k, (a, b) in enumerate(one[i])])
+        return out
+
+    def test_versions_whose_feet_reach_under_the_one_before_are_told_apart(self):
+        for gap in (1.0, 0.3, -1.2, -2.0):
+            for order in (None, [(0, 1, 2, 3, 4), (0, 1, 3, 2, 4), (3, 0, 1, 2, 4)]):
+                ink = self.slanted(gap, order)
+                v, why = LT.split_versions(ink, self.PM, "Ä")
+                self.assertEqual([[ink.index(s) for s in ver] for ver in v],
+                                 [list(range(5)), list(range(5, 10)), list(range(10, 15))], (gap, order, why))
+
+    def test_one_letter_alone_is_not_cut(self):
+        v, why = LT.split_versions(self.slanted(0, n=1), self.PM, "Ä")
+        self.assertEqual((why, [len(x) for x in v]), ("", [5]))
+
+    def test_a_version_keeps_the_order_it_was_written_in(self):
+        ink = self.slanted(6.0, [(4, 3, 2, 1, 0)] * 3)
+        v, _ = LT.split_versions(ink, self.PM, "Ä")
+        self.assertEqual([ink.index(s) for ver in v for s in ver], list(range(15)))
+        self.assertEqual(LT.in_writing_order(sorted(v[0], key=lambda s: s[0][0])), v[0])        # (stored left to right)
+
     def test_a_gap_is_measured_in_millimetres_not_pixels(self):
         # the same ink on a panel with twice the px per mm is divided the same
         for pm in (3.0, 5.0, 9.0):
