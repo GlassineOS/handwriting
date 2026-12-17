@@ -259,7 +259,8 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 
 - **FR-031**: The **alphabet** is the letters of the languages the person writes prompts in (spec 002
   FR-027), small and capital, with the digits and the everyday punctuation and symbols: a shipped list
-  per language, of no more than about 90 characters. Each character is asked for and written on its
+  per language, of no more than about 90 characters. Characters a hand writes alike are asked for once: the
+  hyphen stands for the longer dashes (spec 003 FR-009). Each character is asked for and written on its
   own, several times side by side in one go, as many as make it covered (spec 003 FR-007). Only
   characters written on their own fill a place: which character the ink is, and where it starts and
   ends, is then known and not worked out. Letters written on their own before, in any mode, count. The

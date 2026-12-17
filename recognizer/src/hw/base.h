@@ -50,6 +50,9 @@ void hw_base_defaults(struct hw_letters *V, const struct hw_base *B);
  * font: covered with a variant), scaled to V's metrics (small letters by the ascender and
  * descender, capitals and digits uniformly by the cap height), at V's slant, with its
  * profiles, middle and side shapes as a variant has them. Sorted by code point. 0, -1. */
+/* The dashes longer than the hyphen (en, em) are drawn as the person's own hyphen, at its height, as much longer as the
+ * base's are: that factor for cp, 0 for another character or where the base lacks either. */
+double hw_base_dash(const struct hw_base *B, unsigned cp);
 struct hw_base_glyph { unsigned cp; struct hw_variant v; };
 int hw_base_glyphs(const struct hw_letters *V, const struct hw_base *B, struct hw_base_glyph **out, size_t *n);
 void hw_base_glyphs_free(struct hw_base_glyph *g, size_t n);

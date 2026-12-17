@@ -233,7 +233,7 @@ DE_PAIRS = (
     "we wi wo wu wä wü ze zi zt zu zw ße ßt äc äh än är ät äu ön ör üb üc üh ün ür"
 ).split()
 DE_CHARS = (set("abcdefghijklmnopqrstuvwxyzäöüßABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ0123456789.,;:!?'-()") |
-            set("„“‚‘»«–€@/&+#%_=$§ "))
+            set("„“‚‘»«€@/&+#%_=$§ "))
 
 
 class PromptsGerman(unittest.TestCase):
@@ -276,7 +276,7 @@ class PromptsGerman(unittest.TestCase):
         letters = self.lines("letters")
         self.assertEqual(sorted(letters), sorted("abcdefghijklmnopqrstuvwxyzäöüßABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ"))
         digits = "".join(self.lines("digits"))
-        for c in "0123456789.,;:!?'-()„“‚‘»«–€":
+        for c in "0123456789.,;:!?'-()„“‚‘»«€":
             self.assertIn(c, digits)
         for c in "@/&+#%_=$§":
             self.assertIn(c, self.lines("symbols"))

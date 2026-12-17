@@ -3087,6 +3087,37 @@ class Autograph(unittest.TestCase):
         show = [json.loads(x) for x in self.e.run("font", "show").stdout.splitlines()]
         self.assertEqual({d["base"] for d in show if "base" in d}, set(BASE_CHARS) - covered)
 
+    def test_long_dashes_are_the_hyphen_longer(self):
+        """a long dash is the person's hyphen at its height, longer as the base's is, whatever was written for one"""
+        def flat(y):
+            return lambda c, style, rnd: [[(x / 10 + rnd.uniform(-.01, .01), y + rnd.uniform(-.01, .01)) for x in range(6)]]
+        lines = self.base.read_text().splitlines()
+        lines += [json.dumps({"char": c, "strokes": [[[0, 0.5], [w, 0.5]]]}) for c, w in (("–", 0.8), ("—", 1.2))]
+        lines = [json.dumps({"char": "-", "strokes": [[[0, 0.5], [0.4, 0.5]]]}) if '"char": "-"' in ln else ln for ln in lines]
+        self.base.write_text("\n".join(lines) + "\n")
+
+        def extents():
+            f = valid_font(self, font_files(self.e)[1]["Regular"])
+            g = {c: f["glyf"][f.getBestCmap()[ord(c)]] for c in "-–—"}
+            return {c: (x.xMax - x.xMin, (x.yMin + x.yMax) / 2, x.yMax - x.yMin) for c, x in g.items()}
+        rnd = random.Random(43)
+        # only the long dash written, on the baseline: it is the person's, as any character
+        self.e.put([sample("abcde", rnd) for _ in range(3)] + [sample("ab–cd", rnd, shapes={"–": flat(0.0)}) for _ in range(3)])
+        self.e.run("letters", "build", "-r")
+        self.e.run("font", "install")
+        low = extents()
+        self.assertLess(low["–"][1], 0.3 * low["—"][1])
+        # the hyphen too: both long dashes are it
+        self.e.put([sample("ab-cd", rnd, shapes={"-": flat(0.6)}) for _ in range(3)])
+        self.e.run("letters", "build", "-r")
+        self.e.run("font", "install")
+        got = extents()
+        for c, k in (("–", 2), ("—", 3)):
+            self.assertAlmostEqual(got[c][1], got["-"][1], delta=0.1 * got["-"][1])
+            self.assertAlmostEqual(got[c][2], got["-"][2], delta=0.3 * got["-"][2])
+            pen = got["-"][2]
+            self.assertAlmostEqual((got[c][0] - pen) / (got["-"][0] - pen), k, delta=0.25 * k)
+
     def test_export_and_erase(self):
         rnd = random.Random(42)
         self.e.put([sample("abcde", rnd) for _ in range(3)])

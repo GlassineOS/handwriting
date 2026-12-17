@@ -1618,6 +1618,11 @@ part of a glyph that thins to nothing is a dot at its middle, each on its own (a
 a diaeresis' two). German's base leaves out `*` and `@`: Playwrite DE Grund draws them with a
 swelling line that no even pen width matches to 0.8 at any weight.
 
+The dashes longer than the hyphen (`–`, `—`) are the person's own hyphen once it is covered: its most used version at
+its height, as much longer as the base's dash is than the base's hyphen (1.25 to 4 times). Samples written for a long
+dash stay in the letter model and are not drawn then; without a covered hyphen, or where the base lacks the dash, the
+long dashes are as any other character.
+
 The base is never the person's: only the font, its preview (`font show`) and the fingerprint
 read it, never the letter model, so neatening never pulls towards a base character (FR-014,
 FR-022, FR-035, FR-043: a character only the base draws is one the letters don't cover). A base
