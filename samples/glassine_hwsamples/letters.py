@@ -35,6 +35,7 @@ WIDE_MIN_MM = 3.0               # ... where it is at least this tall (not a dash
 PART_RATIO = 1.6                # versions near each other: the widest and the tallest against the least
 ALIKE = 0.18                     # unlike() of two versions of one character, at most
 UNEVEN = 0.1                    # ... and what each stroke one has more than the other adds, when cuts are compared
+MARK_RATIO = 4.0                # a version this many times smaller than another is a mark of it
 DOUBLES = TWO_MARKS + "W=:%…«»"     # characters made of two alike marks: one of them is no two versions
 PART_OVER = 0.3                 # ... and how far one may reach into the next, of its width
 
@@ -263,16 +264,17 @@ def unlike(a, b):
     return max(far(pa, pb), far(pb, pa)) / h
 
 
-def by_order(strokes, most, pm, char=None):
-    """strokes that stand together, in the order they were written -> (parts, wide). parts: where they are two or three
+def by_order(strokes, most, pm, char=None, least=2, alike=False):
+    """strokes that stand together, in the order they were written -> (parts, wide, unlike). parts: where they are two or three
     (most) versions written one after the other, left to right, the strokes of each: about as wide and as tall as
     each other, and the same shape (unlike) or, in ink too wide for its height to be one character (wide), without
-    that; [] when it is one, or can't be told"""
+    that; [] when it is one, or can't be told. least: not
+    fewer parts than this; alike: the same shape in wide ink too"""
     x0, y0, x1, y1 = ink_bounds(strokes)
     w, h = x1 - x0, y1 - y0
     wide = h >= WIDE_MIN_MM * pm and w >= WIDE_RATIO * h
     best = None
-    for v in range(min(most, len(strokes)), 1, -1):
+    for v in range(min(most, len(strokes)), least - 1, -1):
         if len(strokes) > 24 or (char and char in DOUBLES):
             break
         for cuts in itertools.combinations(range(1, len(strokes)), v - 1):
@@ -285,14 +287,14 @@ def by_order(strokes, most, pm, char=None):
             if max(a[2] - b[0] for a, b in zip(bs, bs[1:])) > PART_OVER * min(ws):      # (how far one reaches into the next)
                 continue
             un = max(unlike(a, b) for a, b in zip(parts, parts[1:]))
-            if un > ALIKE and not wide:
+            if un > ALIKE and (alike or not wide):
                 continue
             un += UNEVEN * (max(map(len, parts)) - min(map(len, parts)))    # (a dot gone to the neighbour hardly shows in un)
             if best is None or un < best[0]:
                 best = (un, parts)
         if best:
             break
-    return (best[1] if best else []), wide
+    return (best[1] if best else []), wide, best[0] if best else 0.0
 
 
 def in_writing_order(strokes):
@@ -306,6 +308,17 @@ def split_versions(strokes, per_mm, char=None):
     at = {id(s): i for i, s in enumerate(strokes)}
     out, why = divide(strokes, per_mm, char)
     return [sorted(v, key=lambda s: at[id(s)]) for v in out], why
+
+
+def even(versions, pm, ratio):
+    """none is this many times larger than another"""
+    size = [max(b[2] - b[0], b[3] - b[1], pm) for b in map(ink_bounds, versions)]
+    return max(size) <= ratio * min(size)
+
+
+def whole(versions, pm):
+    """the versions, unless one is only a mark of another (a dot that stands apart): then they can't be told"""
+    return (versions, "") if even(versions, pm, MARK_RATIO) else ([], REASON_UNCLEAR)
 
 
 def divide(strokes, per_mm, char=None):
@@ -330,19 +343,28 @@ def divide(strokes, per_mm, char=None):
             g[2].append(s)
         else:
             groups_.append([a, b, [s]])
-    if len(groups_) < MAX_VERSIONS:                     # too few: some stand too near each other sideways; the order they were written in tells
+    if len(groups_) == MAX_VERSIONS and even([g[2] for g in groups_], pm, PART_RATIO):
+        return [g[2] for g in groups_], ""
+    parts, _, un = by_order(strokes, MAX_VERSIONS, pm, char, least=MAX_VERSIONS, alike=True)
+    if parts:                                           # three of one shape, one after the other: whatever the gaps
+        more, _, un4 = by_order(strokes, MAX_VERSIONS + 1, pm, char, least=MAX_VERSIONS + 1, alike=True)
+        return ([], REASON_UNCLEAR) if more and un4 < un else (parts, "")
+    if len(groups_) < MAX_VERSIONS:                     # too few: some stand too near each other sideways
+        parts, _, _ = by_order(strokes, 2, pm, char, alike=True)
+        if parts:
+            return parts, ""
         order = {id(s): i for i, s in enumerate(strokes)}
         out = []
         for i, g in enumerate(groups_):
             own = sorted(g[2], key=lambda s: order[id(s)])
             room = MAX_VERSIONS - len(out) - (len(groups_) - 1 - i)
-            parts, wide = by_order(own, room, pm, char)
+            parts, wide, _ = by_order(own, room, pm, char)
             if wide and not parts:
                 return [], REASON_UNCLEAR
             out += parts or [g[2]]
-        return out, ""
+        return whole(out, pm)
     if len(groups_) == MAX_VERSIONS:
-        return [g[2] for g in groups_], ""
+        return whole([g[2] for g in groups_], pm)
     gaps = sorted(((groups_[i + 1][0] - groups_[i][1], i) for i in range(len(groups_) - 1)), reverse=True)
     for v in range(MAX_VERSIONS, 1, -1):
         cuts = gaps[:v - 1]
@@ -626,6 +648,8 @@ def restore_space(sp, cw, ch, per_mm):
     sp.placed = {s["id"]: sts for s, sts in each if s.get("id") is not None and sts}
     sp.strokes = strokes
     sp.key = ink_key(strokes)
+    if all(in_a_space(s) for s in raw) and len(split_versions(strokes, per_mm, sp.char)[0]) > len(sp.placed):
+        sp.key = None                   # stored as fewer versions than it holds: divided and stored again when left
 
 
 
