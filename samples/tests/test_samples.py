@@ -2399,7 +2399,7 @@ class Guests(Case):
         u.refresh()
         self.settle(u, lambda: u.samples)
         u.ask_erase_all()
-        self.assertIn("Other writers’ samples are kept.", u.confirm[1])
+        self.assertIn("Other writers’ samples are not touched.", u.confirm[1])
         u.confirm[3]()
         self.settle(u, lambda: not u.samples)
         self.assertEqual(self.e.cli.samples(), [])
@@ -3116,10 +3116,16 @@ class SpotPages(PagesBase):
         self.assertIsNone(u.spot)
         self.assertNotEqual(u.best, "spot")
         self.assertNotIn("font", [t[0] for t in look.GUEST_TABS])        # no Autograph tab, so no row on it
-        # the owner's font page has the row
+        # the owner's font page has the row, on whichever of its pages it falls (a page split in several)
         o = self.U.demo("font.current")
         _, hits = self.paint(o)
-        self.assertIn(o.start_spot.__func__, [getattr(f, "__func__", None) for *_, f in hits.boxes])
+        found = [getattr(f, "__func__", None) for *_, f in hits.boxes]
+        for name, (v, _, n) in list(o.flow.items()):
+            for k in range(1, n):
+                o.flow[name] = (v, k, n)
+                _, hits = self.paint(o)
+                found += [getattr(f, "__func__", None) for *_, f in hits.boxes]
+        self.assertIn(o.start_spot.__func__, found)
 
     def test_screens_in_each_voice_fit(self):
         import cairo
@@ -3227,7 +3233,7 @@ class GenKit(PagesBase):
 
     def test_row_on_the_font_page_and_not_for_a_guest(self):
         o = self.U.demo("font.current")
-        hits = self.paint(o)
+        hits = self.paint(o, (702, 1500))               # (a window tall enough to hold the page whole: a shorter one shows it in pages)
         self.assertIn(o.start_gen.__func__, [getattr(f, "__func__", None) for *_, f in hits.boxes])
         g = self.U.demo("guest.write")
         self.assertTrue(g.guest)
@@ -3626,7 +3632,8 @@ class Drawn(unittest.TestCase):
 
         def taps(u, size):
             return ui.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)), u, *size)
-        for size in ((702, 936), (1248, 702)):
+        # (upright: a window tall enough to hold the font page whole; a shorter one shows its parts in pages, FR-006b)
+        for size in ((702, 1500), (1248, 702)):
             u = ui.demo("font.installed")
             self.assertEqual(u.font_style, "regular")
             self.assertIn("in all three styles", pages.font_status_line(u, pages.font_mode(u)))
@@ -3657,7 +3664,7 @@ class Drawn(unittest.TestCase):
             else:
                 self.assertEqual(len(taps(u, size).boxes), upd + 1)      # Update is on
             self.assertEqual(pages.font_status_line(u, pages.font_mode(u)),
-                             "Version 3. Update puts the new nib angle in it.")
+                             "Version 3. Update applies the new nib angle.")
         # the demo screens of the styles
         for s, st in (("font.style-calligraphy", "calligraphy"), ("font.style-brush", "brush")):
             self.assertEqual(ui.demo(s).font_style, st)
@@ -3782,6 +3789,7 @@ class Split(unittest.TestCase):
     glassine_ui)"""
     PANEL = 8.943
     SIZES = ((1404, 1768), (1872, 1300))      # the window on the panel, upright and turned (below the bar)
+    FIXED_FOOT = ("guest.contribute-off", "donate.off")
 
     def setUp(self):
         try:
@@ -3939,6 +3947,8 @@ class Split(unittest.TestCase):
                         if key in out[0][1]:
                             self.ink(draw)
                             end, _ = self.ink(draw)
+                            if s in self.FIXED_FOOT:      # (their foot is fixed to the window's bottom: the body is split where it
+                                continue                  # runs into it, however much of the window it fills, FR-006b)
                             self.assertGreater(end, h + self.PG.SLACK, (voice, px, s, name))
                     restore()
 

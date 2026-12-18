@@ -234,7 +234,7 @@ class See(unittest.TestCase):
         self.assertTrue(self.ui.see_writing(u))
         self.assertTrue(self.ui.writing(u))
         self.assertFalse(u.see_typing)
-        self.assertEqual(self.ui.parts(u), (self.home.see_top, self.home.see_bottom))
+        self.assertEqual(self.ui.parts(u), (self.home.write_top, self.home.write_bottom))
         # the window's field: shown and focused only for the keyboard's control
         shown = []
 
@@ -285,7 +285,7 @@ class See(unittest.TestCase):
         hits = self.ui.Hits()
         h = self.ui.bottom_height(u, 702)
         self.assertGreater(h, 0)
-        self.home.see_bottom(self.ui._probe(), u, hits, 702, 300, None)
+        self.home.write_bottom(self.ui._probe(), u, hits, 702, 300, None)
         self.assertIsNone(u.see_rect)                            # no field drawn: the strip and the control only
 
     def test_writing_is_read_and_the_choices_come_and_a_tap_applies_one(self):
@@ -309,8 +309,11 @@ class See(unittest.TestCase):
         self.wait(lambda: u.see_round is not None)
         u.see_choose(2)
         self.assertEqual(u.see_text, "meet at neon much")
-        u.see_read(PAYLOAD)                                      # the next writing is added after the settled text
+        self.assertEqual(u.see_absorbed, 1)                      # the ink stays; its words are in the text
+        more = (PAYLOAD[0] + [stroke()], PAYLOAD[1], PAYLOAD[2])
+        u.see_read(more)                                         # the next writing is added after the text
         self.wait(lambda: u.see_text == "meet at neon much meet at neon")
+        self.assertEqual(u.see_hidden, 2)
 
     def test_a_new_stroke_ends_the_round_and_a_late_answer_is_never_applied(self):
         u = self.make()
@@ -405,8 +408,8 @@ class Sheets(unittest.TestCase):
                 self.assertGreater(lay["area"][2], 936 / 2, (kind, prompt))
                 self.assertGreater(lay["area"][3], 702 / 2, (kind, prompt))
 
-    def test_the_two_sheets_are_two_pages_with_their_own_content(self):
-        """only Neaten my writing has the strength and the big title's one line; Write something has its prompt"""
+    def test_the_write_page_has_one_strength_control_and_the_prompt_only_when_asked_for(self):
+        """FR-006, FR-006a, FR-010: the five steps are always there; the prompt shows above the area only after the button"""
         PT, PGS = self.home.PT, self.home.PGS
         seen = {}
 
@@ -417,28 +420,32 @@ class Sheets(unittest.TestCase):
             with mock.patch.object(PT, "text", lambda cr, s, *a, **k: (texts.append(s), real_text(cr, s, *a, **k))[1]), \
                     mock.patch.object(PGS, "segs", lambda cr, k, hits, x, y, w, items, *a, **kw:
                                       (segs.append([i[1] for i in items]), real_segs(cr, k, hits, x, y, w, items, *a, **kw))[1]):
-                self.home.sheet_top(self.ui._probe(), u, self.ui.Hits(), 702, head=False)
-                self.home.sheet_bottom(self.ui._probe(), u, self.ui.Hits(), 702, 400, None)
+                self.home.write_top(self.ui._probe(), u, self.ui.Hits(), 702, head=False)
+                self.home.write_bottom(self.ui._probe(), u, self.ui.Hits(), 702, 400, None)
             return texts, segs
         nt, ns = run("neat", None)
         st, ss = run("something", ("copy", "Slow and steady wins the race."))
-        self.assertIn("Neaten my writing", nt)
-        self.assertNotIn("Neaten my writing", st)
+        steps = ["Original", "Light", "Medium", "Strong", "Neatest"]
         self.assertIn("Slow and steady wins the race.", st)
-        self.assertIn(["Light", "Medium", "Strong", "Neatest"], ns)         # the strength is Neaten's
-        self.assertNotIn(["Light", "Medium", "Strong", "Neatest"], ss)
-        self.assertIn(["Neatened", "Original"], ss)                          # the original is one touch away on both
-        self.assertIn(["Neatened", "Original"], ns)
+        self.assertNotIn("Slow and steady wins the race.", nt)
+        self.assertIn(steps, ns)
+        self.assertIn(steps, ss)                                             # the strength is the page's, prompt or not
+        self.assertIn("Give me something to write", nt)
+        self.assertIn("Another one", st)
+        self.assertNotIn("Give me something to write", st)
 
     def test_each_door_opens_its_own_page(self):
         u = self.ui.demo("home")
         u.open_neat = mock.Mock()
         u.open_something = mock.Mock()
-        u.open_door("neat")
+        u.open_hand = mock.Mock()
+        u.open_door("write")
         u.open_neat.assert_called_once()
         u.open_something.assert_not_called()
-        u.open_door("write")
+        u.open_door("prompt")
         u.open_something.assert_called_once()
+        u.open_door("hand")
+        u.open_hand.assert_called_once()
 
 
 if __name__ == "__main__":

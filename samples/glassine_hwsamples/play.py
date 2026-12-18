@@ -28,6 +28,26 @@ def line_report(nt):
     return out
 
 
+def plan(report, choices=None, learning=True, prompted=None, has_ink=True):
+    """what settle() would keep, in words, without keeping it (FR-020): {"learn": words learned, "skip": unsure words
+    left, "off": learning is off}. report: line_report(); choices: {line: the reading tapped}; prompted: the text of a
+    copied prompt, which is then the reading of the whole page"""
+    choices = choices or {}
+    out = {"learn": 0, "skip": 0, "off": not learning}
+    if not learning or not has_ink:
+        return out
+    if prompted:
+        out["learn"] = len(prompted.split())
+        return out
+    for k, text, words in report:
+        pick = choices.get(k)
+        if words and not pick:
+            out["skip"] += len(words)                # unsure, left as read: not learned
+            continue
+        out["learn"] += len((pick or text).split())
+    return out
+
+
 def candidates(rec, lang, units, area, strokes, count=3):
     """the recognizer's readings of one line, best first (texts only), for putting an unsure word
     right with a tap; [] when it has none"""
@@ -115,6 +135,22 @@ def sheet_svg(strokes, w, h, ink="#000"):
             '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">\n'
             '<path d="%s" fill="none" stroke="%s" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>\n'
             '</svg>\n' % (w, h, w, h, " ".join(paths), ink))
+
+
+def keep_picture(folder, draw, w, h):
+    """a sheet drawn by draw(cr), as shown (the text in the person's hand), as one SVG file -> its path"""
+    import cairo
+    os.makedirs(folder, exist_ok=True)
+    stem = time.strftime("sheet-%Y-%m-%d")
+    k = 1
+    while os.path.exists(os.path.join(folder, "%s-%d.svg" % (stem, k))):
+        k += 1
+    path = os.path.join(folder, "%s-%d.svg" % (stem, k))
+    surf = cairo.SVGSurface(path, int(w), int(h))
+    cr = cairo.Context(surf)
+    draw(cr)
+    surf.finish()
+    return path
 
 
 def keep_ink(folder, strokes, w, h):

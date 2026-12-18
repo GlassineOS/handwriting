@@ -198,6 +198,7 @@ class UI:
 
     def __init__(self, redraw, demo=False, kw=None):
         self.redraw = redraw
+        self.redraw_parts = None        # the window's: the writing page's parts without the writing area
         self.kw = kw or {}              # the recognizer's binary and environment for new sessions
         # the home's memory first: whether the recognizer may adapt by itself is read when its process starts
         self.warm = W.WarmState(None if demo else W.state_path())
@@ -293,6 +294,10 @@ class UI:
         self.neat = None                # Neaten my writing: a neat.Neat while the page is open
         self.neat_strength = N.DEFAULT
         self.neat_orig = False          # the original shown instead
+        self.mirror_k = 1.0             # the mirror's height over the writing area's (layout): the redrawn lines are scaled to it
+        self.see_hidden = 0             # the first n strokes of the area are shown as the text drawn in their hand
+        self.see_absorbed = 0           # ... and the first n are in the text already (a choice taken): not read again
+        self.see_lines = []             # [(line, x of its first ink, drift of its baseline, text)] of the redrawn lines
         self.neat_shown = {}            # {stroke index: [(x, y)]}: the neatened strokes
         self.neat_text = ""             # what was read, line after line
         self.neat_gen = 0               # counts the clears: a result for ink cleared since is dropped
@@ -316,6 +321,9 @@ class UI:
         self.see_seq = 0                # counts the strokes begun: a round made before the last one is stale (spec 008 FR-008)
         self.see_busy = False
         self.see_again = None           # the payload to read once the running call is done
+        self.see_sig = None             # what the last reading was of (see_read): the same ink is not read twice
+        self.neat_report = []           # play.line_report() of the page as last read: what settle would keep from
+        self.hand_hint = False          # the redraw switch was tapped before the alphabet was full: the strip says what opens it
         self.see_typing = False         # the on-screen keyboard's field is open (only its own control opens it)
         self.assistant = None           # assist.Assistant, started when the strip first asks
         self.assist_work = Worker() if not demo else None
@@ -539,7 +547,7 @@ class UI:
 
     def door_ready(self):
         """what each door can show now: a door whose backend is not there says what it will hold (edge cases)"""
-        return {"letters": self.guest or bool(self.own_chars()), "see": self.font_ready(), "neat": True, "write": True}
+        return {"letters": self.guest or bool(self.own_chars()), "write": True}
 
     def font_sigs(self):
         """{char: signature} of what the font draws in the person's own hand: the signature changes
@@ -592,8 +600,9 @@ class UI:
     def open_door(self, door):
         """a door opens its play in one touch (FR-004)"""
         self.back_to = "home"
-        {"neat": self.open_neat, "letters": lambda: self.go("letters"), "see": lambda: self.go("see"),
-         "write": self.open_something}[door]()
+        {"write": self.open_something if self.guest else self.open_neat, "neat": self.open_neat,
+         "prompt": self.open_something, "hand": self.open_hand, "see": self.open_hand,
+         "letters": lambda: self.go("letters")}[door]()
 
     def accept_invitation(self):
         """the invitation: straight into the play (FR-003)"""
@@ -952,7 +961,7 @@ class UI:
                     if res and res["why"] == "learning":
                         lb["note"] = lb["note"] or self.letters_told()
                     else:
-                        sp.reason = "This one couldn’t be kept. Try it once more."
+                        sp.reason = "This one couldn’t be saved. Try again."
             if self.lb is lb:
                 self.refresh()
                 self.redraw()
@@ -1011,15 +1020,18 @@ class UI:
     def see_open_keyboard(self):
         """the keyboard control: the field comes up on the text (the only way the keyboard opens here); what
         the pen wrote is settled into the text first"""
+        self.settle_sheet()                 # what the pen wrote is learned from before the area is emptied (FR-020)
         self.see_base = self.see_text
         if self.on_switch:
             self.on_switch()                # (the area is emptied: its round is over)
         self.see_typing = True
+        self.page = "see"                   # the keyboard's page; the Write page's state is kept
         self.redraw()
 
     def see_close_keyboard(self):
         """back to the pen"""
         self.see_typing = False
+        self.page = "neat"
         self.redraw()
 
     def see_composed(self):
@@ -1040,22 +1052,40 @@ class UI:
             return
         if self.see_nt is None:
             self.see_nt = N.Neat(self.rec, "en" if self.unread() else self.state.lang, N.SEE_SESSION)
+        st = payload[0]
+        sig = (self.see_gen, self.see_seq, self.see_base, self.see_absorbed, payload[2], len(st), tuple(len(x) for x in st[-3:]))
+        if sig == self.see_sig:
+            return                  # the same ink as the last reading: the pen service reports more than new strokes
         if self.see_busy:
             self.see_again = payload
             return
+        self.see_sig = sig
         self.see_busy = True
         nt, gen, seq, base = self.see_nt, self.see_gen, self.see_seq, self.see_base
         strokes, units, area = payload
         rec, lang = self.rec, nt.lang
+        nt2, st2, play = self.neat, self.neat_strength, self.play
+        first = self.see_absorbed            # the strokes before it are in the text already (a choice taken)
+        full, strokes = strokes, strokes[first:]
+        if not strokes:
+            self.see_busy = False
+            return
 
         def go():
             r = nt.run(strokes, units, area, N.ALONG_STRENGTH, LINE, area[6])
+            # the page's own reading too: what it would learn and the words it is unsure of (FR-020)
+            extra = None
+            if nt2 is not None:
+                nt2.run(full, units, area, st2, LINE, area[6])
+                extra = (PL.line_report(nt2), PL.unsure_lines(rec, nt2, nt2.lang, payload) if play else [])
             texts = {k: v for k, v in r[2].items() if v}
             if not texts:
-                return [], []
+                return [], [], extra, []
             last = max(texts)
-            idx = N.lines(strokes, LINE, area[6]).get(last) or []
-            return [texts[k] for k in sorted(texts)], AS.readings_of(rec, lang, [strokes[i] for i in idx], units, area)
+            by_line = N.lines(strokes, LINE, area[6])
+            idx = by_line.get(last) or []
+            return ([texts[k] for k in sorted(texts)], AS.readings_of(rec, lang, [strokes[i] for i in idx], units, area),
+                    extra, redraw_lines(strokes, by_line, texts, area[6], LINE))
 
         def fin(r, err):
             self.see_busy = False
@@ -1063,7 +1093,13 @@ class UI:
                 print("glassine-handwriting-samples: see: %s" % err, file=sys.stderr, flush=True)
                 self.msg = "Couldn’t read it: %s" % err
             elif gen == self.see_gen and nt is self.see_nt:
-                lines, readings = r
+                lines, readings, extra, placed = r
+                self.see_hidden = len(full)
+                self.see_lines = placed if not base and not first else []
+                if extra is not None and nt2 is self.neat:
+                    self.neat_report, self.neat_unsure = extra
+                    self.neat_choices = {k: v for k, v in self.neat_choices.items()
+                                         if any(u["line"] == k for u in self.neat_unsure)}
                 self.see_ink = " ".join(lines)
                 self.see_text = self.see_composed()
                 self.see_round = None
@@ -1073,8 +1109,15 @@ class UI:
             again, self.see_again = self.see_again, None
             if again and gen == self.see_gen and nt is self.see_nt:
                 self.see_read(again)
-            self.redraw()
+            self.redraw_results()
         self.work.do(go, fin)
+
+    def redraw_results(self, area=False):
+        """a reading's result shown: the parts around the writing area (mirror, strip, notes); the area itself only
+        when its ink changed, so the pen's ink is not repainted under it while it writes"""
+        if area or self.redraw_parts is None:
+            return self.redraw()
+        self.redraw_parts()
 
     def see_ask(self, gen, seq, base, lines, readings):
         """the round: asked of the assistant in a thread of its own, shown when it is still current"""
@@ -1089,7 +1132,7 @@ class UI:
             if err or r is None or gen != self.see_gen or seq != self.see_seq or r["text"] != self.see_text:
                 return                  # stale: ignored, never applied late
             self.see_round = r if r["choices"] else None
-            self.redraw()
+            self.redraw_results()
         self.assist_work.do(go, fin)
 
     def see_choices(self):
@@ -1100,15 +1143,18 @@ class UI:
         return rd["choices"]
 
     def see_choose(self, i):
-        """a tap on a choice: its text is the text, and the area is empty for what comes after it"""
+        """a tap on a choice: its text is the text, drawn in the area where the ink stands; what comes after
+        it follows it"""
         ch = self.see_choices()
         if not 0 <= i < len(ch):
             return
+        # the ink stays where it is (FR-008a): what it read is in the text now, the strokes are not read again,
+        # and what is learned is still from the original strokes (FR-020), once, when the page is left
         self.see_base = ch[i].text
         self.see_round = None
         self.see_gen += 1
-        if self.on_switch:
-            self.on_switch()
+        self.see_absorbed = self.see_hidden
+        self.see_lines = []
         self.see_ink, self.see_text = "", self.see_base
         self.redraw()
 
@@ -1116,6 +1162,8 @@ class UI:
         """the writing area is emptied: what it read goes from the text; the settled text stays"""
         self.see_gen += 1
         self.see_ink, self.see_round, self.see_again = "", None, None
+        self.see_hidden = self.see_absorbed = 0
+        self.see_lines = []
         self.see_text = self.see_base
         if self.see_nt and self.work:
             self.work.do(self.see_nt.done.clear)
@@ -1140,6 +1188,100 @@ class UI:
     def see_writing_on(self):
         return see_writing(self)
 
+    # ---- the Write page's strength steps (spec 011 FR-006)
+
+    def hand_ok(self):
+        """the redraw can show what is read: the person's own font is there (not a guest's, FR-032)"""
+        return bool(not self.guest and self.font_ready() and pages.preview_model(self))
+
+    def write_step(self):
+        """the strength step in use: the last one chosen (kept)"""
+        st = self.warm.write_step if self.warm else "medium"
+        return st if st in W.WRITE_STEPS else "medium"
+
+    def redraw_wanted(self):
+        """the switch as the person left it (kept); it only counts where the redraw can show (hand_on)"""
+        return bool(self.warm and self.warm.write_redraw)
+
+    def hand_on(self):
+        """the Write page draws what it reads in the person's hand (FR-008)"""
+        return self.page == "neat" and self.redraw_wanted() and self.hand_ok()
+
+    def redraw_strength(self):
+        """how tidy the redrawn lines are: the step's strength, 0 for Original"""
+        return W.WRITE_STRENGTH.get(self.write_step(), 0.0)
+
+    def apply_step(self):
+        st = self.write_step()
+        if st in W.WRITE_STRENGTH:
+            self.neat_strength, self.neat_orig = W.WRITE_STRENGTH[st], False
+        else:
+            self.neat_orig = True               # the original: the ink as written
+
+    def pick_step(self, step, payload=None):
+        """a tap on the strength control: the same steps with the redraw on or off"""
+        if step not in W.WRITE_STEPS:
+            return
+        if self.warm:
+            self.warm.write_step = step
+            self.warm.save()
+        if step in W.WRITE_STRENGTH:
+            return self.set_strength(W.WRITE_STRENGTH[step], payload or ([], "", None))
+        self.neat_orig = True
+        if payload and payload[0] and not self.neat_report:
+            self.neaten(payload)
+        self.redraw()
+
+    def pick_redraw(self, payload=None):
+        """a tap on the switch: the redraw on or off, whatever the strength"""
+        if self.guest:
+            return
+        if not self.hand_ok():
+            self.hand_hint = True               # the strip says what opens it
+            return self.redraw()
+        self.hand_hint = False
+        on = not self.redraw_wanted()
+        if self.warm:
+            self.warm.write_redraw = on
+            self.warm.save()
+        if on:
+            self.apply_step()
+            if payload and payload[0]:
+                self.see_read(payload)
+        else:
+            self.close_see()
+            self.see_base = self.see_text = ""
+            self.see_hidden = self.see_absorbed = 0
+            self.apply_step()
+            if payload and payload[0] and not self.neat_report:
+                self.neaten(payload)
+        self.redraw()
+
+    def open_hand(self):
+        """the Write page with the redraw on (a guest has none)"""
+        if self.guest:
+            return self.open_something()
+        if self.page not in ("neat", "see"):
+            self.back_to = "home"
+            self.start_sheet("neat")
+        if self.hand_ok():
+            if self.warm:
+                self.warm.write_redraw = True
+                self.warm.save()
+            self.hand_hint = False
+            self.apply_step()
+        else:
+            self.hand_hint = True
+        self.redraw()
+
+    def learn_plan(self, has_ink=True):
+        """what the page would learn now (FR-020): play.plan() of the last reading, the tapped corrections and the
+        prompt's text"""
+        pl = self.play or {}
+        kind, text = pl.get("prompt") or W.OPEN_PROMPT
+        prompted = text if pl.get("kind") == "something" and kind in ("copy", "twister") else None
+        return PL.plan(self.neat_report, self.neat_choices, self.learning, prompted, has_ink)
+
     # ---- sheets: Neaten my writing and Write something (FR-006, FR-010)
 
     def start_sheet(self, kind, prompt=None):
@@ -1148,9 +1290,15 @@ class UI:
         # the neatening reads the writing to place its letters: in a language no recognizer reads, in English
         self.neat = N.Neat(self.rec, "en" if self.unread() else self.state.lang)
         self.neat_shown, self.neat_text, self.neat_orig = {}, "", False
-        self.neat_unsure, self.neat_choices = [], {}
+        self.neat_unsure, self.neat_choices, self.neat_report = [], {}, []
+        self.see_gen += 1
+        self.see_base = self.see_text = self.see_ink = ""
+        self.see_round, self.see_again, self.hand_hint = None, None, False
+        self.see_hidden = self.see_absorbed = 0
+        self.see_lines = []
         self.play = {"kind": kind, "prompt": prompt}
         self.page, self.tab, self.best = "neat", "font", None
+        self.apply_step()
         self.msg = ""
         self.sheet_note = self.told_note()
         self.load_font()
@@ -1187,7 +1335,7 @@ class UI:
     def open_sheet(self):
         self.settle_sheet()
         self.sheet_clear()
-        self.play = {"kind": "something", "prompt": W.OPEN_PROMPT}
+        self.play = {"kind": "neat", "prompt": None}
         self.redraw()
 
     def sheet_clear(self):
@@ -1224,24 +1372,36 @@ class UI:
         self.run(go, fin)
 
     def keep_sheet(self):
-        """Keep it: the sheet's ink in the person's own files, and the sheet settled as above (FR-007)"""
+        """Save: the page as shown in the person's own files, and the page settled as above (FR-007, FR-020)"""
         pay = self.payload() if self.payload else None
         if not pay or not pay[0]:
             return
         view = neat_view(self, pay[0])
         w, h = pay[2][2], pay[2][3]
+        folder = os.path.join(documents_dir(), PL.SHEETS)
         try:
-            PL.keep_ink(os.path.join(documents_dir(), PL.SHEETS), [[(p[0], p[1]) for p in s] for s in view], int(w), int(h))
-            self.sheet_note = "Kept, in Documents › %s." % PL.SHEETS
-        except OSError as e:
-            self.sheet_note = "It couldn’t be kept: %s" % e
+            text = " ".join((self.see_text or "").split())
+            if self.hand_on() and text:                  # the redraw is on: what the mirror shows is the picture
+                mh = max(1, int(h * self.mirror_k))
+                k = mirror_scale(self, w, h, mh)
+
+                def draw(cr):
+                    cr.set_source_rgb(1, 1, 1)
+                    cr.paint()
+                    redraw_paint(self, cr, w, mh, LINE * k, LINE * 0.62 * k)
+                PL.keep_picture(folder, draw, int(w), mh)
+            else:
+                PL.keep_ink(folder, [[(p[0], p[1]) for p in s] for s in view], int(w), int(h))
+            self.sheet_note = "Saved in Documents › %s." % PL.SHEETS
+        except (OSError, cairo.Error) as e:
+            self.sheet_note = "It couldn’t be saved: %s" % e
         self.settle_sheet()
         self.sheet_clear()
 
     def let_go(self):
         """Let it go: the sheet goes, nothing of it is kept"""
         self.sheet_note = ""
-        self.sheet_clear()
+        self.sheet_clear()                  # nothing of the page is learned: the ink is gone before anything settles it
 
     # ---------------------------------------------------------- other writers (spec 002 FR-014 to FR-025)
 
@@ -1417,7 +1577,9 @@ class UI:
     def go(self, page):
         """a tab, or a page beneath one: Samples and Coverage beneath Learn, a guest's Samples
         beneath Contribute, Neaten my writing beneath Autograph (spec 002 FR-026)"""
-        if self.guest and page in ("font", "learn", "coverage", "neat", "others", "models", "see", "workshop"):
+        if page == "see":
+            return self.open_hand()     # the redraw is a switch of the Write page
+        if self.guest and page in ("font", "learn", "coverage", "neat", "others", "models", "workshop"):
             page = "home"               # not in a guest's session (spec 002 FR-018)
         if self.page == "letters" and (page != "letters" or self.lb is None):
             self.letters_leave()        # what is written in My letters' spaces is kept (FR-034)
@@ -1425,10 +1587,10 @@ class UI:
             self.settle_sheet()         # leaving a sheet: what it holds is kept as the plays say (FR-020)
         if (not self.guest and self.page == "write" and self.tab == "font" and self.writer
                 and self.writer.best is not None and not self.demo):
-            self.run(self.writer.stop_best)     # Write it your best is left
+            self.run(self.writer.stop_best)     # Write it as well as you can is left
         self.close_neat()
         self.close_along()
-        if self.page == "see" and page != "see":
+        if self.page in ("see", "neat"):
             self.close_see()
         self.see_typing = False
         self.alpha = False
@@ -1673,7 +1835,7 @@ class UI:
         self.act("skip")
 
     def choose_set(self, name):
-        """a prompt set; in a guest's session also Write it your best, a set there (spec 002
+        """a prompt set; in a guest's session also Write it as well as you can, a set there (spec 002
         FR-018: no Autograph tab; Which one is nicer? isn't offered to a guest)"""
         self.sets_open = False
         if name == "best":
@@ -1767,10 +1929,9 @@ class UI:
         """the session's own samples only (spec 002 FR-024): the owner's leaves every other
         writer's store as it is, a guest's leaves the owner's and everyone else's"""
         n = len(self.samples)
-        text = ("They’re removed from this tablet for good. Your contribution keeps its copies until you erase it in "
-                "Contribute.")
+        text = ("They are deleted from this tablet for good. Your contribution keeps its copies until you erase it in Contribute.")
         if not self.guest:
-            text += " What it has already learned stays until it learns again. Other writers’ samples are kept."
+            text += " What the tablet already learned from them stays until it learns again. Other writers’ samples are not touched."
             if SP.read_answers()[1]:
                 text += " Your answers in Which one did you write? go too; pair sets are kept."
         self.confirm = ("Erase all %d samples?" % n, text, "Erase all", self.erase_all)
@@ -1874,8 +2035,7 @@ class UI:
         threading.Thread(target=go, daemon=True).start()
 
     def ask_revert(self):
-        self.confirm = ("Use the version before?", "It goes back to what it read you with before it last learned. "
-                        "What it learned last is set aside.", "Use it", self.revert)
+        self.confirm = ("Go back to the earlier version?", "The tablet goes back to what it knew before it last learned. What it learned last is dropped.", "Use it", self.revert)
         self.redraw()
 
     def revert(self):
@@ -1895,7 +2055,7 @@ class UI:
         self.go(self.back_to if self.back_to in ("font", "letters", "see") else "font")
 
     def start_best(self, chars=None):
-        """Write it your best: Write's page, as a part of Autograph (in a guest's session, a
+        """Write it as well as you can: Write's page, as a part of Autograph (in a guest's session, a
         set in Write); chars: each of these on its own, carefully, in turn (spec 011 FR-014)"""
         if self.page == "font":
             self.back_to = "font"
@@ -2415,9 +2575,9 @@ class UI:
                 r["shown"] = new
             else:
                 sh["redo"] = None
-                self.msg = ("Something went wrong: %s. The old one stays as it was." % new if isinstance(new, str) else
-                            "Not kept: learning is off. The old one stays as it was." if new and new.why == "learning"
-                            else "Not kept. The old one stays as it was.")
+                self.msg = ("Something went wrong: %s. The old one is unchanged." % new if isinstance(new, str) else
+                            "Not saved: learning is off. The old one is unchanged." if new and new.why == "learning"
+                            else "Not saved. The old one is unchanged.")
                 self.load_occ()
         self.run(go, fin)
         self.redraw()
@@ -2607,7 +2767,7 @@ class UI:
         def go():
             r = nt.run(strokes, units, area, st, LINE, area[6])
             # the words it is unsure of, shown quietly beside the writing (spec 011 FR-020)
-            return r, (PL.unsure_lines(rec, nt, nt.lang, payload) if play else [])
+            return r, (PL.unsure_lines(rec, nt, nt.lang, payload) if play else []), PL.line_report(nt)
 
         def fin(r, err):
             self.neat_busy = False
@@ -2615,7 +2775,8 @@ class UI:
                 print("glassine-handwriting-samples: neaten: %s" % err, file=sys.stderr, flush=True)
                 self.msg = "Couldn’t neaten it: %s" % err
             elif gen == self.neat_gen and nt is self.neat:
-                r, unsure = r
+                r, unsure, report = r
+                self.neat_report = report
                 if not pen_only:
                     self.neat_shown = r[0]
                 self.neat_text = " · ".join(v for _, v in sorted(r[2].items()) if v)
@@ -2625,13 +2786,13 @@ class UI:
             again, self.neat_again = self.neat_again, None
             if again and gen == self.neat_gen and nt is self.neat:
                 self.neaten(again)
-            self.redraw()
+            self.redraw_results(area=not pen_only)
         self.work.do(go, fin)
 
     def neat_cleared(self):
         self.neat_gen += 1
         self.neat_shown, self.neat_text, self.neat_again = {}, "", None
-        self.neat_unsure, self.neat_choices = [], {}
+        self.neat_unsure, self.neat_choices, self.neat_report = [], {}, []
         self.redraw()
 
     def set_strength(self, s, payload):
@@ -2802,8 +2963,7 @@ class UI:
         self.redraw()
 
     def ask_erase_spot(self):
-        self.confirm = ("Erase these answers?", "The answers to this pair set are removed from this tablet for "
-                        "good. The pair set itself is kept.", "Erase answers", self.erase_spot)
+        self.confirm = ("Erase these answers?", "The answers to this pair set are deleted from this tablet. The pair set itself stays.", "Erase answers", self.erase_spot)
         self.redraw()
 
     def erase_spot(self):
@@ -3091,8 +3251,7 @@ class UI:
                                                                                self.refresh()))
 
     def ask_new_donor(self):
-        self.confirm = ("Get a new contributor number?", "Your next contributions then count as another writer’s. The ones you "
-                        "already sent keep the old one.", "Get a new one", self.new_donor)
+        self.confirm = ("Get a new contributor number?", "Your next contributions will count as another writer’s. The ones you already sent keep the old number.", "Get a new one", self.new_donor)
         self.redraw()
 
     def new_donor(self):
@@ -3100,7 +3259,7 @@ class UI:
         self.run(self.cli.donor_new, lambda _: self.refresh())
 
     def ask_erase_donation(self):
-        self.confirm = ("Erase your contribution?", "The copy set aside for contributing goes. Your own samples stay.", "Erase",
+        self.confirm = ("Erase your contribution?", "Your contribution copy is deleted. Your own samples stay.", "Erase",
                         self.erase_donation)
         self.redraw()
 
@@ -3274,8 +3433,11 @@ class Canvas(Gtk.DrawingArea):
             log("pen interface lost neatening: the direct path")
             if self.strokes:
                 self.ui.neaten(self.payload())
-        elif pi and self.ui.neat_strength >= 1 and self.strokes:
-            self.ui.neaten(self.payload())  # Neatest: the page's own (neat.PenInk)
+        elif pi and self.strokes and self.ui.page == "neat":
+            # the reading and the mirror wait for a pause, as on the direct path: the service reports every
+            # stroke and every neatening, and reading on each would compete with the pen while it writes
+            self.stop_timer()
+            self.timer = GLib.timeout_add(SEE_PAUSE_MS if see_writing(self.ui) else NEAT_PAUSE_MS, self.paused)
         if self.ui.pen_ink and self.ui.neat_strength < 1:
             self.ui.neat_text = self.ui.pen_ink.text
         self.queue_draw()
@@ -3424,7 +3586,7 @@ class Canvas(Gtk.DrawingArea):
             GLib.timeout_add(1000, lambda: pi.lost(cur) and False)
             return True
         if self.ui.page == "neat":
-            self.timer = GLib.timeout_add(NEAT_PAUSE_MS, self.paused)
+            self.timer = GLib.timeout_add(SEE_PAUSE_MS if see_writing(self.ui) else NEAT_PAUSE_MS, self.paused)
             return True
         if along_page(self.ui):
             self.timer = GLib.timeout_add(ALONG_PAUSE_MS, self.paused)
@@ -3449,7 +3611,9 @@ class Canvas(Gtk.DrawingArea):
         self.timer = None
         if not self.strokes or self.cur is not None or redoing(self.ui):
             return False
-        if self.ui.page == "neat":        # a pause on Neaten my writing: the ink comes back neater
+        if self.ui.page == "neat":        # a pause on Write: the ink comes back as the strength says; with the
+            if see_writing(self.ui):      # redraw on the mirror shows the text in the person's hand, the strip offers choices
+                self.ui.see_read(self.payload())
             self.ui.neaten(self.payload())
             return False
         if along_page(self.ui):           # a pause in the write-along field: the preview shows what it read
@@ -3581,6 +3745,80 @@ def area_frame(cr, ui, w, h):
         guides(cr, k, 0, 0, w, h, LINE)
 
 
+def redraw_lines(strokes, by_line, texts, first, ln):
+    """[(line, x of its first ink, drift, text)]: where each read line was written: its left edge, and how far
+    its baseline stood from the guide (the median of its strokes' bottoms), for redraw_paint"""
+    out = []
+    for k in sorted(texts):
+        idx = by_line.get(k) or []
+        if not idx:
+            continue
+        x0 = min(p[0] for i in idx for p in strokes[i])
+        bots = sorted(max(p[1] for p in strokes[i]) for i in idx)
+        dy = bots[len(bots) // 2] - (first + k * ln)
+        d = LINE / ln                                  # (kept in design px: the mirror is drawn in them)
+        out.append((k, x0 * d, max(-0.4 * ln, min(0.4 * ln, dy)) * d, texts[k]))
+    return out
+
+
+REDRAW_XH = 0.30                    # the x-height of the redrawn writing, in lines
+
+
+def mirror_paint(cr, ui, w, h):
+    """the mirror under the writing area: its paper in a frame, the reading redrawn in the person's hand with the
+    lines of the area scaled to it, and its name softly in the corner (FR-008)"""
+    k = ui.theme
+    P_ = pages.PAD
+    PT.fill(cr, 0, 0, w, h, k.paper)
+    PT.box(cr, P_, 4, w - 2 * P_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
+    f = min(1.0, ui.mirror_k)
+    guides(cr, k, P_, 0, w - 2 * P_, h, LINE * f)
+    redraw_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
+    tw = PT.measure(cr, W.REDRAW_NAME, k["sub"])[0]
+    PT.text(cr, W.REDRAW_NAME, k["sub"], w - P_ - tw - 16, 12, k.soft)
+
+
+def redraw_paint(ui, cr, w, h, ln, first):
+    """the text in the person's hand into the writing area (w x h, lines ln apart, the first guide at first):
+    each line where it was written, and with the strength moving it toward the guide and the left margin
+    (FR-008); a text without lines (typed, or after a choice) wraps from the first guide. Nothing leaves the
+    area (clipped to the paper)"""
+    model = pages.preview_model(ui)
+    text = " ".join((ui.see_text or "").split())
+    if not model or not text:
+        return
+    k, s = ui.theme, ui.redraw_strength()
+    pad = pages.PAD + 22
+    left, right = pad, w - pad
+    cr.save()
+    cr.rectangle(pages.PAD + 3, 6, w - 2 * pages.PAD - 6, h - 12)
+    cr.clip()
+    style, nib = ui.font_style, ui.nib_value()
+
+    def width(t, xh):
+        lay = fontview.layout(model, t.rstrip())
+        return (lay[-1][2] + lay[-1][3]) * xh if lay else 0
+
+    placed = ui.see_lines
+    if placed and " ".join(t for _, _, _, t in placed) == text:
+        for kk, x0, dy, t in placed:
+            xh = REDRAW_XH * ln
+            x = left + max(0, min(x0 - left, right - left - 40)) * (1 - s)
+            while xh > 6 and width(t, xh) > right - x:
+                xh *= 0.92
+            pages.draw_hand(cr, k, model, t, x, first + kk * ln + dy * (ln / LINE) * (1 - s), xh, 10 ** 6, style=style, nib=nib)
+    else:
+        xh = REDRAW_XH * ln
+        while True:
+            lines, _ = pages.hand_lines(model, text, xh, right - left)
+            if xh <= 0.15 * ln or first + (len(lines) - 1) * ln < h - 0.3 * ln:
+                break
+            xh *= 0.9
+        for i, t in enumerate(lines):
+            pages.draw_hand(cr, k, model, t.rstrip(), left, first + i * ln, xh, 10 ** 6, style=style, nib=nib)
+    cr.restore()
+
+
 def neat_view(ui, strokes):
     """the strokes as the page shows them: on Neaten my writing each neatened one in its
     neatened form (unless the original is shown), the ones written since as written"""
@@ -3626,8 +3864,7 @@ def letters_writing(ui):
 def see_writing(ui):
     """See it in my hand with the pen: a writing area (spec 011 FR-008), while the on-screen keyboard's
     field is not open and the person's font can show what is read"""
-    return bool(ui.page == "see" and ui.loaded and not ui.see_typing and not ui.confirm and not ui.guest
-                and pages.preview_model(ui))
+    return bool(ui.page == "neat" and ui.loaded and not ui.confirm and ui.hand_on())
 
 
 def along_page(ui):
@@ -3656,9 +3893,7 @@ def parts(ui):
     if ui.page == "wizard":
         return pages.try_top, pages.try_bottom
     if ui.page == "neat":
-        return HM.sheet_top, HM.sheet_bottom
-    if see_writing(ui):
-        return HM.see_top, HM.see_bottom
+        return HM.write_top, HM.write_bottom
     if along_page(ui):
         return pages.along_top, pages.along_bottom
     if redoing(ui):
@@ -3670,6 +3905,11 @@ def parts(ui):
 
 RESERVE = 160          # room under the prompt for the last sample or the failed check
 AREA_MIN = 200         # the writing area's least height: the parts around it are split in pages instead
+
+
+def area_min(H):
+    """the writing area's least height in a window H high: a third of it (spec 011 FR-006a, FR-006b), and AREA_MIN"""
+    return max(AREA_MIN, int(math.ceil(H / 3.0)))
 
 
 def _probe():
@@ -3738,7 +3978,41 @@ def side_heights(ui, w, h, canvas):
     return part_heights(ui, w, int(math.ceil(th)), bh, h, canvas, side=True)
 
 
+MIRROR_SHARE = 0.58     # the writing area's share of the region it shares with the mirror
+
+
+def mirror_min(H):
+    """the mirror's least height in a window H high (spec 011 FR-006b, FR-008)"""
+    return max(100, int(math.ceil(H / 8.0)))
+
+
+def mirror_scale(ui, w, ah, mh):
+    """how much smaller than the writing area's its lines are drawn in the mirror"""
+    return min(1.0, mh / float(ah)) if ah else 1.0
+
+
+def with_mirror(ui, lay, H):
+    """the region the writing area has, shared with the mirror while the redraw is on: the area keeps its
+    least (and most of the share), the mirror the rest, below it, in one repaint (FR-008)"""
+    if not see_writing(ui):
+        ui.mirror_k = 1.0
+        return lay
+    x, y, w, h = lay["area"]
+    ah = max(area_min(H), int(round(h * MIRROR_SHARE)))
+    ah = max(1, min(ah, h - mirror_min(H)))
+    lay = dict(lay)
+    lay["area"] = (x, y, w, ah)
+    lay["mirror"] = (x, y + ah, w, h - ah)
+    ui.mirror_k = (h - ah) / float(ah)
+    return lay
+
+
 def layout(ui, W, H, canvas=None):
+    """the parts of a writing page and the mirror (with_mirror)"""
+    return with_mirror(ui, _layout(ui, W, H, canvas), H)
+
+
+def _layout(ui, W, H, canvas=None):
     """where the parts of a writing page go: {name: (x, y, w, h)}. Portrait: the top, the
     writing area, the bottom. Landscape: the head across, a column beside the area, and
     the introduction's foot across"""
@@ -3753,8 +4027,8 @@ def layout(ui, W, H, canvas=None):
         return out
     pages.LAND[0] = False
     th, bh = top_height(ui, W), bottom_height(ui, W, canvas)
-    room = H - AREA_MIN
-    if th + bh > room and PG.larger():  # the writing area keeps its least: the parts are split (pages.paged; at Default as designed)
+    room = H - area_min(H) - (mirror_min(H) if see_writing(ui) else 0)
+    if th + bh > room:                  # the writing area keeps its least at any size: the parts are split (pages.paged)
         th, bh = part_heights(ui, W, th, bh, room, canvas)
     return {"top": (0, 0, W, th), "area": (0, th, W, H - th - bh), "bottom": (0, H - bh, W, bh)}
 
@@ -3771,6 +4045,8 @@ def paint_part(name, cr, ui, hits, w, h, canvas):
         pages.paged(cr, ui, hits, w, h, "top", lambda c, hh: top(c, ui, hh, w))
     elif name == "bottom":
         pages.paged(cr, ui, hits, w, h, "bottom", lambda c, hh: bottom(c, ui, hh, w, h, canvas))
+    elif name == "mirror":
+        mirror_paint(cr, ui, w, h)
     elif name == "foot":
         cr.save()
         cr.translate(0, -(2000 - h))
@@ -3817,11 +4093,12 @@ class Window(Gtk.ApplicationWindow):
     """a writing page is its parts (layout()) around the writing area, each its own widget;
     every other page is one self-drawn widget"""
 
-    PARTS = ("head", "top", "side", "bottom", "foot")
+    PARTS = ("head", "top", "side", "bottom", "foot", "mirror")
 
     def __init__(self, app, ui):
         super().__init__(application=app, title="Handwriting")
         self.ui = ui
+        ui.redraw_parts = self.redraw_parts
         self.set_default_size(*first_size())
         self.stack = Gtk.Stack()
         overlay = Gtk.Overlay()
@@ -3926,14 +4203,17 @@ class Window(Gtk.ApplicationWindow):
         if a.width <= 1 or not writing(self.ui):
             return False
         land = a.width > a.height * 1.1
-        if self.canvas.strokes and self.geom and self.geom[0] == land:
+        mirror = see_writing(self.ui)
+        # with ink on the area only a turn or the mirror coming or going re-places the parts: the mirror
+        # takes its room from the area's bottom, the area keeps its place, so the ink does not move (FR-008)
+        if self.canvas.strokes and self.geom and self.geom[0] == (land, mirror):
             return False
         z = self.z
         S.set_voice_metrics(voices.voice(self.ui.theme.name), self.mm, self.text / 100.0)
         lay = layout(self.ui, a.width / z, a.height / z, self.canvas) if z != 1 else layout(self.ui, a.width, a.height, self.canvas)
         if z != 1:
             lay = {k: gtk_rect(v, z) for k, v in lay.items()}
-        geom = (land, a.width, a.height, tuple(sorted(lay.items())))
+        geom = ((land, mirror), a.width, a.height, tuple(sorted(lay.items())))
         if geom == self.geom:
             return False
         self.geom = geom
@@ -3958,6 +4238,15 @@ class Window(Gtk.ApplicationWindow):
         for p in list(self.panels.values()) + [self.full, self.canvas]:
             p.queue_draw()
         self.canvas.pen_sync()
+        self.place_entry()
+
+    def redraw_parts(self):
+        """the writing page's parts without the area (UI.redraw_results); any other page whole"""
+        if not writing(self.ui) or self.stack.get_visible_child_name() != "write":
+            return self.redraw()
+        self.fit()
+        for p in self.panels.values():
+            p.queue_draw()
         self.place_entry()
 
     def place_see(self):
@@ -4113,7 +4402,7 @@ WARM_SCREENS = ("home.first", "home.quiet", "home.need", "home.note-recognizer",
 GUEST_SCREENS = {"hello": "wizard.hello", "try": "wizard.try", "share": "wizard.donate", "age": "wizard.age",
                  "age-ticked": "wizard.age", "licence": "wizard.licence", "write": "write.prompt", "best": "best.write",
                  "sets": "write.sets", "german": "write.german", "samples": "samples.list", "contribute-off": "donate.off",
-                 "contribute": "donate.on", "saved": "donate.saved"}
+                 "contribute": "donate.on", "saved": "donate.saved", "neat": "play.unsure"}
 DEMO_WRITERS = (("00000000000000a1", "Guest writer", 48, 12, True), ("00000000000000a2", "Second writer", 9, 0, False),
                 ("00000000000000a3", "Book club guest", 0, 0, False))
 DEMO_WORDS = ["quiet", "Jackdaws love my big sphinx of quartz.", "jump", "Q", "7:30", "o’clock", "garden", "bright",
@@ -4389,27 +4678,38 @@ def demo_warm(ui, sec, sub, now):
                   W.Note("recognizer", W.NOTE_RECOGNIZER.format(gain="about one letter in ten"), time_=now - 5 * 86400).as_json()]
     elif sec == "letters":
         demo_letters(ui, sub.replace(".german", ""), now)
-    elif sec == "see":
-        ui.page = ui.tab = "see"
+    elif sec == "see":                           # the Write page with the redraw on
+        ui.page, ui.tab = "neat", "font"
+        ui.play = {"kind": "neat", "prompt": None}
+        wm.write_step, wm.write_redraw = ("light" if sub == "light" else "medium"), True
+        ui.see_hidden = 3
         ui.see_text = ui.see_base = "Meet me at the garden gate at ten, and bring the quiet zebra."
         if sub == "typing":
-            ui.see_typing = True
+            ui.page, ui.see_typing = "see", True
         elif sub == "strip":
-            ui.see_base = "Meet me at the garden gate"
-            ui.see_ink = "at neon"
+            ui.see_base = ""
+            ui.see_ink = "Meet me at the garden gate at neon"
             ui.see_text = "Meet me at the garden gate at neon"
+            ui.see_lines = [(0, 170, -7, "Meet me at the garden"), (1, 250, 9, "gate at neon")]
             ui.see_round = {"text": ui.see_text, "choices": [AS.Choice("correct", "noon", "Meet me at the garden gate at noon"),
                                                                AS.Choice("correct", "at noon", "Meet me at the garden gate at noon"),
                                                                AS.Choice("predict", "and", ui.see_text + " and"),
                                                                AS.Choice("predict", "with", ui.see_text + " with")]}
+            ui.neat_report = [(0, "Meet me at the garden", []), (1, "gate at neon", [(2, "neon")])]
+            ui.neat_unsure = [{"line": 1, "text": "gate at neon", "words": ["neon"], "alts": ["gate at noon"]}]
     elif sec == "play":
         ui.page, ui.tab = "neat", "font"
+        wm.write_step = "medium"
         ui.play = {"kind": "neat" if sub in ("neat", "unsure") else "something",
                    "prompt": ("copy", "Slow and steady wins the race.") if sub == "verse" else ("list", "Five names for a cat that does not exist.")}
+        if sub in ("neat", "unsure"):
+            ui.play["prompt"] = None
         ui.sheet_note = W.LEARN_ONCE
+        ui.neat_text = "Call back about the train at ten"
+        ui.neat_report = [(0, "Call back about the train at ten", [])]
         if sub == "unsure":
-            ui.neat_text = "Call back about the train at ten"
-            ui.neat_unsure = [{"line": 0, "text": "Call back about the trairn at ten", "words": ["trairn"], "alts": ["train", "trains"]}]
+            ui.neat_report = [(0, "Call back about the", []), (1, "trairn at ten", [(0, "trairn")])]
+            ui.neat_unsure = [{"line": 1, "text": "trairn at ten", "words": ["trairn"], "alts": ["train at ten", "trains at ten"]}]
 
 
 def demo(screen, voice="white"):
@@ -4426,7 +4726,7 @@ def demo(screen, voice="white"):
     st.set, st.used, st.current = P.AUTO, {}, None
     st.donating, st.picks = False, {flow.today(): 4}
     sets = {"words": [P.Prompt(w, "words", "en") for w in ("quiet", "garden", "bright", "yellow", "Thursday")],
-            "sentences": [P.Prompt("A small step every day.", "sentences", "en")],
+            "sentences": [P.Prompt("A little each day.", "sentences", "en")],
             "pangrams": [P.Prompt("Jackdaws love my big sphinx of quartz.", "pangrams", "en")],
             "letters": [P.Prompt("g", "letters", "en")], "digits": [P.Prompt("7:30", "digits", "en")], P.OWN: []}
     # German on a tablet with no German reader (FR-027): its own prompts, nothing read
@@ -4640,6 +4940,7 @@ def demo(screen, voice="white"):
         ui.play = {"kind": "neat", "prompt": None}
         ui.font = demo_font(True, "fresh" if sub == "unlearned" else "current")
         ui.neat_text = "Call back about the train at ten"
+        ui.neat_report = [(0, "Call back about the train at ten", [])]
         ui.neat_orig = sub == "original"
     elif sec in ("home", "workshop", "letters", "see", "play"):
         demo_warm(ui, sec, sub, now)
@@ -4745,7 +5046,7 @@ def render(argv):
                             int(opt("--text", "100")) / 100.0)
     surf, cr = surface(W, H, fac)
     paint(cr, ui, W, H, demo_ink("quiet", 5)[0] if screen in ("write.ink", "wizard.try", "guest.try") else
-          demo_ink("Call back about", 5)[0] if screen.startswith(("neat.", "play.")) else
+          demo_ink("Call back about", 5)[0] if screen.startswith(("neat.", "play.", "see.strip", "see.hand")) else
           demo_ink("water", 5)[0] if screen == "char.redo" else None)
     if opt("--render") != "-":
         surf.write_to_png(opt("--render"))
