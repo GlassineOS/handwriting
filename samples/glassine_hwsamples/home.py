@@ -505,48 +505,123 @@ def cairo_probe():
 
 # ---------------------------------------------------------------- See it in my hand
 
+def see_preview(cr, ui, hits, w, y, ph, styles=True):
+    """the style picked and the text in the person's hand, in a box ph high; the letters still on loan, or that
+    every one is theirs -> the y below (the person's font is there: see_ready)"""
+    k = ui.theme
+    f = ui.font or {}
+    model = PGS.preview_model(ui)
+    text = " ".join((ui.see_text or "").split())
+    if styles:
+        PGS.style_segs(cr, ui, hits, PAD, y, min(PGS.STYLE_W, w - 2 * PAD))
+        y += BTN_H + 12
+    soft_box(cr, k, PAD, y, w - 2 * PAD, ph)
+    if text:
+        iw = w - 2 * PAD - 36
+        xh = PGS.hand_fit(model, text, 30, iw, ph - 36)
+        cr.save()
+        cr.rectangle(PAD, y, w - 2 * PAD, ph)
+        cr.clip()
+        PGS.draw_hand(cr, k, model, text, PAD + 18, y + 18 + xh * model["metrics"].get("ascender", 1.5), xh, iw,
+                      style=ui.font_style, nib=ui.nib_value())
+        cr.restore()
+    else:
+        PT.text(cr, "What you write shows here, in your hand.", k["sub"], PAD + 18, y + ph / 2 - 12, k.soft, maxw=w - 2 * PAD - 36)
+    y += ph + 10
+    loan = sorted({c for c in text if c.isalnum() and not FV._in_font(f.get("model"), c)}, key=ord)
+    if loan:
+        _, th = PT.text(cr, "Still on loan from the base: " + " ".join(loan[:20]), k["sub"], PAD, y, k.soft,
+                        maxw=w - 2 * PAD, wrap=True)
+        y += th + 14
+        btn(cr, k, hits, PAD, y, "Write the missing ones", ui.write_missing_of_text, pri=True, icon_name="draw")
+        y += BTN_H + 8
+    elif text and styles:
+        _, th = PT.text(cr, "Every letter here is yours.", k["sub"], PAD, y, k.soft, maxw=w - 2 * PAD)
+        y += th + 8
+    return y
+
+
+def see_top(cr, ui, hits, w, h=None, head=True):
+    """FR-008: the page's top over its writing area: a one-line head, the style and the text in the person's hand"""
+    k = ui.theme
+    if h:
+        fill(cr, ui, w, h)
+    y = PG.body(cr, 0)
+    if head:
+        y = PGS.head(cr, ui, hits, w, HOME_SUB)
+        y = home_bar(cr, ui, hits, w, y)
+        y = PG.body(cr, y)
+    y += 10
+    sw = PGS.STYLE_W
+    if w - 2 * PAD >= sw + 260:                       # the style beside the title: one row
+        PT.text(cr, "See it in my hand", k["row"], PAD, y + (BTN_H - 28) / 2, k.ink, weight=600, maxw=w - 2 * PAD - sw - 14)
+        PGS.style_segs(cr, ui, hits, w - PAD - sw, y, sw)
+        y += BTN_H + 10
+        return see_preview(cr, ui, hits, w, y, 130, styles=False) + 2
+    _, th = PT.text(cr, "See it in my hand", k["row"], PAD, y, k.ink, weight=600, maxw=w - 2 * PAD)
+    y += th + 10
+    return see_preview(cr, ui, hits, w, y, 150) + 2
+
+
+def see_bottom(cr, ui, hits, w, h, canvas):
+    """FR-008, FR-008a: under the area, the suggestion strip (the other readings, the next words), and the
+    keyboard control with Clear -> height"""
+    k = ui.theme
+    fill(cr, ui, w, h)
+    PG.body(cr, 0)
+    has_ink = bool(canvas and canvas.strokes)
+    y = 12
+    if ui.msg:
+        _, th = PT.text(cr, ui.msg, k["sub"], PAD, y, k.ink, maxw=w - 2 * PAD, wrap=True)
+        y += th + 8
+    ch = ui.see_choices()
+    if ui.see_busy and has_ink and not ch:
+        PT.text(cr, "Reading…", k["row"], PAD, y, k.soft, maxw=w - 2 * PAD)
+        y += 34
+    x = PAD
+    for i, c in enumerate(ch):                         # the other readings, then the next words (with a plus)
+        ic = "add" if c.kind == "predict" else None
+        bw = min(btn_w(cr, k, c.label, ic), w - 2 * PAD)
+        if x > PAD and x + bw > w - PAD:
+            x, y = PAD, y + BTN_H + 8
+        x += btn(cr, k, hits, x, y, c.label, lambda i=i: ui.see_choose(i), icon_name=ic, w=bw) + 8
+    if ch:
+        y += BTN_H + 12
+    if not ch and not has_ink and not ui.see_text:
+        _, th = PT.text(cr, "Write with the pen. Choices for what you wrote show up here.", k["sub"], PAD, y, k.soft,
+                        maxw=w - 2 * PAD, wrap=True)
+        y += th + 10
+    items = [("Keyboard", ui.see_open_keyboard, False, "keyboard")]
+    if has_ink:
+        items.append(("Clear", lambda: canvas.clear(), False))
+    if ui.see_base and not has_ink:
+        items.append(("Start again", ui.see_start_again, False))
+    rows = btn_rows(cr, k, items, w - 2 * PAD)
+    y += (len(rows) - 1) * (BTN_H + 10)               # (the rows above the last are drawn upwards from it)
+    btns_right(cr, k, hits, w - PAD, y, items, room=w - 2 * PAD)
+    return y + BTN_H + 12
+
+
 def see_page(cr, ui, hits, w, h):
-    """FR-008: any typed or pasted text in the person's hand, the style picked, the letters that are theirs
-    apart from those still on loan, and a way to write the missing ones"""
+    """FR-008: the page where the keyboard's field is open (the person typing or editing the text) and where
+    the font is not ready yet. The pen's page is see_top and see_bottom around the writing area"""
     k = ui.theme
     fill(cr, ui, w, h)
     y = PGS.head(cr, ui, hits, w, HOME_SUB)
     y = home_bar(cr, ui, hits, w, y)
     y = PG.body(cr, y)
-    y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "See it in my hand", "Your words, your hand",
-                  "Type or paste anything.", small=True)
-    ui.see_rect = (PAD, y, w - 2 * PAD, 52)           # the window's text field sits here
-    PT.box(cr, PAD, y, w - 2 * PAD, 52, k["btnR"], bg=k.paper, shadow=k.edge(k.ink))
-    y += 52 + 16
-    f = ui.font or {}
     model = PGS.preview_model(ui)
-    text = " ".join((ui.see_text or "").split()) or FV.PREVIEW
-    if model:
-        PGS.style_segs(cr, ui, hits, PAD, y, min(PGS.STYLE_W, w - 2 * PAD))
+    if model and ui.see_typing:
+        y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "See it in my hand", "Type or edit", "The keyboard is open on your text.",
+                      small=True)
+        btn(cr, k, hits, PAD, y, "Use the pen", ui.see_close_keyboard, pri=True, icon_name="edit")
         y += BTN_H + 14
-        iw = w - 2 * PAD - 36
-        ph = 190 if w > h else 260
-        xh = PGS.hand_fit(model, text, 30, iw, ph - 36)
-        soft_box(cr, k, PAD, y, w - 2 * PAD, ph)
-        cr.save()
-        cr.rectangle(PAD, y, w - 2 * PAD, ph)
-        cr.clip()
-        own = {c for c in set(text) if c.strip() and FV._in_font(f.get("model"), c)}
-        PGS.draw_hand(cr, k, model, text, PAD + 18, y + 18 + xh * model["metrics"].get("ascender", 1.5), xh, iw,
-                      style=ui.font_style, nib=ui.nib_value())
-        cr.restore()
-        y += ph + 14
-        loan = sorted({c for c in text if c.isalnum() and not FV._in_font(f.get("model"), c)}, key=ord)
-        if loan:
-            _, th = PT.text(cr, "Still on loan from the base: " + " ".join(loan[:20]), k["sub"], PAD, y, k.soft,
-                            maxw=w - 2 * PAD, wrap=True)
-            y += th + 22
-            btn(cr, k, hits, PAD, y, "Write the missing ones", ui.write_missing_of_text, pri=True, icon_name="draw")
-            y += BTN_H + 12
-        elif own:
-            PT.text(cr, "Every letter here is yours.", k["sub"], PAD, y, k.soft, maxw=w - 2 * PAD)
-            y += 30
+        ui.see_rect = (PAD, y, w - 2 * PAD, 52)       # the window's text field sits here
+        PT.box(cr, PAD, y, w - 2 * PAD, 52, k["btnR"], bg=k.paper, shadow=k.edge(k.ink))
+        y += 52 + 16
+        y = see_preview(cr, ui, hits, w, y, 190 if w > h else 260)
     else:
+        y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "See it in my hand", "Your words, your hand", small=True)
         PT.text(cr, "Your font is not ready yet. It appears here once you have written some letters (My letters).",
                 k["row"], PAD, y, k.soft, maxw=w - 2 * PAD, wrap=True)
         y += 70
@@ -558,7 +633,8 @@ def see_page(cr, ui, hits, w, h):
 # ---------------------------------------------------------------- the sheets (Neaten my writing, Write something)
 
 def sheet_top(cr, ui, hits, w, h=None, head=True):
-    """the head and what the sheet is for; the prompt of Write something"""
+    """FR-006a: the head and what the sheet is for, in as little height as it can: Neaten my writing's one-line
+    title with a sentence, or Write something's prompt"""
     k = ui.theme
     if h:
         fill(cr, ui, w, h)
@@ -568,61 +644,67 @@ def sheet_top(cr, ui, hits, w, h=None, head=True):
         y = home_bar(cr, ui, hits, w, y)
         y = PG.body(cr, y)
     pl = ui.play or {}
+    y += 10
     if pl.get("kind") == "something":
         kind, text = pl.get("prompt") or W.OPEN_PROMPT
-        y += 18
-        lbl(cr, k, "Write something" if k.sentence else "write something", PAD, y)
-        y += 28
         ask = W.ASK.get(kind, "")
         if kind in ("copy", "twister"):
-            PT.text(cr, ask, k["sub"], PAD, y, k.soft, maxw=w - 2 * PAD, wrap=True)
-            y += 28
+            _, th = PT.text(cr, ask, k["sub"], PAD, y, k.soft, maxw=w - 2 * PAD, wrap=True)
+            y += th + 4
             f = k["promptS"] if len(text) > 16 or w < PGS.NARROW else k["prompt"]
             _, th = PT.text(cr, text, f, PAD, y, k.ink, maxw=w - 2 * PAD, wrap=True)
-            y += th + 10
+            y += th + 6
         elif kind == "open":
             _, th = PT.text(cr, ask, k["row"], PAD, y, k.ink, maxw=w - 2 * PAD, wrap=True)
-            y += th + 10
+            y += th + 6
         else:
             _, th = PT.text(cr, text, k["promptS"], PAD, y, k.ink, maxw=w - 2 * PAD, wrap=True)
+            y += th + 4
+            _, th = PT.text(cr, ask, k["sub"], PAD, y, k.soft, maxw=w - 2 * PAD, wrap=True)
             y += th + 6
-            PT.text(cr, ask, k["sub"], PAD, y, k.soft, maxw=w - 2 * PAD, wrap=True)
-            y += 30
-        return y + 4
-    y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "Neaten my writing", "A sheet, ready for the pen",
-                  "Write anything. When you pause, it comes back neat, in your own hand.", small=True, keep_lead=True)
-    return y + 4
+        return y
+    _, th = PT.text(cr, "Neaten my writing", k["row"], PAD, y, k.ink, weight=600, maxw=w - 2 * PAD)
+    y += th + 6
+    if not PGS.LAND[0]:
+        _, th = PT.text(cr, "Write anything. When you pause, it comes back neat, in your own hand.", k["sub"], PAD, y,
+                        k.soft, maxw=w - 2 * PAD, wrap=True)
+        y += th + 6
+    return y
 
 
 def sheet_bottom(cr, ui, hits, w, h, canvas):
-    """FR-006/007/020: the strength as one soft control, the original, the unsure words quietly with a tap
-    to put them right, keep or let go, the way on -> height"""
+    """FR-006a, FR-007, FR-020: the controls under the area in as few rows as they fit in. Neaten my writing: the
+    strength as one soft control, then the original, keep and let go; Write something: the way to another
+    prompt and the open sheet, then the original, keep and let go. The unsure words, quietly, with a tap to
+    put them right -> height"""
     k = ui.theme
     fill(cr, ui, w, h)
     PG.body(cr, 0)
     pl = ui.play or {}
     has_ink = bool(canvas and canvas.strokes)
-    y = 14
+    something = pl.get("kind") == "something"
+    y = 10
     if ui.msg:
         _, th = PT.text(cr, ui.msg, k["sub"], PAD, y, k.ink, maxw=w - 2 * PAD, wrap=True)
-        y += th + 8
+        y += th + 6
     elif ui.neat_busy:
         PT.text(cr, "Neatening…", k["row"], PAD, y, k.soft, maxw=w - 2 * PAD)
         y += 30
     elif ui.neat_orig and has_ink:
         PT.text(cr, "This is what you wrote.", k["sub"], PAD, y, k.soft, maxw=w - 2 * PAD)
         y += 28
-    # the strength: one soft control (Light … Neatest as a slider of four stops)
-    lbl(cr, k, "How neat" if k.sentence else "how neat", PAD, y)
-    y += 22
-    PGS.segs(cr, k, hits, PAD, y, w - 2 * PAD,
-             [(s, name, None if ui.neat_orig else (lambda s=s: ui.set_strength(s, canvas.payload())))
-              for s, name in PGS.N.STRENGTHS], None if ui.neat_orig else
-             next((s for s, _ in PGS.N.STRENGTHS if abs(ui.neat_strength - s) < 1e-6), None))
-    y += BTN_H + 12
-    PGS.segs(cr, k, hits, PAD, y, 200, [(False, "Neatened", lambda: ui.show_original(False)),
-                                        (True, "Original", lambda: ui.show_original(True))], ui.neat_orig)
-    y += BTN_H + 14
+    if not something:
+        # the strength: one soft control (Light … Neatest as a slider of four stops), its name beside it
+        name = "How neat" if k.sentence else "how neat"
+        nw = lbl(cr, k, name, PAD, y + 12)[0] + 14 if w - 2 * PAD > 520 else 0
+        if not nw:
+            lbl(cr, k, name, PAD, y)
+            y += 22
+        PGS.segs(cr, k, hits, PAD + nw, y, w - 2 * PAD - nw,
+                 [(s, nm, None if ui.neat_orig else (lambda s=s: ui.set_strength(s, canvas.payload())))
+                  for s, nm in PGS.N.STRENGTHS], None if ui.neat_orig else
+                 next((s for s, _ in PGS.N.STRENGTHS if abs(ui.neat_strength - s) < 1e-6), None))
+        y += BTN_H + 10
     # the unsure words, quietly beside the neatened writing (FR-020)
     for u in ui.neat_unsure[:2]:
         words = ", ".join("“%s”" % x for x in u["words"][:3])
@@ -637,15 +719,38 @@ def sheet_bottom(cr, ui, hits, w, h, canvas):
             x += btn(cr, k, hits, x, y, label[:24], fn, pri=on, w=min(btn_w(cr, k, label[:24]), w - 2 * PAD)) + 8
             if x > w - PAD - 90:
                 break
-        y += BTN_H + 12
-    # keep, let go, and the way on
-    keep = [("Let it go", ui.let_go if has_ink else None, False), ("Keep it", ui.keep_sheet if has_ink else None, True)]
-    btns_right(cr, k, hits, w - PAD, y, keep)
-    if pl.get("kind") == "something":
         y += BTN_H + 10
-        btns_right(cr, k, hits, w - PAD, y, [("Another one", ui.another_prompt, False), ("Open sheet", ui.open_sheet, False)])
-    y += BTN_H + 12
+    # the way on (Write something), the original, keep and let go: side by side when they fit
+    keep = [("Let it go", ui.let_go if has_ink else None, False), ("Keep it", ui.keep_sheet if has_ink else None, True)]
+    left_w = 200                                       # the original's switch
+    kw = sum(btn_w(cr, k, it[0]) for it in keep) + 10
+    if something:
+        more = [("Another one", ui.another_prompt, False), ("Open sheet", ui.open_sheet, False)]
+        mw = sum(btn_w(cr, k, it[0]) for it in more) + 10
+        x = PAD
+        for label, fn, _ in more:
+            x += btn(cr, k, hits, x, y, label, fn) + 10
+        if x - 10 + 14 + kw <= w - PAD:
+            btns_right(cr, k, hits, w - PAD, y, keep)
+            y += BTN_H + 10
+        else:
+            y += BTN_H + 10
+            btns_right(cr, k, hits, w - PAD, y, keep)
+            y += BTN_H + 10
+        PGS.segs(cr, k, hits, PAD, y, left_w, [(False, "Neatened", lambda: ui.show_original(False)),
+                                               (True, "Original", lambda: ui.show_original(True))], ui.neat_orig)
+        y += BTN_H + 10
+    else:
+        PGS.segs(cr, k, hits, PAD, y, left_w, [(False, "Neatened", lambda: ui.show_original(False)),
+                                               (True, "Original", lambda: ui.show_original(True))], ui.neat_orig)
+        if PAD + left_w + 14 + kw <= w - PAD:
+            btns_right(cr, k, hits, w - PAD, y, keep)
+            y += BTN_H + 10
+        else:
+            y += BTN_H + 10
+            btns_right(cr, k, hits, w - PAD, y, keep)
+            y += BTN_H + 10
     if ui.sheet_note:
-        _, th = PT.text(cr, ui.sheet_note, k["sub"], PAD, y, k.soft, maxw=w - 2 * PAD, wrap=True)
+        _, th = PT.text(cr, ui.sheet_note, k["sub"], PAD, y + 2, k.soft, maxw=w - 2 * PAD, wrap=True)
         y += th + 8
-    return y + 12
+    return y + 6

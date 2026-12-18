@@ -54,7 +54,7 @@ from glassine_ui import paint as PT  # noqa: E402
 from glassine_ui import size as S  # noqa: E402
 from glassine_ui import voices  # noqa: E402
 
-from . import APP_ID, client, flow, fontview, gen as GN, home as HM, letters as LT, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
+from . import APP_ID, assist as AS, client, flow, fontview, gen as GN, home as HM, letters as LT, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
 
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
@@ -63,6 +63,7 @@ THEME_FILE = RUN + "/glassine-shell.theme"
 ROTATION_FILE = "/run/glassine-rotation"
 LINE = float(os.environ.get("GLASSINE_HANDWRITING_LINE", "150"))   # the writing paper's line height
 NEAT_PAUSE_MS = 900                 # Neaten my writing: a pause this long neatens the page
+SEE_PAUSE_MS = 1100                 # See it in my hand: a pause this long reads the writing (and asks the assistant)
 ALONG_PAUSE_MS = 1100               # the write-along field: a pause this long reads it into the preview
 PAUSE_MS = {"word": 1500, "character": 1200, "sentence": 2500, "pangram": 2500}
 LOG = os.environ.get("GLASSINE_HWSAMPLES_LOG") == "1"      # input and flow events on stderr
@@ -306,7 +307,18 @@ class UI:
         self.neat_unsure = []           # [{"line", "text", "words", "alts"}] the words the recognizer is unsure of
         self.neat_choices = {}          # {line: the reading tapped (None: left as read)}
         self.sheet_note = ""            # one calm line under a sheet (what was kept)
-        self.see_text = ""              # See it in my hand: the text typed or pasted
+        self.see_text = ""              # See it in my hand: the text shown in the person's hand = see_base + see_ink
+        self.see_base = ""              # the part of it that is settled: typed, or taken from the strip
+        self.see_ink = ""               # the part the pen's writing in the area reads as
+        self.see_round = None           # {"text", "choices": [assist.Choice]}: the strip's choices, for see_text
+        self.see_nt = None              # the neat.Neat reading the writing area while the page is open
+        self.see_gen = 0                # counts the clears of the area: a reading of ink cleared since is dropped
+        self.see_seq = 0                # counts the strokes begun: a round made before the last one is stale (spec 008 FR-008)
+        self.see_busy = False
+        self.see_again = None           # the payload to read once the running call is done
+        self.see_typing = False         # the on-screen keyboard's field is open (only its own control opens it)
+        self.assistant = None           # assist.Assistant, started when the strip first asks
+        self.assist_work = Worker() if not demo else None
         self.see_rect = None            # where the window's text field sits (home.see_page)
         self.text_of = None             # the window's text field, read for See it in my hand
         self.back_to = "home"           # where a play leads back to
@@ -988,9 +1000,145 @@ class UI:
                 lb["glyphs"].update(r)
         self.run(get, got)
 
+    # ---- See it in my hand: the pen's writing area, its readings and the suggestion strip (spec 011 FR-008, FR-008a)
+
     def see_changed(self, text):
-        self.see_text = text
+        """typed or edited with the keyboard: the text is the person's now, nothing of the pen's round is left"""
+        self.see_text = self.see_base = text
+        self.see_ink, self.see_round = "", None
         self.redraw()
+
+    def see_open_keyboard(self):
+        """the keyboard control: the field comes up on the text (the only way the keyboard opens here); what
+        the pen wrote is settled into the text first"""
+        self.see_base = self.see_text
+        if self.on_switch:
+            self.on_switch()                # (the area is emptied: its round is over)
+        self.see_typing = True
+        self.redraw()
+
+    def see_close_keyboard(self):
+        """back to the pen"""
+        self.see_typing = False
+        self.redraw()
+
+    def see_composed(self):
+        return AS.join(self.see_base, self.see_ink)
+
+    def see_stroke(self):
+        """a stroke begins in the area: the round is over, its choices go (spec 008 FR-008)"""
+        self.see_seq += 1
+        if self.see_round is not None:
+            self.see_round = None
+            self.redraw()
+
+    def see_read(self, payload):
+        """the area's writing read as text after a pause, shown in the person's hand; then, the recognizer's
+        other readings and the assistant's answer as the strip's choices. Only the newest writing goes, a call
+        while one runs waits for it, and nothing here waits for the assistant (spec 008 FR-007)"""
+        if self.demo or self.guest or not self.see_writing_on():
+            return
+        if self.see_nt is None:
+            self.see_nt = N.Neat(self.rec, "en" if self.unread() else self.state.lang, N.SEE_SESSION)
+        if self.see_busy:
+            self.see_again = payload
+            return
+        self.see_busy = True
+        nt, gen, seq, base = self.see_nt, self.see_gen, self.see_seq, self.see_base
+        strokes, units, area = payload
+        rec, lang = self.rec, nt.lang
+
+        def go():
+            r = nt.run(strokes, units, area, N.ALONG_STRENGTH, LINE, area[6])
+            texts = {k: v for k, v in r[2].items() if v}
+            if not texts:
+                return [], []
+            last = max(texts)
+            idx = N.lines(strokes, LINE, area[6]).get(last) or []
+            return [texts[k] for k in sorted(texts)], AS.readings_of(rec, lang, [strokes[i] for i in idx], units, area)
+
+        def fin(r, err):
+            self.see_busy = False
+            if err:
+                print("glassine-handwriting-samples: see: %s" % err, file=sys.stderr, flush=True)
+                self.msg = "Couldn’t read it: %s" % err
+            elif gen == self.see_gen and nt is self.see_nt:
+                lines, readings = r
+                self.see_ink = " ".join(lines)
+                self.see_text = self.see_composed()
+                self.see_round = None
+                self.msg = ""
+                if lines and seq == self.see_seq:
+                    self.see_ask(gen, seq, base, lines, readings)
+            again, self.see_again = self.see_again, None
+            if again and gen == self.see_gen and nt is self.see_nt:
+                self.see_read(again)
+            self.redraw()
+        self.work.do(go, fin)
+
+    def see_ask(self, gen, seq, base, lines, readings):
+        """the round: asked of the assistant in a thread of its own, shown when it is still current"""
+        if self.assistant is None:
+            self.assistant = AS.Assistant()
+        a, langs = self.assistant, self.state.lang if not self.unread() else "en"
+
+        def go():
+            return AS.suggest(a, langs, base, lines, readings)
+
+        def fin(r, err):
+            if err or r is None or gen != self.see_gen or seq != self.see_seq or r["text"] != self.see_text:
+                return                  # stale: ignored, never applied late
+            self.see_round = r if r["choices"] else None
+            self.redraw()
+        self.assist_work.do(go, fin)
+
+    def see_choices(self):
+        """the strip's choices while the round is current"""
+        rd = self.see_round
+        if not rd or rd["text"] != self.see_text or self.see_typing:
+            return []
+        return rd["choices"]
+
+    def see_choose(self, i):
+        """a tap on a choice: its text is the text, and the area is empty for what comes after it"""
+        ch = self.see_choices()
+        if not 0 <= i < len(ch):
+            return
+        self.see_base = ch[i].text
+        self.see_round = None
+        self.see_gen += 1
+        if self.on_switch:
+            self.on_switch()
+        self.see_ink, self.see_text = "", self.see_base
+        self.redraw()
+
+    def see_cleared(self):
+        """the writing area is emptied: what it read goes from the text; the settled text stays"""
+        self.see_gen += 1
+        self.see_ink, self.see_round, self.see_again = "", None, None
+        self.see_text = self.see_base
+        if self.see_nt and self.work:
+            self.work.do(self.see_nt.done.clear)
+        self.redraw()
+
+    def see_start_again(self):
+        """Start again: the area and the text are both empty"""
+        self.see_base = ""
+        if self.on_switch:
+            self.on_switch()
+        self.see_cleared()
+
+    def close_see(self):
+        """the page is left: the pen's round is over, the text stays as it is"""
+        self.see_gen += 1
+        self.see_base, self.see_ink, self.see_round, self.see_again = self.see_text, "", None, None
+        self.see_typing = False
+        n, self.see_nt = self.see_nt, None
+        if n and self.work:
+            self.work.do(n.close)
+
+    def see_writing_on(self):
+        return see_writing(self)
 
     # ---- sheets: Neaten my writing and Write something (FR-006, FR-010)
 
@@ -1280,6 +1428,9 @@ class UI:
             self.run(self.writer.stop_best)     # Write it your best is left
         self.close_neat()
         self.close_along()
+        if self.page == "see" and page != "see":
+            self.close_see()
+        self.see_typing = False
         self.alpha = False
         self.play = None
         self.page = page
@@ -3052,8 +3203,9 @@ class Canvas(Gtk.DrawingArea):
     def __init__(self, ui, on_change):
         super().__init__()
         self.ui, self.on_change = ui, on_change
-        self.inks = {"write": [], "neat": [], "along": [], "letters": []}   # Write's ink, Neaten my writing's and the write-along field's, each kept apart
+        self.inks = {"write": [], "neat": [], "along": [], "see": [], "letters": []}   # Write's ink, Neaten my writing's and the write-along field's, each kept apart
         self.along_gen = 0                      # the ui's along_gen the field's ink was cleared at
+        self.see_gen = 0                        # the same for See it in my hand's area
         self.cur = None
         self.timer = None
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
@@ -3132,13 +3284,16 @@ class Canvas(Gtk.DrawingArea):
     def slot(self):
         """whose ink: Neaten my writing's, the write-along field's, Write it again's, or Write's"""
         return ("letters" if letters_writing(self.ui) else "neat" if self.ui.page == "neat" else "along" if along_page(self.ui)
-                else "redo" if redoing(self.ui) else "write")
+                else "see" if see_writing(self.ui) else "redo" if redoing(self.ui) else "write")
 
     @property
     def strokes(self):
         if self.along_gen != self.ui.along_gen:      # the font page was left, or the field cleared
             self.along_gen = self.ui.along_gen
             self.inks["along"] = []
+        if self.see_gen != self.ui.see_gen:          # the page was left, or the area cleared
+            self.see_gen = self.ui.see_gen
+            self.inks["see"] = []
         return self.inks.setdefault(self.slot(), [])
 
     @strokes.setter
@@ -3224,6 +3379,8 @@ class Canvas(Gtk.DrawingArea):
             return True
         self.stop_timer()
         self.cur = [self.point(e)]
+        if see_writing(self.ui):
+            self.ui.see_stroke()
         if self.ui.pen_ink and self.ui.page == "neat":
             self.ui.pen_ink.down(self.cur)  # shown until the compositor's stroke for it comes
         else:
@@ -3272,6 +3429,9 @@ class Canvas(Gtk.DrawingArea):
         if along_page(self.ui):
             self.timer = GLib.timeout_add(ALONG_PAUSE_MS, self.paused)
             return True
+        if see_writing(self.ui):
+            self.timer = GLib.timeout_add(SEE_PAUSE_MS, self.paused)
+            return True
         if redoing(self.ui):              # Write it again waits for Done (never the Write page's prompt)
             return True
         p = self.ui.writer.prompt if self.ui.writer else None
@@ -3294,6 +3454,9 @@ class Canvas(Gtk.DrawingArea):
             return False
         if along_page(self.ui):           # a pause in the write-along field: the preview shows what it read
             self.ui.along_read(self.payload())
+            return False
+        if see_writing(self.ui):          # a pause in See it in my hand: the text shows in the person's hand, the strip offers choices
+            self.ui.see_read(self.payload())
             return False
         if self.ui.busy:                  # look again once the recognizer is free
             self.timer = GLib.timeout_add(500, self.paused)
@@ -3322,6 +3485,9 @@ class Canvas(Gtk.DrawingArea):
         if along_page(self.ui):
             self.ui.along_cleared()
             self.along_gen = self.ui.along_gen
+        if see_writing(self.ui):
+            self.ui.see_cleared()
+            self.see_gen = self.ui.see_gen
         self.queue_draw()
         self.on_change()
 
@@ -3407,7 +3573,7 @@ def area_frame(cr, ui, w, h):
         cr.clip()
         guides(cr, k, pages.SHEET_M + 24, 0, w - 2 * pages.SHEET_M - 48, h, LINE)
         cr.restore()
-    elif ui.page == "neat" or sheet_writing(ui):
+    elif ui.page == "neat" or sheet_writing(ui) or see_writing(ui):
         P_ = pages.PAD
         PT.box(cr, P_, 4, w - 2 * P_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
         guides(cr, k, P_, 0, w - 2 * P_, h, LINE)
@@ -3449,12 +3615,19 @@ def writing(ui):
     if ui.confirm or not ui.loaded:
         return False
     return (letters_writing(ui) or (ui.page == "write" and not ui.sets_open and not ui.lang_open) or (ui.page == "wizard" and ui.wstep == "w-try") or
-            ui.page == "neat" or sheet_writing(ui) or along_page(ui))
+            ui.page == "neat" or sheet_writing(ui) or along_page(ui) or see_writing(ui))
 
 
 def letters_writing(ui):
     """My letters' writing pages (spec 011 FR-034): the grid of spaces is the writing area"""
     return bool(ui.page == "letters" and ui.lb and not ui.confirm and ui.loaded and ui.letters_view() == "write")
+
+
+def see_writing(ui):
+    """See it in my hand with the pen: a writing area (spec 011 FR-008), while the on-screen keyboard's
+    field is not open and the person's font can show what is read"""
+    return bool(ui.page == "see" and ui.loaded and not ui.see_typing and not ui.confirm and not ui.guest
+                and pages.preview_model(ui))
 
 
 def along_page(ui):
@@ -3484,6 +3657,8 @@ def parts(ui):
         return pages.try_top, pages.try_bottom
     if ui.page == "neat":
         return HM.sheet_top, HM.sheet_bottom
+    if see_writing(ui):
+        return HM.see_top, HM.see_bottom
     if along_page(ui):
         return pages.along_top, pages.along_bottom
     if redoing(ui):
@@ -3787,9 +3962,10 @@ class Window(Gtk.ApplicationWindow):
 
     def place_see(self):
         ui = self.ui
-        if ui.page != "see" or not ui.loaded:
-            if self.see_entry.get_visible():
+        if ui.page != "see" or not ui.loaded or not ui.see_typing or see_writing(ui):
+            if self.see_entry.get_visible():     # the keyboard goes with the field
                 self.see_entry.hide()
+                self.set_focus(None)
             return
         a = self.stack.get_allocation()
         if a.width <= 1:
@@ -4215,7 +4391,17 @@ def demo_warm(ui, sec, sub, now):
         demo_letters(ui, sub.replace(".german", ""), now)
     elif sec == "see":
         ui.page = ui.tab = "see"
-        ui.see_text = "Meet me at the garden gate at ten, and bring the quiet zebra."
+        ui.see_text = ui.see_base = "Meet me at the garden gate at ten, and bring the quiet zebra."
+        if sub == "typing":
+            ui.see_typing = True
+        elif sub == "strip":
+            ui.see_base = "Meet me at the garden gate"
+            ui.see_ink = "at neon"
+            ui.see_text = "Meet me at the garden gate at neon"
+            ui.see_round = {"text": ui.see_text, "choices": [AS.Choice("correct", "noon", "Meet me at the garden gate at noon"),
+                                                               AS.Choice("correct", "at noon", "Meet me at the garden gate at noon"),
+                                                               AS.Choice("predict", "and", ui.see_text + " and"),
+                                                               AS.Choice("predict", "with", ui.see_text + " with")]}
     elif sec == "play":
         ui.page, ui.tab = "neat", "font"
         ui.play = {"kind": "neat" if sub in ("neat", "unsure") else "something",

@@ -98,7 +98,7 @@ GUEST = ("Welcome. A page is ready, and you can write whatever you like.",
 OPEN = (
     ("neat", "neat", "Neaten a few lines?", "Write anything at all, and see it come back neat, and still yours."),
     ("write", "write", "Want to write something?", "A line of verse, a tongue twister or an open page, just for the pleasure."),
-    ("see", "see", "See some words in your own hand?", "Type or paste anything, and it appears as if you had written it."),
+    ("see", "see", "See some words in your own hand?", "Write anything, and it appears in your own hand, with a choice or two to put it right."),
     ("nicer", "nicer", "Which of your letters looks nicer?", "Two of your own, side by side. Tap the one you like."),
 )
 FIRST_OPEN = ("neat", "write")              # before there is anything of theirs (edge case: first visit)
