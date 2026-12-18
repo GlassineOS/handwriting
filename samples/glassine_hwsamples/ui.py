@@ -198,6 +198,7 @@ class UI:
 
     def __init__(self, redraw, demo=False, kw=None):
         self.redraw = redraw
+        self.redraw_parts = None        # the window's: the writing page's parts without the writing area
         self.kw = kw or {}              # the recognizer's binary and environment for new sessions
         # the home's memory first: whether the recognizer may adapt by itself is read when its process starts
         self.warm = W.WarmState(None if demo else W.state_path())
@@ -1108,8 +1109,15 @@ class UI:
             again, self.see_again = self.see_again, None
             if again and gen == self.see_gen and nt is self.see_nt:
                 self.see_read(again)
-            self.redraw()
+            self.redraw_results()
         self.work.do(go, fin)
+
+    def redraw_results(self, area=False):
+        """a reading's result shown: the parts around the writing area (mirror, strip, notes); the area itself only
+        when its ink changed, so the pen's ink is not repainted under it while it writes"""
+        if area or self.redraw_parts is None:
+            return self.redraw()
+        self.redraw_parts()
 
     def see_ask(self, gen, seq, base, lines, readings):
         """the round: asked of the assistant in a thread of its own, shown when it is still current"""
@@ -1124,7 +1132,7 @@ class UI:
             if err or r is None or gen != self.see_gen or seq != self.see_seq or r["text"] != self.see_text:
                 return                  # stale: ignored, never applied late
             self.see_round = r if r["choices"] else None
-            self.redraw()
+            self.redraw_results()
         self.assist_work.do(go, fin)
 
     def see_choices(self):
@@ -2778,7 +2786,7 @@ class UI:
             again, self.neat_again = self.neat_again, None
             if again and gen == self.neat_gen and nt is self.neat:
                 self.neaten(again)
-            self.redraw()
+            self.redraw_results(area=not pen_only)
         self.work.do(go, fin)
 
     def neat_cleared(self):
@@ -3425,10 +3433,11 @@ class Canvas(Gtk.DrawingArea):
             log("pen interface lost neatening: the direct path")
             if self.strokes:
                 self.ui.neaten(self.payload())
-        elif pi and self.strokes:
-            if see_writing(self.ui):
-                self.ui.see_read(self.payload())        # redraw on: the mirror's text from the pen's ink too
-            self.ui.neaten(self.payload())  # Neatest: the page's own (neat.PenInk); below it only the reading (what it would learn)
+        elif pi and self.strokes and self.ui.page == "neat":
+            # the reading and the mirror wait for a pause, as on the direct path: the service reports every
+            # stroke and every neatening, and reading on each would compete with the pen while it writes
+            self.stop_timer()
+            self.timer = GLib.timeout_add(SEE_PAUSE_MS if see_writing(self.ui) else NEAT_PAUSE_MS, self.paused)
         if self.ui.pen_ink and self.ui.neat_strength < 1:
             self.ui.neat_text = self.ui.pen_ink.text
         self.queue_draw()
@@ -4089,6 +4098,7 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, app, ui):
         super().__init__(application=app, title="Handwriting")
         self.ui = ui
+        ui.redraw_parts = self.redraw_parts
         self.set_default_size(*first_size())
         self.stack = Gtk.Stack()
         overlay = Gtk.Overlay()
@@ -4228,6 +4238,15 @@ class Window(Gtk.ApplicationWindow):
         for p in list(self.panels.values()) + [self.full, self.canvas]:
             p.queue_draw()
         self.canvas.pen_sync()
+        self.place_entry()
+
+    def redraw_parts(self):
+        """the writing page's parts without the area (UI.redraw_results); any other page whole"""
+        if not writing(self.ui) or self.stack.get_visible_child_name() != "write":
+            return self.redraw()
+        self.fit()
+        for p in self.panels.values():
+            p.queue_draw()
         self.place_entry()
 
     def place_see(self):
