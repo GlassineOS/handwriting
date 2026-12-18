@@ -3116,10 +3116,16 @@ class SpotPages(PagesBase):
         self.assertIsNone(u.spot)
         self.assertNotEqual(u.best, "spot")
         self.assertNotIn("font", [t[0] for t in look.GUEST_TABS])        # no Autograph tab, so no row on it
-        # the owner's font page has the row
+        # the owner's font page has the row, on whichever of its pages it falls (a page split in several)
         o = self.U.demo("font.current")
         _, hits = self.paint(o)
-        self.assertIn(o.start_spot.__func__, [getattr(f, "__func__", None) for *_, f in hits.boxes])
+        found = [getattr(f, "__func__", None) for *_, f in hits.boxes]
+        for name, (v, _, n) in list(o.flow.items()):
+            for k in range(1, n):
+                o.flow[name] = (v, k, n)
+                _, hits = self.paint(o)
+                found += [getattr(f, "__func__", None) for *_, f in hits.boxes]
+        self.assertIn(o.start_spot.__func__, found)
 
     def test_screens_in_each_voice_fit(self):
         import cairo
