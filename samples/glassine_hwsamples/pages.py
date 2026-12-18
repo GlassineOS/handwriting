@@ -470,6 +470,7 @@ def tips(cr, k, x, y, w, rows):
 
 
 WIZ_FOOT = 84
+SHARE_H = 100                   # the share page's two answers and the line under them, in the body
 
 
 GWIZ_NAMES = ("Hello", "Try one", "Contributing")       # a guest's introduction (spec 002 FR-019)
@@ -498,7 +499,7 @@ def guest_foot(cr, ui, hits, w, h):
     k = ui.theme
     s = ui.wstep
     land = w > h
-    status = {"w-share": "Either answer is fine. You can change it later in Contribute." if land else "Your choice",
+    status = {"w-share": "Either answer is fine. You can change it later in Contribute." if land else "" if getattr(ui, "share_in_foot", False) else "Your choice",
               "w-licence": "" if ui.licence_pick else "Pick one to go on"}.get(s, "")
     label = {"g-age": "Continue to the licence", "w-licence": "Contribute with this licence"}.get(s, "Continue")
     nxt = ui.wizard_next
@@ -509,7 +510,7 @@ def guest_foot(cr, ui, hits, w, h):
     if s == "w-share":
         label = None
     choices = []
-    if s == "w-share" and land:
+    if s == "w-share" and (land or getattr(ui, "share_in_foot", False)):
         choices = [("Not now", "schedule", ui.wizard_decline),
                    ("Yes, I’d like to contribute", "volunteer_activism", lambda: ui.wizard_to("g-age"))]
     elif s == "g-age":
@@ -528,7 +529,7 @@ def wizard_foot(cr, ui, hits, w, h):
     back = {"w-try": "w-welcome", "w-try-done": "w-welcome", "w-private": "w-try", "w-learning": "w-private",
             "w-share": "w-learning", "w-licence": "w-share", "w-ready": "w-share"}.get(s)
     land = w > h
-    status = {"w-share": "You can change this later in Contribute." if land else "Your choice", "w-licence": "" if ui.licence_pick else "Pick one to go on"}.get(s, "")
+    status = {"w-share": "You can change this later in Contribute." if land else "" if getattr(ui, "share_in_foot", False) else "Your choice", "w-licence": "" if ui.licence_pick else "Pick one to go on"}.get(s, "")
     label = {"w-welcome": "Begin", "w-licence": "Contribute with this licence", "w-ready": "Start writing"}.get(s, "Continue")
     nxt = ui.wizard_next if (s != "w-licence" or ui.licence_pick) else None
     if s == "w-try" and ui.tried and not (ui.writer and ui.writer.shown):
@@ -536,7 +537,7 @@ def wizard_foot(cr, ui, hits, w, h):
     if s == "w-share":
         label = None
     choices = [("Not now", "schedule", ui.wizard_decline), ("Yes, I’d like to contribute", "volunteer_activism",
-                                                         lambda: ui.wizard_to("w-licence"))] if s == "w-share" and land else []
+                                                         lambda: ui.wizard_to("w-licence"))] if s == "w-share" and (land or getattr(ui, "share_in_foot", False)) else []
     footer(cr, k, hits, w, h - WIZ_FOOT, WIZ_FOOT, choices=choices, back=(lambda: ui.wizard_to(back)) if back else None,
            status=status, skip=ui.wizard_skip if s not in ("w-share", "w-licence", "w-ready") else None,
            next_=nxt, next_label=label, next_icon="edit" if s == "w-ready" else "arrow_forward")
@@ -607,8 +608,9 @@ def wizard_page(cr, ui, hits, w, h):
                       "The handwriting reader in GlassineOS is open source. It learns from handwriting that people choose to contribute. Your samples could help it.", small=True)
         y = holds_lists(cr, k, PAD, y, cw) + 14
         y = how_note(cr, k, PAD, y, cw, "outgoing_mail", "Nothing is sent automatically. Contributing saves a copy on the tablet. When you like, the app saves it as one file in your Documents, and you send that file to the project yourself.") + 18
-        if w > h:
-            return wizard_foot(cr, ui, hits, w, h)       # the two answers are in the foot
+        ui.share_in_foot = w > h or y + SHARE_H > h - WIZ_FOOT
+        if ui.share_in_foot:
+            return wizard_foot(cr, ui, hits, w, h)       # the two answers are in the foot: turned, or no room above it
         bw = (cw - 14) / 2
         btn(cr, k, hits, PAD, y, "Not now", ui.wizard_decline, icon_name="schedule", w=bw, h=60)
         btn(cr, k, hits, PAD + bw + 14, y, "Yes, I’d like to contribute", lambda: ui.wizard_to("w-licence"),
@@ -690,8 +692,9 @@ def guest_step(cr, ui, hits, w, h, y):
                       "The handwriting reader in GlassineOS is open source. It learns from handwriting that people choose to contribute. Only you can say yes for your samples.", small=True)
         y = holds_lists(cr, k, PAD, y, cw, never=GNEVER) + 14
         y = how_note(cr, k, PAD, y, cw, "outgoing_mail", "Nothing is sent automatically. Contributing saves a copy on the tablet. Finish, or Save as a file, puts it in one file in this tablet’s Documents, and the owner sends it to the project.") + 18
-        if land:
-            return
+        ui.share_in_foot = land or y + SHARE_H > h - WIZ_FOOT
+        if ui.share_in_foot:
+            return                       # the two answers are in the foot: turned, or no room above it
         bw = (cw - 14) / 2
         btn(cr, k, hits, PAD, y, "Not now", ui.wizard_decline, icon_name="schedule", w=bw, h=60)
         btn(cr, k, hits, PAD + bw + 14, y, "Yes, I’d like to contribute", lambda: ui.wizard_to("g-age"),
