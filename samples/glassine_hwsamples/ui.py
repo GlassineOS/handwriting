@@ -4187,14 +4187,17 @@ class Window(Gtk.ApplicationWindow):
         if a.width <= 1 or not writing(self.ui):
             return False
         land = a.width > a.height * 1.1
-        if self.canvas.strokes and self.geom and self.geom[0] == land:
+        mirror = see_writing(self.ui)
+        # with ink on the area only a turn or the mirror coming or going re-places the parts: the mirror
+        # takes its room from the area's bottom, the area keeps its place, so the ink does not move (FR-008)
+        if self.canvas.strokes and self.geom and self.geom[0] == (land, mirror):
             return False
         z = self.z
         S.set_voice_metrics(voices.voice(self.ui.theme.name), self.mm, self.text / 100.0)
         lay = layout(self.ui, a.width / z, a.height / z, self.canvas) if z != 1 else layout(self.ui, a.width, a.height, self.canvas)
         if z != 1:
             lay = {k: gtk_rect(v, z) for k, v in lay.items()}
-        geom = (land, a.width, a.height, tuple(sorted(lay.items())))
+        geom = ((land, mirror), a.width, a.height, tuple(sorted(lay.items())))
         if geom == self.geom:
             return False
         self.geom = geom
