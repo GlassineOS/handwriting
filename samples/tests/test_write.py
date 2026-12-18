@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Host acceptance of the Write page (spec 011 FR-006 to FR-008a, FR-010, FR-020): the six strength steps, the prompt
-on and off, the keyboard only on In my hand, Save writing a file without changing what is learned, Discard learning
+"""Host acceptance of the Write page (spec 011 FR-006 to FR-008a, FR-010, FR-020): the five strength steps with the redraw
+switch beside them, the prompt on and off, the keyboard only with the redraw on, Save writing a file without changing what is learned, Discard learning
 nothing, and the line under the strip saying what settling the page would keep. Synthetic strokes only.
 
     python3 tests/test_write.py        (the interface tests need GTK and glassine_ui, else they are skipped)"""
@@ -174,34 +174,75 @@ class Page(unittest.TestCase):
             self.H.write_bottom(self.U._probe(), u, self.U.Hits(), 702, 300, canvas or SimpleNamespace(strokes=[1], payload=lambda: self.pay))
         return seen
 
-    def test_each_step_of_the_strength_control_works_and_the_page_remembers_it(self):
-        u = self.U.demo("see.hand")
+    def test_each_step_of_the_strength_control_works_with_the_redraw_off_and_on_and_the_page_remembers_both(self):
         want = {"original": (True, None), "light": (False, 0.25), "medium": (False, 0.5), "strong": (False, 0.75),
-                "neatest": (False, 1.0), "hand": (True, None)}
-        for step in W.WRITE_STEPS:
-            u.pick_step(step, ([], "device:5", AREA))
-            self.assertEqual(u.write_step(), step)
-            self.assertEqual(u.warm.write_step, step)
-            orig, strength = want[step]
-            self.assertEqual(u.neat_orig, orig, step)
-            if strength:
-                self.assertAlmostEqual(u.neat_strength, strength)
-            self.assertEqual(u.hand_on(), step == "hand")
-        u.pick_step("strong", ([], "device:5", AREA))
-        u.start_sheet("neat")                              # the page is opened again
-        self.assertEqual(u.write_step(), "strong")
-        self.assertAlmostEqual(u.neat_strength, 0.75)
+                "neatest": (False, 1.0)}
+        self.assertEqual(W.WRITE_STEPS, ("original", "light", "medium", "strong", "neatest"))
+        for redraw in (False, True):
+            u = self.U.demo("see.hand")
+            u.warm.write_redraw = redraw
+            for step in W.WRITE_STEPS:
+                u.pick_step(step, ([], "device:5", AREA))
+                self.assertEqual(u.write_step(), step)
+                self.assertEqual(u.warm.write_step, step)
+                orig, strength = want[step]
+                self.assertEqual(u.neat_orig, orig, (step, redraw))
+                if strength:
+                    self.assertAlmostEqual(u.neat_strength, strength)
+                    self.assertAlmostEqual(u.redraw_strength(), strength)
+                else:
+                    self.assertEqual(u.redraw_strength(), 0.0)
+                self.assertEqual(u.hand_on(), redraw)      # a step never switches the redraw
+            u.pick_step("strong", ([], "device:5", AREA))
+            u.start_sheet("neat")                          # the page is opened again
+            self.assertEqual(u.write_step(), "strong")
+            self.assertEqual(u.hand_on(), redraw)
+            self.assertAlmostEqual(u.neat_strength, 0.75)
 
-    def test_in_my_hand_waits_for_the_font_and_a_guest_has_no_such_step(self):
+    def test_the_switch_turns_the_redraw_on_and_off_and_keeps_the_step(self):
+        u = self.U.demo("play.neat")
+        u.pick_step("light", ([], "device:5", AREA))
+        self.assertFalse(u.hand_on())
+        u.pick_redraw(([], "device:5", AREA))
+        self.assertTrue(u.hand_on())
+        self.assertTrue(u.warm.write_redraw)
+        self.assertEqual(u.write_step(), "light")
+        u.pick_redraw(([], "device:5", AREA))
+        self.assertFalse(u.hand_on())
+        self.assertEqual(u.write_step(), "light")
+
+    def test_the_old_sixth_step_is_read_as_the_switch(self):
+        import json
+        path = os.path.join(self.tmp, "warm.json")
+        with open(path, "w") as f:
+            json.dump({"write_step": "hand"}, f)
+        wm = W.WarmState(path)
+        self.assertTrue(wm.write_redraw)
+        self.assertEqual(wm.write_step, "medium")
+
+    def test_the_redraw_waits_for_the_font_and_a_guest_has_no_switch(self):
         u = self.U.demo("play.neat")
         u.total_all = 0                                    # nothing written yet: no font to draw with
-        u.pick_step("hand", ([], "device:5", AREA))
-        self.assertTrue(u.hand_hint)
-        self.assertNotEqual(u.write_step(), "hand")
+        with mock.patch.object(type(u), "hand_ok", lambda self: False):
+            u.pick_redraw(([], "device:5", AREA))
+            self.assertTrue(u.hand_hint)
+            self.assertFalse(u.warm.write_redraw)
+            self.assertFalse(u.hand_on())
+            texts = []
+            real = self.H.SL.text
+            with mock.patch.object(self.H.SL, "text", lambda cr, x, y, w, s, *a, **k: (texts.append(s), real(cr, x, y, w, s, *a, **k))[1]):
+                self.H.write_bottom(self.U._probe(), u, self.U.Hits(), 702, 300, SimpleNamespace(strokes=[1], payload=lambda: self.pay))
+            self.assertIn(self.H.HAND_LOCKED, texts)       # and what opens it, with the way to write the letters
         g = self.U.demo("guest.write")
-        g.pick_step("hand", ([], "device:5", AREA))
+        g.pick_redraw(([], "device:5", AREA))
         self.assertFalse(g.hand_on())
-        self.assertNotIn("In my hand", [n for s, n in [(s, W.WRITE_STEP_NAMES[s]) for s in W.WRITE_STEPS if not (g.guest and s == "hand")]])
+        self.assertNotIn(W.REDRAW_NAME, self.labels(g))
+
+    def test_the_switch_is_a_control_of_the_page(self):
+        u = self.make("see.hand")
+        self.assertIn(W.REDRAW_NAME, self.labels(u))
+        u.warm.write_redraw = False
+        self.assertIn(W.REDRAW_NAME, self.labels(u))
 
     def test_the_prompt_is_there_only_when_asked_for_and_goes_again(self):
         u = self.make("play.neat")
@@ -216,18 +257,20 @@ class Page(unittest.TestCase):
         u.open_sheet()
         self.assertEqual(u.play, {"kind": "neat", "prompt": None})
 
-    def test_the_keyboard_control_is_only_on_in_my_hand(self):
+    def test_the_keyboard_control_is_only_with_the_redraw_on(self):
         u = self.make("see.hand")
-        for step in W.WRITE_STEPS:
-            u.pick_step(step, ([], "device:5", AREA))
-            self.assertEqual("Keyboard" in self.labels(u), step == "hand", step)
+        for redraw in (False, True):
+            u.warm.write_redraw = redraw
+            for step in W.WRITE_STEPS:
+                u.pick_step(step, ([], "device:5", AREA))
+                self.assertEqual("Keyboard" in self.labels(u), redraw, (step, redraw))
         g = self.U.demo("guest.write")
         self.assertNotIn("Keyboard", self.labels(g))
 
     def test_the_keyboard_never_opens_by_itself(self):
         u = self.make("see.hand")
         self.assertFalse(u.see_typing)
-        u.pick_step("hand", ([], "device:5", AREA))
+        u.pick_redraw(([], "device:5", AREA)) if not u.hand_on() else None
         u.start_sheet("neat")
         u.neat = self.nt
         self.assertFalse(u.see_typing)
@@ -243,12 +286,14 @@ class Page(unittest.TestCase):
         def spy(rec, nt, lang, pay, choices=None, learning=True):
             calls.append((len(pay[0]), dict(choices or {}), learning))
             return {"kept": 0, "left": 0, "ids": []}
-        for step in ("medium", "hand"):
+        for step, redraw in (("medium", False), ("medium", True)):
+            step = (step, redraw)
             outs = []
             for how in ("save", "leave"):
                 calls.clear()
                 u = self.make("see.hand")
-                u.pick_step(step, ([], "device:5", AREA))
+                u.warm.write_redraw = step[1]
+                u.pick_step(step[0], ([], "device:5", AREA))
                 u.see_text = u.see_base = "call back about the train"
                 u.neat_choices = {0: "call back about the train"}
                 before = u.learn_plan(True)
@@ -294,7 +339,7 @@ class Page(unittest.TestCase):
             self.H.write_bottom(self.U._probe(), u, self.U.Hits(), 702, 300, SimpleNamespace(strokes=[1], payload=lambda: self.pay))
         self.assertIn("Learns 6 words.", texts)
 
-    def test_the_strip_offers_the_unsure_words_on_every_step_and_the_readings_on_in_my_hand(self):
+    def test_the_strip_offers_the_unsure_words_always_and_the_readings_with_the_redraw_on(self):
         u = self.make("see.strip")
         groups = []
         real = self.H.SL.Chips
@@ -304,16 +349,50 @@ class Page(unittest.TestCase):
                 groups[:] = [(lab, [i[0] for i in items]) for lab, items in g]
                 super().__init__(cr, ui, w, g, key)
         kept = (u.see_text, u.see_base, u.see_round)
-        for step in W.WRITE_STEPS:
-            u.pick_step(step, ([], "device:5", AREA))
-            if step == "hand":
+        for redraw in (False, True):
+            for step in W.WRITE_STEPS:
+                u.warm.write_redraw = redraw
+                u.pick_step(step, ([], "device:5", AREA))
                 u.see_text, u.see_base, u.see_round = kept     # (the round the strip was made for)
-            with mock.patch.object(self.H.SL, "Chips", Spy):
-                self.labels(u)
-            flat = [x for _, items in groups for x in items]
-            self.assertIn("Leave it", flat, step)          # a tap puts an unsure word right
-            self.assertIn("call back about the train", flat, step)
-            self.assertEqual("and" in flat, step == "hand", step)       # the next words: only on In my hand
+                with mock.patch.object(self.H.SL, "Chips", Spy):
+                    self.labels(u)
+                flat = [x for _, items in groups for x in items]
+                self.assertIn("Leave it", flat, step)          # a tap puts an unsure word right
+                self.assertIn("call back about the train", flat, step)
+                self.assertEqual("and" in flat, redraw, step)  # the next words: only with the redraw on
+
+    def test_a_choice_changes_the_drawing_and_the_ink_stays(self):
+        u = self.make("see.strip")
+        cleared = []
+        u.on_switch = lambda: cleared.append(1)
+        u.see_hidden = 4
+        before = u.neat_report
+        ch = u.see_choices()
+        self.assertTrue(ch)
+        i = next(n for n, c in enumerate(ch) if c.kind == "predict")
+        with mock.patch.object(PL, "settle", lambda *a, **k: self.fail("learned before the page is left")):
+            u.see_choose(i)
+        self.assertEqual(cleared, [])                      # the area is not cleared
+        self.assertEqual(u.see_text, ch[i].text)           # the text, and so the drawing, changed
+        self.assertEqual(u.see_absorbed, 4)                # the strokes are in the text and are not read again
+        self.assertEqual(u.see_hidden, 4)
+        self.assertEqual(u.see_lines, [])                  # a text that moved from the lines is drawn wrapped
+        self.assertEqual(u.neat_report, before)            # what is learned is still from the original strokes
+
+    def test_a_tap_on_the_area_shows_the_strokes_and_a_stroke_brings_the_drawing_back(self):
+        u = self.make("see.strip")
+        u.see_hidden = 3
+        self.assertFalse(u.neat_peek)
+        u.peek_original()
+        self.assertTrue(u.neat_peek)
+        u.peek_original()
+        self.assertFalse(u.neat_peek)
+        u.peek_original()
+        u.see_stroke()
+        self.assertFalse(u.neat_peek)
+        v = self.make("play.neat")                         # the redraw off: nothing to show
+        v.peek_original()
+        self.assertFalse(v.neat_peek)
 
 
 if __name__ == "__main__":

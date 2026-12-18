@@ -558,7 +558,7 @@ def letters_footer(cr, ui, hits, w, y, hint):
     elif not full:
         items.append(("Go on writing", ui.letters_go_on, True, "edit"))
     else:
-        items.append(("In my hand", ui.open_hand, True))
+        items.append((W.REDRAW_NAME, ui.open_hand, True))
         items.append(("Write your best", ui.start_letters_best, False))
     if not ui.guest and ui.pick_ready():
         items.insert(0, ("Which one is nicer?", ui.start_pick, False))
@@ -690,7 +690,9 @@ def see_page(cr, ui, hits, w, h):
 WRITE_TITLE = "Write"
 WRITE_HINT = "Write anything, as fast as you like. When you pause, it shows as set below."
 HAND_HINT = "Write with the pen. Choices for what you wrote show up here."
-HAND_LOCKED = "In my hand opens when your alphabet is full."
+HAND_LOCKED = "Redraw in my hand opens when your alphabet is full."
+REDRAW_W = 270                    # the switch beside the steps
+BESIDE_W = 760                    # a bottom this wide has the switch beside the steps, else among the controls
 PROMPT_LINES = 3                  # the prompt's lines in its slot: a longer one is cut (the longest shipped one fits in two)
 LEARN_H = 30                      # the line of what will be learned: one line, always there
 ROW_GAP = 10
@@ -726,8 +728,8 @@ def prompt_block(cr, ui, w, y):
 
 
 def write_top(cr, ui, hits, w, h=None, head=True):
-    """FR-006a, FR-006b: the head with its one-line title; the prompt, when one is shown, in a slot of fixed height;
-    on In my hand the style and the text in the person's hand -> the y below"""
+    """FR-006a, FR-006b: the head with its one-line title; the prompt, when one is shown, in a slot of fixed height
+    -> the y below (the redraw is drawn in the area, FR-008)"""
     k = ui.theme
     if h:
         fill(cr, ui, w, h)
@@ -742,14 +744,15 @@ def write_top(cr, ui, hits, w, h=None, head=True):
         y = prompt_block(cr, ui, w, y)
     elif not head:
         y += 4
-    if ui.hand_on():
-        y = see_preview(cr, ui, hits, w, y + 4, SEE_PREVIEW_H if w >= NARROW_COL else SEE_PREVIEW_H - 24) + 2
     return y
 
 
-def _left(ui, w, prompting):
-    """the controls at the left under the writing: the prompt's, and the keyboard's (only on In my hand)"""
+def _left(ui, w, prompting, canvas=None):
+    """the controls at the left under the writing: the redraw switch when it is not beside the steps, the prompt's,
+    and the keyboard's (only with the redraw on)"""
     items = []
+    if not ui.guest and w - 2 * PAD < BESIDE_W:
+        items.append(redraw_item(ui, canvas))
     if prompting:
         items += [("Another one", ui.another_prompt, False), ("No prompt", ui.open_sheet, False)]
     else:
@@ -757,6 +760,13 @@ def _left(ui, w, prompting):
     if ui.hand_on():
         items.append(("Keyboard" if w >= ICON_KEY_W else "", ui.see_open_keyboard, False, "keyboard"))
     return items
+
+
+def redraw_item(ui, canvas):
+    """the redraw switch as a control: filled while on, plain while off, dim and without a tap before the
+    alphabet is full (the strip says what opens it)"""
+    fn = (lambda: ui.pick_redraw(canvas.payload() if canvas else None))
+    return (W.REDRAW_NAME, fn, ui.hand_on(), "draw")
 
 
 def _pack(cr, k, items, avail):
@@ -789,6 +799,8 @@ def control_rows_n(cr, ui, w):
     for prompting in (False, True):
         left = [("Another one", None, False), ("No prompt", None, False)] if prompting else [("Give me something to write", None, False, "edit")]
         if not ui.guest:
+            if w - 2 * PAD < BESIDE_W:
+                left.insert(0, (W.REDRAW_NAME, None, False, "draw"))
             left.append(("Keyboard" if w >= ICON_KEY_W else "", None, False, "keyboard"))
         rows, share = _control_rows(cr, ui, w, left, keep)
         worst = max(worst, len(rows) + (0 if share else 1))
@@ -797,8 +809,7 @@ def control_rows_n(cr, ui, w):
 
 def step_rows(ui, w):
     """the strength control: one row of the steps, two when the width is short (a function of the width only)"""
-    n = len([s for s in W.WRITE_STEPS if not (ui.guest and s == "hand")])
-    return 1 if w - 2 * PAD >= 540 or n <= 3 else 2
+    return 1 if w - 2 * PAD >= 540 else 2
 
 
 def write_bottom(cr, ui, hits, w, h, canvas):
@@ -821,7 +832,7 @@ def write_bottom(cr, ui, hits, w, h, canvas):
         items.append(("Leave it", lambda ln=ln: ui.put_right(ln, None), ln in ui.neat_choices and ui.neat_choices[ln] is None))
         groups.append(("Not sure about %s. Is it:" % words if u["alts"] else "Not sure about %s." % words, items))
     ch = ui.see_choices() if hand else []
-    if ch:                                             # on In my hand: the other readings, then the next words
+    if ch:                                             # with the redraw on: the other readings, then the next words
         groups.append(("Tap a choice to use it.",
                        [(c.label, (lambda i=i: ui.see_choose(i)), False, "add" if c.kind == "predict" else None)
                         for i, c in enumerate(ch)]))
@@ -838,6 +849,8 @@ def write_bottom(cr, ui, hits, w, h, canvas):
             status, col = ("Reading…" if hand else "Neatening…"), k.soft
         elif ui.sheet_note:
             status, col = ui.sheet_note, k.soft
+        elif not ui.guest and not ui.hand_ok() and not has_ink:
+            status, col = HAND_LOCKED, k.soft
         elif hand and not has_ink and not ui.see_text:
             status, col = HAND_HINT, k.soft
         elif hand:
@@ -849,15 +862,20 @@ def write_bottom(cr, ui, hits, w, h, canvas):
     SL.text(cr, PAD, y, w - 2 * PAD, W.learn_line(ui.learn_plan(has_ink), has_ink, ui.guest), k["sub"], k.ink)
     y += LEARN_H
     steps = [(s, W.WRITE_STEP_NAMES[s], (lambda s=s: ui.pick_step(s, canvas.payload() if canvas else None)))
-             for s in W.WRITE_STEPS if not (ui.guest and s == "hand")]
+             for s in W.WRITE_STEPS]
     per = len(steps) if step_rows(ui, w) == 1 else (len(steps) + 1) // 2
     sh = BTN_H if w >= NARROW_COL else BTN_H - 6        # (a column's two rows are a little lower)
+    beside = not ui.guest and w - 2 * PAD >= BESIDE_W   # the redraw switch at the end of the one row of steps
     for i in range(0, len(steps), per):
-        PGS.segs(cr, k, hits, PAD, y, w - 2 * PAD, steps[i:i + per], ui.write_step(), h=sh)
+        sw_w = w - 2 * PAD - (REDRAW_W + ROW_GAP if beside else 0)
+        PGS.segs(cr, k, hits, PAD, y, sw_w, steps[i:i + per], ui.write_step(), h=sh)
+        if beside:
+            it = redraw_item(ui, canvas)
+            btn(cr, k, hits, w - PAD - REDRAW_W, y + (sh - BTN_H) / 2, it[0], it[1], pri=it[2], icon_name=it[3], w=REDRAW_W, fit=True)
         y += sh + (8 if w >= NARROW_COL else 4)
     y += 4
     keep = [("Discard", ui.let_go if has_ink else None, False), ("Save", ui.keep_sheet if has_ink else None, True)]
-    rows, share = _control_rows(cr, ui, w, _left(ui, w, prompting), keep)
+    rows, share = _control_rows(cr, ui, w, _left(ui, w, prompting, canvas), keep)
     total = control_rows_n(cr, ui, w)
     for r, row in enumerate(rows):
         x = PAD

@@ -309,8 +309,11 @@ class See(unittest.TestCase):
         self.wait(lambda: u.see_round is not None)
         u.see_choose(2)
         self.assertEqual(u.see_text, "meet at neon much")
-        u.see_read(PAYLOAD)                                      # the next writing is added after the settled text
+        self.assertEqual(u.see_absorbed, 1)                      # the ink stays; its words are in the text
+        more = (PAYLOAD[0] + [stroke()], PAYLOAD[1], PAYLOAD[2])
+        u.see_read(more)                                         # the next writing is added after the text
         self.wait(lambda: u.see_text == "meet at neon much meet at neon")
+        self.assertEqual(u.see_hidden, 2)
 
     def test_a_new_stroke_ends_the_round_and_a_late_answer_is_never_applied(self):
         u = self.make()
@@ -406,7 +409,7 @@ class Sheets(unittest.TestCase):
                 self.assertGreater(lay["area"][3], 702 / 2, (kind, prompt))
 
     def test_the_write_page_has_one_strength_control_and_the_prompt_only_when_asked_for(self):
-        """FR-006, FR-006a, FR-010: the six steps are always there; the prompt shows above the area only after the button"""
+        """FR-006, FR-006a, FR-010: the five steps are always there; the prompt shows above the area only after the button"""
         PT, PGS = self.home.PT, self.home.PGS
         seen = {}
 
@@ -422,7 +425,7 @@ class Sheets(unittest.TestCase):
             return texts, segs
         nt, ns = run("neat", None)
         st, ss = run("something", ("copy", "Slow and steady wins the race."))
-        steps = ["Original", "Light", "Medium", "Strong", "Neatest", "In my hand"]
+        steps = ["Original", "Light", "Medium", "Strong", "Neatest"]
         self.assertIn("Slow and steady wins the race.", st)
         self.assertNotIn("Slow and steady wins the race.", nt)
         self.assertIn(steps, ns)

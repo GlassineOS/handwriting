@@ -290,7 +290,7 @@ class Notes(unittest.TestCase):
             self.assertEqual(oct((d / "w.json").stat().st_mode & 0o777), "0o600")
             data = json.loads((d / "w.json").read_text())
             self.assertEqual(set(data), {"last_open", "last_greeting", "last_invite", "seen_adapt", "font_sigs", "notes", "log",
-                                         "needs", "needs_on", "auto_adapt", "last_auto", "told", "write_step"})
+                                         "needs", "needs_on", "auto_adapt", "last_auto", "told", "write_step", "write_redraw"})
             again = W.WarmState(str(d / "w.json"))
             self.assertEqual(again.notes[0].chars, ("q",))
             self.assertIn("q", again.needs)

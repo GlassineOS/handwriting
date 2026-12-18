@@ -107,9 +107,10 @@ NEED_REASON = "A few slow ones are enough. The tablet reads you better after."
 NEED_ID = "need"
 
 # the Write page's strength steps (FR-006): id, name, the neatening strength (None: not neatened / drawn in the hand)
-WRITE_STEPS = ("original", "light", "medium", "strong", "neatest", "hand")
+WRITE_STEPS = ("original", "light", "medium", "strong", "neatest")
 WRITE_STEP_NAMES = {"original": "Original", "light": "Light", "medium": "Medium", "strong": "Strong",
-                    "neatest": "Neatest", "hand": "In my hand"}
+                    "neatest": "Neatest"}
+REDRAW_NAME = "Redraw in my hand"               # the switch beside the steps
 WRITE_STRENGTH = {"light": 0.25, "medium": 0.5, "strong": 0.75, "neatest": 1.0}
 
 # the doors, in order (FR-004): id, name, the short human phrase behind it, what it will hold
@@ -130,7 +131,7 @@ LETTERS_ALL_SUB = "Faint letters still need writing"
 LETTERS_ALL_SUB_FULL = "Your whole alphabet"
 LETTERS_ALL_HINT = "Tap a letter to write it, or to write it again."
 LETTERS_ALL_HINT_FULL = "Tap a letter to write it again."
-LETTERS_OPENED = "You have written the whole alphabet. “In my hand” and the prompts are now open."
+LETTERS_OPENED = "You have written the whole alphabet. “Redraw in my hand” and the prompts are now open."
 LETTERS_LOADING = "Loading your letters…"
 
 # notes
@@ -213,6 +214,7 @@ class WarmState:
         self.last_auto = 0.0
         self.told = []                  # "learn", "nolearn": said once
         self.write_step = "medium"      # the Write page's last strength step (FR-006)
+        self.write_redraw = False       # and whether the writing is drawn in the person's hand (FR-008)
         if path:
             self._load()
 
@@ -240,6 +242,7 @@ class WarmState:
             self.told = [str(x) for x in d.get("told", [])]
             ws = d.get("write_step")
             self.write_step = ws if ws in WRITE_STEPS else "medium"
+            self.write_redraw = bool(d.get("write_redraw", ws == "hand"))     # (the old sixth step is the switch)
         except (TypeError, ValueError, KeyError, AttributeError):
             path, self.path = self.path, None
             self.__init__(None)
@@ -252,7 +255,7 @@ class WarmState:
              "seen_adapt": self.seen_adapt, "font_sigs": self.font_sigs, "notes": [n.as_json() for n in self.notes],
              "log": self.log[:LOG_KEEP], "needs": self.needs, "needs_on": self.needs_on,
              "auto_adapt": self.auto_adapt, "last_auto": self.last_auto, "told": self.told,
-             "write_step": self.write_step}
+             "write_step": self.write_step, "write_redraw": self.write_redraw}
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
         tmp = self.path + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

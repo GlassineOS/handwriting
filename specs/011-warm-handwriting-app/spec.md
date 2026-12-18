@@ -61,23 +61,29 @@ what they wrote.
 **Given** home, **When** the person taps "Write", **Then** a large blank area is ready for the pen at
 once, with no on-screen keyboard. They write whatever they like, and when they pause the writing is
 shown back as the strength under the area says (spec 003 Scenario 4): the original, or neatened at
-three strengths and at the neatest, or read and drawn fresh in their own hand ("In my hand", specs 003
-and 007, in the style they picked, with any character still on loan softly marked). The page remembers
-the last choice. The strength is one soft control, not a settings page.
+three strengths and at the neatest. Beside the strength sits one switch, "Redraw in my hand" (specs 003
+and 007): on, the writing is read and drawn fresh in the person's own hand, in the style they picked,
+in the area where it was written and in place of the ink, and the same strength applies to that drawing
+as to their own strokes, so the two combine. The page remembers both choices. They are soft controls, not
+a settings page.
 
 **Given** the writing was read, **When** the recognizer was unsure of some words, **Then** a strip
 under the area offers the other readings with one tap each, and the person puts a word right or leaves
-it as read. On "In my hand" the strip also offers other readings of the text and the next word likely to
-follow (spec 008); a tap changes the text drawn, and the area is cleared for the words after it. Nothing
-changes until the person taps: a choice is a suggestion, never an edit.
+it as read. With the redraw on the strip also offers other readings of the text and the next word likely to
+follow (spec 008); a tap changes the text, and the drawing in the area changes with it, where it stands:
+the ink is not cleared. Nothing changes until the person taps: a choice is a suggestion, never an edit.
 
-**Given** the person wants to type or edit on "In my hand", **When** they tap the keyboard control,
+**Given** the redraw is on, **When** the person writes more, **Then** the new ink shows as written, and
+after the pause it is drawn in their hand like the rest; **When** they tap the area, **Then** their own
+strokes show as written, and another tap brings the drawing back.
+
+**Given** the person wants to type or edit with the redraw on, **When** they tap the keyboard control,
 **Then** the on-screen keyboard opens on the text and edits it; the control to go back to the pen is as
-near. The keyboard control is shown only there, and the keyboard never opens by itself.
+near. The keyboard control is shown only with the redraw on, and the keyboard never opens by itself.
 
-**Given** the person's alphabet isn't full yet, **When** they open "In my hand", **Then** one sentence
-says that it opens when their alphabet is full, and leads straight to the next empty place in
-"My letters" (Scenario 4).
+**Given** the person's alphabet isn't full yet, **When** they look at the redraw switch, **Then** it is
+off and cannot be turned on, one sentence says that it opens when their alphabet is full, and leads
+straight to the next empty place in "My letters" (Scenario 4).
 
 ### Scenario 3 – Something to write, and what is kept (Priority: P1)
 
@@ -106,7 +112,7 @@ opens with that letter marked; they clear it, write it again in the same generou
 from seeing it among the others.
 
 **Given** the last empty place is filled, **When** the sheet is full, **Then** the app shows the
-whole alphabet in their hand and says what opened: "In my hand" on the Write page, and the prompts that need the whole alphabet.
+whole alphabet in their hand and says what opened: "Redraw in my hand" on the Write page, and the prompts that need the whole alphabet.
 
 **Given** a full alphabet, **When** the person opens "My letters", **Then** it opens on the overview:
 their alphabet, hand-written, changing as they choose, not a table. Two plays are one tap
@@ -178,7 +184,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 
 ## Edge cases
 
-- First visit, no samples: home greets and offers "Write" and "My letters"; "In my hand" on the Write page says that it opens
+- First visit, no samples: home greets and offers "Write" and "My letters"; "Redraw in my hand" on the Write page says that it opens
   when the alphabet is full (FR-032). No empty tables.
 - The person never fills the alphabet: "Write" stays theirs to use for as long as they
   like, and the recognizer learns from what they confirm there. What is closed doesn't remind them.
@@ -206,7 +212,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 - Very small windows, large text, turned screen: home keeps its greeting, its invitation and its
   doors and moves the rest to following pages as the app's pages do (spec 002 FR-026).
 - A guest writer (spec 002) uses the app: they get the greeting, their own alphabet to write first if
-  they like, the Write page with its prompts (the strengths from Original to Neatest, no "In my hand" and no keyboard, which are the owner's), which is open to them from the start, and the way to finish; nothing of the owner's progress, letters or notes is shown to them.
+  they like, the Write page with its prompts (the strengths from Original to Neatest, no redraw and no keyboard, which are the owner's), which is open to them from the start, and the way to finish; nothing of the owner's progress, letters or notes is shown to them.
 - Two notes are waiting: they are shown one at a time, the most recent first; they never pile up as a
   list on home.
 
@@ -240,37 +246,43 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 
 - **FR-006**: "Write" is spec 003's neatening on an open sheet (spec 003 FR-042), ready for the pen the
   moment the door is tapped. It goes through the neat ink layer as any app's ink does. Under the writing
-  area one soft control of six steps sets what the page shows back: **Original**, **Light**,
-  **Medium**, **Strong**, **Neatest** and **In my hand**. The first five are spec 003's strengths; the
-  last reads the writing and draws it fresh in the person's own hand (FR-008). The page remembers the
-  last choice.
+  area one soft control of five steps sets what the page shows back: **Original**, **Light**,
+  **Medium**, **Strong** and **Neatest** (spec 003's strengths), and beside it a switch, **Redraw in my
+  hand**, reads the writing and draws it fresh in the person's own hand (FR-008). The two are
+  independent and combine: the switch decides whose ink is shown, the strength how tidy it is. The page
+  remembers both. Everything shows in the writing area, in place of the ink; no other view opens.
 - **FR-006a**: "Write" is one page, with only what it needs, and it gives the writing area the most
   height the screen can: a one-line head instead of a large title with a sentence, and the controls
   under the area in as few rows as they fit in. Top to bottom: the head, the prompt when one is shown
-  (FR-010), on "In my hand" the style and the text in the person's hand, the area, the suggestion
-  strip (FR-008a), the line of what will be learned (FR-020), the strength control, the keyboard control
-  (only on "In my hand"), "Give me something to write" with "Another one", and Discard and Save. On a
+  (FR-010), the area, the suggestion
+  strip (FR-008a), the line of what will be learned (FR-020), the strength control with the redraw
+  switch, the keyboard control (only with the redraw on), "Give me something to write" with "Another one", and Discard and Save. On a
   portrait screen the writing area is at least a third of the window's height with the longest prompt
   shown, and on a turned one it is the larger part of the width.
-- **FR-007**: **Save** keeps the picture as shown (the neatened or original ink, or the text in the
-  person's hand) as ink in the person's own files and clears the page. **Discard** clears the page and
+- **FR-007**: **Save** keeps the picture as shown (the ink as shown: original, neatened or drawn in
+  the person's hand) as ink in the person's own files and clears the page. **Discard** clears the page and
   nothing of it is learned. Neither is required to continue: leaving the page leaves it as FR-020 says.
   Save does not change what is learned: learning (FR-020) is the same with or without it.
-- **FR-008**: "In my hand" is spec 003's write-along and spec 007's Autograph in your hand on the Write
-  page: the person writes with the pen in the same writing area (spec 005), what is read is shown above
-  it in the style the person picked, with the letters that are really theirs distinguishable from any
-  still on loan (spec 003 FR-030). It opens with a full alphabet (FR-032), and opens with no on-screen
-  keyboard: the keyboard is opened only by its own control, shown only on this step, for typing or
-  editing the text, and closing it brings the pen back.
+- **FR-008**: "Redraw in my hand" is spec 003's write-along and spec 007's Autograph in your hand on the
+  Write page: the person writes with the pen in the same writing area (spec 005); what is read is drawn
+  in their font, in the style they picked, in that area, in the places and at the lines where it was
+  written and in place of the ink, so that it looks as neatening does. The strength applies to the drawing:
+  Original draws each line where and how level it was written, and with more strength it moves toward the
+  guide line and the left margin, to the evenly set line at Neatest. Letters that are not yet really the
+  person's own are drawn softly marked (spec 003 FR-030). A tap on the area shows the person's own strokes,
+  and another brings the drawing back; new ink shows as written until the pause. The switch needs a full
+  alphabet (FR-032), is not shown to a guest, and opens no on-screen keyboard: that is only its own
+  control, shown only while the switch is on, for typing or editing the text, which is then drawn in the
+  area like the rest, and closing it brings the pen back. The style row belongs to the workshop's font page.
 - **FR-008a**: The page's **suggestion strip** is always where the unsure words (FR-020) are put right;
-  a tap on one of their other readings corrects the reading. On "In my hand" it also uses spec 008 as an
+  a tap on one of their other readings corrects the reading. With the redraw on it also uses spec 008 as an
   app that shows the person's writing as text: the recognizer's readings of the writing (spec 001, the
   ink's own reading with scores) go to the assistant (the keyboard's predictor, shell spec 006) as a
   round, and what it answers is shown as choices: the other readings ordered by the assistant, each as
   the word or words that differ from the text, and the next words it predicts. A choice is taken by a
-  tap, and a next word tapped is added to the text and the writing area is cleared for the words after
-  it (what the area held is settled first, FR-020); a correction replaces the word in the text and
-  leaves the writing as it was. The strip is stale when the writing or the text changed since the round
+  tap: a next word tapped is added to the text, and a correction replaces the word in it; the writing
+  stays in the area and the drawing there changes (what the area held is settled first, FR-020, so that
+  what is learned is always from the person's own strokes). New writing after a choice follows the text. The strip is stale when the writing or the text changed since the round
   (spec 008 FR-008) and then goes. It never holds up the pen or the reading (spec 008 FR-007): an
   assistant that is slow, missing or off costs the choices it would have added and nothing else (spec
   008 FR-006). It is not shown for text the person types. Its slot has the same height whatever it holds
@@ -336,11 +348,11 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   ends, is then known and not worked out. Letters written on their own before, in any mode, count. The
   alphabet is full when every place is filled. The places are filled in any order, and a place can be
   written again at any time.
-- **FR-032**: **What the alphabet opens.** Until it is full, these are closed: "In my hand" and
+- **FR-032**: **What the alphabet opens.** Until it is full, these are closed: "Redraw in my hand" and
   everything else that writes in the person's style (spec 007 FR-008), tuning (spec 007 FR-038), and
   prompts of words and sentences ("Give me something to write", and words and pairs in "Write your best"),
   because joined writing can only be divided into its letters well by comparing it with the person's
-  own. The Write page (other than "In my hand" and the prompts above), "My letters" and the workshop are never closed. Where a closed thing is
+  own. The Write page (other than the redraw switch and the prompts above), "My letters" and the workshop are never closed. Where a closed thing is
   met, one sentence says that it opens when the alphabet is full and leads to the next empty place;
   no number of characters missing is given. Once opened, it stays open until all samples are erased.
   Guest writers have nothing closed.

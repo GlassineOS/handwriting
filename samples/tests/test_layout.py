@@ -197,19 +197,19 @@ class EveryPage(unittest.TestCase):
                         check(state(sc, voice, how or None), size, "%s %s %s %s" % (voice, sc, how, size))
         check.done(self)
 
-    def test_the_write_page_on_every_step_with_and_without_a_prompt(self):
-        """FR-006, FR-006b: each of the six steps, the prompt on and off, unsure words and choices, a guest too"""
+    def test_the_write_page_on_every_step_with_and_without_the_redraw_and_a_prompt(self):
+        """FR-006, FR-006b: each of the five steps, the redraw off and on, the prompt on and off, unsure words and
+        choices, a guest too"""
         check = Collect()
         for voice in ("white", "editorial"):
-            for step in W.WRITE_STEPS:
-                for how in ("", "unsure", "prompt", "prompt-de", "long", "choices"):
-                    for size in SIZES:
-                        u = state("see.strip", voice, how or None)
-                        u.warm.write_step = step
-                        u.pick_step(step, ([], "device:5", (0, 0, 600, 400, 150.0, 0, 93.0)))
-                        if step == "hand" and not how.startswith("long") and not how == "choices":
-                            u.see_round = None if how else u.see_round
-                        check(u, size, "%s %s %s %s" % (voice, step, how, size))
+            for redraw in (False, True):
+                for step in W.WRITE_STEPS:
+                    for how in ("", "unsure", "prompt", "prompt-de", "long", "choices"):
+                        for size in SIZES:
+                            u = state("see.strip", voice, how or None)
+                            u.warm.write_redraw = redraw
+                            u.pick_step(step, ([], "device:5", (0, 0, 600, 400, 150.0, 0, 93.0)))
+                            check(u, size, "%s %s redraw=%s %s %s" % (voice, step, redraw, how, size))
         for how in ("", "msg", "prompt"):
             for size in SIZES:
                 g = U.demo("guest.write", "white")
@@ -237,6 +237,73 @@ class EveryPage(unittest.TestCase):
             check.done(self)
         finally:
             S.set_voice_metrics(voices.voice("white"), S.mm_per_px(1.0, 0.0), 1.0)
+
+
+class RedrawInArea(unittest.TestCase):
+    """FR-008, FR-006b: the redrawn writing is drawn in the writing area and nowhere else: on every step, in lines and
+    wrapped, with a long text, in the smallest window"""
+
+    def extents(self, u, w, h):
+        rec = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+        U.redraw_paint(u, cairo.Context(rec), w, h, U.LINE, U.LINE * 0.62)
+        x, y, ww, hh = rec.ink_extents()
+        return (x, y, x + ww, y + hh) if ww and hh else None
+
+    def test_nothing_of_it_leaves_the_area(self):
+        sizes = []
+        for size in SIZES:
+            lay = U.layout(state("see.strip", "white", None), *size, U.Drawn(None))
+            sizes.append(lay["area"][2:])
+        sizes += [(300, 200), (640, 420)]
+        for w, h in sizes:
+            for step in W.WRITE_STEPS:
+                for mode in ("lines", "long", "wrapped", "typed"):
+                    u = U.demo("see.strip", "white")
+                    u.warm.write_step, u.warm.write_redraw = step, True
+                    if mode == "long":
+                        u.see_text = u.see_base = LONG
+                        u.see_lines = []
+                    elif mode == "wrapped":
+                        u.see_lines = []
+                    elif mode == "typed":
+                        u.see_hidden, u.see_lines = 0, []
+                        u.see_text = u.see_base = "typed words"
+                    else:                                       # lines written at the far right and far down
+                        u.see_lines = [(0, w - 30, 60, "Meet me at the garden"), (1, 5, -60, "gate at neon"),
+                                       (9, w / 2, 0, "far below the last guide line")]
+                        u.see_text = " ".join(t for *_, t in u.see_lines)
+                    ext = self.extents(u, w, h)
+                    pad = U.pages.PAD
+                    if ext:
+                        self.assertGreaterEqual(ext[0], pad - 1, (w, h, step, mode, ext))
+                        self.assertGreaterEqual(ext[1], 5, (w, h, step, mode, ext))
+                        self.assertLessEqual(ext[2], w - pad + 1, (w, h, step, mode, ext))
+                        self.assertLessEqual(ext[3], h - 5, (w, h, step, mode, ext))
+
+    def test_the_strength_moves_a_line_toward_the_guide_and_the_margin(self):
+        pos = []
+        for step in W.WRITE_STEPS:
+            u = U.demo("see.strip", "white")
+            u.warm.write_step, u.warm.write_redraw = step, True
+            u.see_lines = [(0, 300, 40, "Meet me")]
+            u.see_text = "Meet me"
+            pos.append(self.extents(u, 900, 500))
+        xs = [e[0] for e in pos]
+        ys = [e[3] for e in pos]
+        self.assertEqual(xs, sorted(xs, reverse=True))
+        self.assertEqual(ys, sorted(ys, reverse=True))
+        self.assertLess(xs[-1], xs[0])
+        self.assertLess(ys[-1], ys[0])
+
+    def test_the_page_paints_it_inline_and_no_other_view_exists(self):
+        from unittest import mock
+        with mock.patch.object(U.HM, "see_preview", lambda *a, **k: self.fail("a separate view above the area")):
+            for step in W.WRITE_STEPS:
+                for size in ((702, 884), (936, 650)):
+                    u = state("see.strip", "white", None)
+                    u.warm.write_step = step
+                    probe(u, size)
+                    self.assertEqual(u.page, "neat")
 
 
 class Workshop(unittest.TestCase):
