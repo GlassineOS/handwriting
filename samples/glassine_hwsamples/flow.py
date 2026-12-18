@@ -166,7 +166,7 @@ class Writer:
     QUICK_EVERY = 3                     # every third careful word is written quickly first
 
     def start_best(self, chars=None):
-        """Write it your best: words written with care, now and then once quickly first;
+        """Write it as well as you can: words written with care, now and then once quickly first;
         with chars (the font's missing characters), each of them on its own, carefully, in
         turn"""
         with self.lock:

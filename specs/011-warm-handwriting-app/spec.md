@@ -16,7 +16,7 @@ opens when it is full.
 The apps built on specs 002, 003 and 007 hold everything a person's handwriting can do, and
 every screen shows a good part of it: sample counts, coverage tables, adaptation runs, font
 rebuilds. Someone who opens the app for a nice moment with their handwriting meets the
-machinery first, and "Neaten my writing" sits a few levels down. Nobody opens an app to
+machinery first, and writing sits a few levels down. Nobody opens an app to
 help train a recognition model; people write when writing is pleasant and gives something back.
 
 The recognizer and the person's hand do learn from real handwriting, and that does not change.
@@ -49,45 +49,46 @@ what is a step behind.
 
 **Given** the app is opened on any day, **When** home appears, **Then** the person is greeted in a
 sentence or two, as if by someone glad to see them, and offered one invitation and a short row of
-the things the app is for: "Neaten my writing", "My letters", "See it in my hand", "Write
-something". There are no counts, charts, tables, error rates or settings on home. Everything else
+the things the app is for: "Write" and "My letters". There are no counts, charts, tables, error rates or settings on home. Everything else
 is a step away and reachable from the same place every time.
 
 **Given** the person has opened the app before, **When** home appears, **Then** the greeting and
 the invitation differ from the last visit's where there is anything to vary, and never refer to
 what they wrote.
 
-### Scenario 2 – Neaten my writing, first thing (Priority: P1)
+### Scenario 2 – Write (Priority: P1)
 
-**Given** home, **When** the person taps "Neaten my writing", **Then** a blank sheet is ready for
-the pen at once. They write whatever they like, and when they pause the writing is neatened as
-spec 003 Scenario 4 describes: the same hand, with the original one touch away. Words the
-recognizer is unsure of are shown quietly beside the neatened writing so they can be put right
-with a tap. Words read with confidence and words the person put right become samples; unsure words
-they left as read do not (FR-020).
+**Given** home, **When** the person taps "Write", **Then** a large blank area is ready for the pen at
+once, with no on-screen keyboard. They write whatever they like, and when they pause the writing is
+shown back as the strength under the area says (spec 003 Scenario 4): the original, or neatened at
+three strengths and at the neatest, or read and drawn fresh in their own hand ("In my hand", specs 003
+and 007, in the style they picked, with any character still on loan softly marked). The page remembers
+the last choice. The strength is one soft control, not a settings page.
 
-**Given** a neatened sheet, **When** the person keeps it or lets it go, **Then** either is one tap,
-and the strength between original and neatest is one soft control, not a settings page.
+**Given** the writing was read, **When** the recognizer was unsure of some words, **Then** a strip
+under the area offers the other readings with one tap each, and the person puts a word right or leaves
+it as read. On "In my hand" the strip also offers other readings of the text and the next word likely to
+follow (spec 008); a tap changes the text drawn, and the area is cleared for the words after it. Nothing
+changes until the person taps: a choice is a suggestion, never an edit.
 
-### Scenario 3 – See it in my hand (Priority: P1)
+**Given** the person wants to type or edit on "In my hand", **When** they tap the keyboard control,
+**Then** the on-screen keyboard opens on the text and edits it; the control to go back to the pen is as
+near. The keyboard control is shown only there, and the keyboard never opens by itself.
 
-**Given** the person's alphabet is full, **When** they tap "See it in my hand", **Then** a writing
-area for the pen is there at once and no on-screen keyboard comes up. They write, and when they pause
-the writing is read and shown as ink in their own hand (specs 003 and 007), in the style they picked,
-with any character outside their alphabet that is still on loan softly marked.
+**Given** the person's alphabet isn't full yet, **When** they open "In my hand", **Then** one sentence
+says that it opens when their alphabet is full, and leads straight to the next empty place in
+"My letters" (Scenario 4).
 
-**Given** the writing was read, **When** the recognizer had other readings of it, **Then** a strip of
-choices near the writing offers the word that differs, and the person puts a reading right with one
-tap. The strip also offers the next word likely to follow (spec 008), and a tap adds it. Nothing
-changes the text until the person taps: a choice is a suggestion, never an edit (spec 008 FR-014).
-Without an assistant the strip offers the recognizer's other readings only.
+### Scenario 3 – Something to write, and what is kept (Priority: P1)
 
-**Given** the person wants to type or edit, **When** they tap the keyboard control, **Then** the
-on-screen keyboard opens on the text and edits it; the control to go back to the pen is as near.
-Typing is never needed, and the keyboard is never opened by anything but that control.
+**Given** the person wants something to write, **When** they tap "Give me something to write",
+**Then** one prompt shows above the area (FR-010), with "Another one" next to it, and the area stays as
+large; without a prompt the page is an open sheet.
 
-**Given** the alphabet isn't full yet, **When** they tap it, **Then** one sentence says that it opens
-when their alphabet is full, and leads straight to the next empty place in "My letters" (Scenario 4).
+**Given** writing on the page, **When** the person taps Save, **Then** the picture, as shown, is kept as
+ink in their own files; **When** they tap Discard, **Then** the page is cleared and nothing of it is
+learned. A small line under the strip always says in plain words what will be learned from the page
+(FR-020), and with learning off, that nothing is.
 
 ### Scenario 4 – My letters (Priority: P1)
 
@@ -105,7 +106,7 @@ opens with that letter marked; they clear it, write it again in the same generou
 from seeing it among the others.
 
 **Given** the last empty place is filled, **When** the sheet is full, **Then** the app shows the
-whole alphabet in their hand and says what opened: "See it in my hand" and "Write something".
+whole alphabet in their hand and says what opened: "In my hand" on the Write page, and the prompts that need the whole alphabet.
 
 **Given** a full alphabet, **When** the person opens "My letters", **Then** it opens on the overview:
 their alphabet, hand-written, changing as they choose, not a table. Two plays are one tap
@@ -116,7 +117,7 @@ person sees their hand change under the pen.
 
 ### Scenario 5 – Writing is its own reward (Priority: P1)
 
-**Given** a full alphabet, **When** the person taps "Write something" and the app offers a prompt, **Then** the prompt
+**Given** a full alphabet, **When** the person taps "Give me something to write" and the app offers a prompt, **Then** the prompt
 is something pleasant to write for its own sake: a line of verse or a proverb to copy out, a tongue
 twister, a made-up word to give a meaning, a list to invent ("five names for a cat that doesn't
 exist"), a few lines to write as slowly as they like, or simply an open sheet. Each finished piece
@@ -156,7 +157,7 @@ manner of a reminder.
 **Given** the person says "Not now" or ignores it, **When** they return, **Then** the same need is
 not raised again for days, and there is no badge, no nagging, no streak and no loss for staying away.
 
-### Scenario 8 – The machinery is a step behind (Priority: P2)
+### Scenario 8 – Samples, learning and contributions is a step behind (Priority: P2)
 
 **Given** the person wants the detail, **When** they open the workshop from home, **Then** they find
 what specs 002 and 003 give them: the samples, coverage, adapting on request with its before and
@@ -177,10 +178,10 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 
 ## Edge cases
 
-- First visit, no samples: home greets and offers "My letters" and "Neaten my writing"; the other
-  two doors say that they open when the alphabet is full (FR-032). No empty tables.
-- The person never fills the alphabet: "Neaten my writing" stays theirs to use for as long as they
-  like, and the recognizer learns from what they confirm there. The closed doors don't remind them.
+- First visit, no samples: home greets and offers "Write" and "My letters"; "In my hand" on the Write page says that it opens
+  when the alphabet is full (FR-032). No empty tables.
+- The person never fills the alphabet: "Write" stays theirs to use for as long as they
+  like, and the recognizer learns from what they confirm there. What is closed doesn't remind them.
 - A character the person never uses: it has its place like the rest; the alphabet holds only everyday
   characters (FR-031).
 - The person takes up another language: its further characters join the sheet as empty places and
@@ -196,7 +197,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   generated.
 - Learning is off (spec 001 FR-010): neatening works as it can; letters can't be kept, so the
   alphabet doesn't fill and "My letters" says why; with a full alphabet from before, "See it in my
-  hand" works and "Write something" gives its piece back as usual and keeps nothing; no progress or attention note appears,
+  hand" works and the Write page gives its piece back as usual and keeps nothing; no progress or attention note appears,
   and the app says once, in its own words, that it is not keeping what they write (FR-019).
 - The generator or the font isn't installed or ready: the doors that need it say what they will do
   when it is, and offer what still works, with no error wording.
@@ -205,7 +206,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 - Very small windows, large text, turned screen: home keeps its greeting, its invitation and its
   doors and moves the rest to following pages as the app's pages do (spec 002 FR-026).
 - A guest writer (spec 002) uses the app: they get the greeting, their own alphabet to write first if
-  they like, "Write something", which is open to them from the start, and the way to finish; nothing of the owner's progress, letters or notes is shown to them.
+  they like, the Write page with its prompts (the strengths from Original to Neatest, no "In my hand" and no keyboard, which are the owner's), which is open to them from the start, and the way to finish; nothing of the owner's progress, letters or notes is shown to them.
 - Two notes are waiting: they are shown one at a time, the most recent first; they never pile up as a
   list on home.
 
@@ -221,15 +222,14 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   unhurried, with no sales manner. It varies with the time of day and with how long the person has
   been away, from a shipped set of wordings in each language the app is shown in. It never mentions
   what the person has written or any person's name (not even their own), and never asks a question
-  whose answer the app would record: it may invite ("Want to write something?"), and the person's
+  whose answer the app would record: it may invite ("Want to write a few lines?"), and the person's
   answer is the pen.
 - **FR-003**: The invitation is the one thing the app thinks would be most enjoyable and useful now.
   It gives its reason in a plain sentence, goes straight into the play when tapped, and can be turned
-  down with "Not now" (FR-023). When nothing is pressing, it is a pleasant open one ("Neaten a few
-  lines?").
-- **FR-004**: The doors are, in this order, **Neaten my writing**, **My letters**, **See it in my
-  hand** and **Write something**. They are laid out as a grid of two columns of large tiles (one
-  column on a window too narrow for two), each tile a large icon of its own, the door's name and
+  down with "Not now" (FR-023). When nothing is pressing, it is a pleasant open one ("Want to write a few lines?").
+- **FR-004**: The doors are, in this order, **Write** (phrase: "Neat, or in your own hand") and
+  **My letters**. They are laid out as a grid of two columns of large tiles (one column on a window too
+  narrow for two), each tile a large icon of its own, a faint watermark of its own, the door's name and
   one short human phrase saying what is behind it. A door opens its play within one touch and leads
   back to home with one touch; a door that isn't open yet (FR-032) says so in its phrase. No door is
   hidden behind a menu or "More". The whole tile is the touch target.
@@ -238,47 +238,53 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 
 ### Plays
 
-- **FR-006**: "Neaten my writing" is spec 003's neatening on an open sheet (spec 003 FR-042), ready
-  for the pen the moment the door is tapped. It goes through the neat ink layer as any app's ink
-  does, so the neatening strength and the original on demand behave as in spec 003; the strength is
-  one soft control.
-- **FR-006a**: "Neaten my writing" and "Write something" are two pages, each with only what it
-  needs, and both give the writing area the most height the screen can: a one-line head instead of
-  a large title with a sentence, and the controls under the area in as few rows as they fit in.
-  "Neaten my writing" has its strength, the original and keep or let go. "Write something" has the
-  prompt above the area, and the way to another prompt, the open sheet, and keep or let go below it;
-  it has no strength control (it is neatened as the person last chose it on "Neaten my writing", else
-  at the default), and the original is one touch away as there. On a portrait screen the writing area is at
-  least a third of the window's height with the longest prompt shown, and on a turned one it is
-  the larger part of the width.
-- **FR-007**: A neatened sheet can be kept (as ink in the person's own files) or let go in one tap. Keeping is never required to continue.
-- **FR-008**: "See it in my hand" is spec 003's write-along and spec 007's Autograph in your hand on
-  one page: the person writes with the pen in a writing area (spec 005), what is read is shown in the
-  style the person picked, with the letters that are really theirs distinguishable from any still on
-  loan (spec 003 FR-030). It opens with a full alphabet (FR-032), and opens with no on-screen
-  keyboard: the keyboard is opened only by its own control on the page, for typing or editing the
-  text, and closing it brings the pen back.
-- **FR-008a**: The page's **suggestion strip** uses spec 008 as an app that shows the person's
-  writing as text: the recognizer's readings of the writing (spec 001, the ink's own reading with
-  scores) go to the assistant (the keyboard's predictor, shell spec 006) as a round, and what it
-  answers is shown as choices: the other readings ordered by the assistant, each as the word or
-  words that differ from the text, and the next words it predicts. A choice is taken by a tap, and a
-  next word tapped is added to the text and the writing area is cleared for the words after it;
-  a correction replaces the word in the text and leaves the writing as it was. The strip is stale
-  when the writing or the text changed since the round (spec 008 FR-008) and then goes. It never
-  holds up the pen or the reading (spec 008 FR-007): an assistant that is slow, missing or off costs
-  the choices it would have added and nothing else (spec 008 FR-006), and then the strip shows the
-  recognizer's own other readings. It is not shown for text the person types, and nothing is
-  learned from a tap on it by this app.
+- **FR-006**: "Write" is spec 003's neatening on an open sheet (spec 003 FR-042), ready for the pen the
+  moment the door is tapped. It goes through the neat ink layer as any app's ink does. Under the writing
+  area one soft control of six steps sets what the page shows back: **Original**, **Light**,
+  **Medium**, **Strong**, **Neatest** and **In my hand**. The first five are spec 003's strengths; the
+  last reads the writing and draws it fresh in the person's own hand (FR-008). The page remembers the
+  last choice.
+- **FR-006a**: "Write" is one page, with only what it needs, and it gives the writing area the most
+  height the screen can: a one-line head instead of a large title with a sentence, and the controls
+  under the area in as few rows as they fit in. Top to bottom: the head, the prompt when one is shown
+  (FR-010), on "In my hand" the style and the text in the person's hand, the area, the suggestion
+  strip (FR-008a), the line of what will be learned (FR-020), the strength control, the keyboard control
+  (only on "In my hand"), "Give me something to write" with "Another one", and Discard and Save. On a
+  portrait screen the writing area is at least a third of the window's height with the longest prompt
+  shown, and on a turned one it is the larger part of the width.
+- **FR-007**: **Save** keeps the picture as shown (the neatened or original ink, or the text in the
+  person's hand) as ink in the person's own files and clears the page. **Discard** clears the page and
+  nothing of it is learned. Neither is required to continue: leaving the page leaves it as FR-020 says.
+  Save does not change what is learned: learning (FR-020) is the same with or without it.
+- **FR-008**: "In my hand" is spec 003's write-along and spec 007's Autograph in your hand on the Write
+  page: the person writes with the pen in the same writing area (spec 005), what is read is shown above
+  it in the style the person picked, with the letters that are really theirs distinguishable from any
+  still on loan (spec 003 FR-030). It opens with a full alphabet (FR-032), and opens with no on-screen
+  keyboard: the keyboard is opened only by its own control, shown only on this step, for typing or
+  editing the text, and closing it brings the pen back.
+- **FR-008a**: The page's **suggestion strip** is always where the unsure words (FR-020) are put right;
+  a tap on one of their other readings corrects the reading. On "In my hand" it also uses spec 008 as an
+  app that shows the person's writing as text: the recognizer's readings of the writing (spec 001, the
+  ink's own reading with scores) go to the assistant (the keyboard's predictor, shell spec 006) as a
+  round, and what it answers is shown as choices: the other readings ordered by the assistant, each as
+  the word or words that differ from the text, and the next words it predicts. A choice is taken by a
+  tap, and a next word tapped is added to the text and the writing area is cleared for the words after
+  it (what the area held is settled first, FR-020); a correction replaces the word in the text and
+  leaves the writing as it was. The strip is stale when the writing or the text changed since the round
+  (spec 008 FR-008) and then goes. It never holds up the pen or the reading (spec 008 FR-007): an
+  assistant that is slow, missing or off costs the choices it would have added and nothing else (spec
+  008 FR-006). It is not shown for text the person types. Its slot has the same height whatever it holds
+  (FR-006b).
 - **FR-009**: "My letters" is the person's alphabet (FR-031), in two views: **writing pages**, the only
   place its characters are written (FR-034), and the **overview**, the sheet that only shows them
   (FR-035). It opens on the writing pages while nothing is written yet, on the overview after that, and
   each view is one tap from the other. The sheet changes as plays finish (FR-013, FR-014). The detail pages of spec 003 (a letter's ways, its samples) are a step behind a
   letter, in the workshop, and not part of the sheet.
-- **FR-010**: "Write something" offers one prompt at a time from a shipped, varied set (FR-011), with
-  "another one" and "open sheet" always at hand, and gives every finished piece back as something to
-  enjoy (neatened, or in the person's hand) before asking anything of the person (Scenario 5). No
-  piece is rated, scored or compared.
+- **FR-010**: "Give me something to write" is a small button on the Write page. It shows one prompt at a
+  time above the area, from a shipped, varied set (FR-011), with "Another one" next to it; the prompt
+  can be put away again, and without one the page is an open sheet. Every finished piece is given back
+  as something to enjoy (neatened, or in the person's hand) before anything is asked of the person
+  (Scenario 5). No piece is rated, scored or compared.
 - **FR-011**: No prompt, greeting, invitation or note asks the person for personal information or can
   reasonably be answered with it: no names, places, dates, relationships, health, work, money,
   beliefs, opinions or daily facts. Prompts are made of verse and prose that may be shown and copied,
@@ -314,7 +320,8 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   parts, the voice's fastener on the invitation, and an accent in an empty place on home. A decoration is
   one flat light tone (no texture, no gradient, nothing that dithers on e-ink), sparse (at most one
   watermark per surface and one accent per page), and drawn under the page's content and clipped to
-  its own surface, so that no text or touch target is covered by it and none lies outside it. A voice
+  its own surface, so that no text or touch target is covered by it and none lies outside it. Each door tile on home has its own watermark that
+  shows what the door is for (a quill for writing, letterforms for letters), not the same mark on every tile. A voice
   that declines a decoration gets none. Decorations are never touch targets and never carry text or
   information.
 
@@ -329,15 +336,15 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   ends, is then known and not worked out. Letters written on their own before, in any mode, count. The
   alphabet is full when every place is filled. The places are filled in any order, and a place can be
   written again at any time.
-- **FR-032**: **What the alphabet opens.** Until it is full, these are closed: "See it in my hand" and
+- **FR-032**: **What the alphabet opens.** Until it is full, these are closed: "In my hand" and
   everything else that writes in the person's style (spec 007 FR-008), tuning (spec 007 FR-038), and
-  prompts of words and sentences ("Write something", and words and pairs in "Write your best"),
+  prompts of words and sentences ("Give me something to write", and words and pairs in "Write your best"),
   because joined writing can only be divided into its letters well by comparing it with the person's
-  own. "Neaten my writing", "My letters" and the workshop are never closed. Where a closed thing is
+  own. The Write page (other than "In my hand" and the prompts above), "My letters" and the workshop are never closed. Where a closed thing is
   met, one sentence says that it opens when the alphabet is full and leads to the next empty place;
   no number of characters missing is given. Once opened, it stays open until all samples are erased.
   Guest writers have nothing closed.
-- **FR-033**: Once the alphabet is full, the first prompts of "Write something" are short words that
+- **FR-033**: Once the alphabet is full, the first prompts of "Give me something to write" are short words that
   between them hold the letter pairs the person's languages use most, so that their joined writing is
   learned early. They are worded as any other prompt, and can be skipped.
 - **FR-034**: **Writing pages.** A page holds up to 12 characters (3 across and 4 down, or 4 across and 3
@@ -370,7 +377,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 ### Samples as a by-product
 
 - **FR-016**: Real samples come from what the person does in the plays: the letters of their alphabet
-  (FR-031), confirmed writing in "Neaten my writing" (FR-020), careful writing in "Write your best", pieces in "Write something".
+  (FR-031), confirmed writing on the Write page (FR-020), careful writing in "Write your best".
   The rules of specs 001 and 002 apply unchanged: only confirmed writing becomes a sample, never ink
   from a private field, exact spans where the text was shown. Words written before the alphabet is full
   teach the recognizer at once; their joined letters teach the font and the style once it is. The plays tell the person once, plainly,
@@ -386,11 +393,15 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   held-back writing better than without, it is not used.
 - **FR-019**: With learning off (spec 001 FR-010) FR-016's by-product stops: plays still give their
   piece back, keep nothing, and the app says once that it keeps nothing.
-- **FR-020**: In "Neaten my writing" the reading is confirmed lightly: words read with confidence
-  count as confirmed when the person keeps or leaves the sheet; words the recognizer is unsure of are
-  shown for a tap to put them right; an unsure word the person leaves as read is not kept as a
-  sample. No sheet is ever blocked on corrections.
-
+- **FR-020**: What the page learns. Learning is independent of Save: it happens quietly when the page is
+  saved, when it is cleared by finishing or by "Another one", and when the page is left; Discard is the
+  one way out that learns nothing. It uses only the original strokes, never the neatened or drawn
+  ones: words read with confidence, and words the person put right with a tap. An unsure word the person
+  left as read is not learned. With a prompt that is a copied text (a verse or a tongue twister) the
+  known text is the reading, checked as spec 002 FR-009 says. A small line of fixed height under the
+  strip says what will be learned in plain words ("Learns 6 words. 2 unsure words are skipped."),
+  updated as words are put right; with learning off (FR-019) it says that nothing is learned. No page
+  is ever blocked on corrections.
 ### Notes: progress and attention
 
 - **FR-021**: A progress note is created only from an event the device measured: (a) an adaptation
@@ -427,10 +438,10 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 - **FR-027**: The workshop holds what specs 002 and 003 give as pages: Samples, Coverage, Adapt and
   its before and after, the versions before, Contribute, other writers, the font page with its
   alphabet and export, and the generated lines page of spec 010. These pages keep their content and
-  rules; here they are entered from home and lead back to it, and spec 002 FR-026's tab layout does
+  rules; "Someone else writes" (spec 002 Scenario 7) is entered only from here, and no other page carries a button for it; here they are entered from home and lead back to it, and spec 002 FR-026's tab layout does
   not apply to them.
   The workshop's entries are a grid of two columns of narrow tiles (a small icon, the name and at most one
-  short line each, the two switches among them), so that the whole workshop is one screen on the usual
+  short line each, the two switches and "Someone else writes" among them), so that the whole workshop is one screen on the usual
   windows, upright and turned, without pages.
 - **FR-028**: Adapting is offered as spec 002 Scenario 3 says. In addition, when enough new real
   samples exist and the device is charging and idle, the app may ask the recognizer for an adaptation
@@ -447,18 +458,17 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   Skip and Discard, and its guided introduction) is one optional part of the app. It sits in the
   workshop and is not offered as an invitation or on home. Nothing else in this spec depends on it:
   every other requirement stands when this one is dropped. Without it, the rest of the workshop
-  (samples, coverage, adaptation, contribution) stays, and guest writers write in "Write something".
+  (samples, coverage, adaptation, contribution) stays, and guest writers write on the Write page.
 
 ## Key entities
 
 - **Greeting**: a warm sentence or two, varying with time and absence; carries no personal data.
 - **Invitation**: one suggested play with its reason; open, or drawn from a need.
-- **Play**: Neaten my writing, My letters (the alphabet, Which one is nicer?, Write your best), See it
-  in my hand, Write something.
+- **Play**: Write (with its prompts), My letters (the alphabet, Which one is nicer?, Write your best).
 - **Alphabet**: the everyday characters of the person's languages, each written on its own; empty,
   partly filled or full (FR-031), and what it opens (FR-032).
 - **Note**: a progress or attention message derived from a measured event, shown once.
-- **Prompt**: a shipped piece of text or instruction for "Write something"; asks nothing personal.
+- **Prompt**: a shipped piece of text or instruction for "Give me something to write"; asks nothing personal.
 - **Measured event**: a kept adaptation; a letter that entered or changed in the font; a character
   read clearly worse than the rest; a letter drifted from the version in use.
 
@@ -467,7 +477,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 Measured on the host from recorded sessions and stroke files, and on the device in a use study with
 people not involved in building the app.
 
-- **SC-001**: From the app starting, "Neaten my writing" takes the pen in 2 touches or fewer, and
+- **SC-001**: From the app starting, "Write" takes the pen in 2 touches or fewer, and
   every open door opens its play in 1.
 - **SC-002**: Home shows no number, chart, table or setting, in any state of the person's data (a
   fixed set of states, from none to full).

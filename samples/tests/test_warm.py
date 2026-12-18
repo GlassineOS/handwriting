@@ -202,7 +202,7 @@ class Notes(unittest.TestCase):
         self.assertIsNone(W.adapt_event(st, self.adapt(1000, 0.3, 0.1)))
         n = W.adapt_event(st, self.adapt(2000, 0.20, 0.10))
         self.assertEqual(n.kind, "recognizer")
-        self.assertEqual(n.text, "It slips about one letter in ten less on your writing now.")
+        self.assertEqual(n.text, "It now misreads about one letter in ten less often.")
         self.assertIsNone(W.adapt_event(st, self.adapt(2000, 0.20, 0.10)))      # once
 
     def test_gain_rounds_down_and_small_ones_are_not_announced(self):
@@ -290,7 +290,7 @@ class Notes(unittest.TestCase):
             self.assertEqual(oct((d / "w.json").stat().st_mode & 0o777), "0o600")
             data = json.loads((d / "w.json").read_text())
             self.assertEqual(set(data), {"last_open", "last_greeting", "last_invite", "seen_adapt", "font_sigs", "notes", "log",
-                                         "needs", "needs_on", "auto_adapt", "last_auto", "told"})
+                                         "needs", "needs_on", "auto_adapt", "last_auto", "told", "write_step"})
             again = W.WarmState(str(d / "w.json"))
             self.assertEqual(again.notes[0].chars, ("q",))
             self.assertIn("q", again.needs)
@@ -306,7 +306,7 @@ class Needs(unittest.TestCase):
         inv = W.invitation(st, NOW, weak=["q", "y", "z", "j"])
         self.assertEqual(inv["door"], "need")
         self.assertEqual(inv["chars"], ("q", "y", "z"))
-        self.assertEqual(inv["text"], "q, y and z are still shy. Want to write them together?")
+        self.assertEqual(inv["text"], "You haven’t written q, y and z much. Want to write them now?")
         self.assertNotRegex(inv["text"] + inv["reason"], r"\d")                 # never a count of what is missing
 
     def test_declined_or_unanswered_rests_three_days_twice_declined_fourteen(self):
@@ -588,23 +588,23 @@ class Home(unittest.TestCase):
                 self.assertIsNone(re.search(r"\d", t), (state, t))
                 self.assertNotRegex(t, r"(?i)\b(samples?|coverage|%|percent|error rate|streak|score|level|badge)\b")
             self.assertEqual(u.page, "home")
-            self.assertFalse(any(w in " ".join(shown) for w in ("Adapt by itself", "Offer letters to practise")))
+            self.assertFalse(any(w in " ".join(shown) for w in ("Adapt by itself", "Suggest letters to practise")))
             joined = " ".join(shown)
             self.assertIn(W.QUIET, joined)                                     # FR-029
 
     def test_doors_in_order_and_no_tab_bar(self):
         ui, pages, home = gui()
         shown, u = self.shown_on(ui, pages, "quiet")
-        order = [shown.index(n) for n in ("Neaten my writing", "My letters", "See it in my hand", "Write something")]
+        order = [shown.index(n) for n in ("Write", "My letters")]
         self.assertEqual(order, sorted(order))
-        for t in ("Write", "Autograph", "Learn", "Contribute"):
+        for t in ("Autograph", "Learn", "Contribute"):
             self.assertNotIn(t, shown)                                          # no tab bar (FR-005)
         self.assertNotIn("Classic writing", shown)                              # not on home (FR-030)
 
-    def test_a_guest_sees_greeting_write_something_and_nothing_of_the_owner(self):
+    def test_a_guest_sees_greeting_write_and_nothing_of_the_owner(self):
         ui, pages, home = gui()
         shown, u = self.shown_on(ui, pages, "guest")
-        self.assertIn("Write something", shown)
+        self.assertIn("Write", shown)
         self.assertIn("My letters", shown)              # a guest's own alphabet to write first (spec 011 edge cases)
         for t in ("Neaten my writing", "See it in my hand", "Workshop"):
             self.assertNotIn(t, shown)
@@ -616,7 +616,7 @@ class Home(unittest.TestCase):
         with mock.patch.object(pages.PT, "text", lambda cr, text, *a, **kw: (shown.append(text), orig(cr, text, *a, **kw))[1]):
             u = ui.demo("workshop.entry")
             ui.paint(ui.cairo.Context(ui.cairo.ImageSurface(ui.cairo.FORMAT_ARGB32, 702, 1400)), u, 702, 1400)
-        for t in ("Samples", "Coverage", "Learning", "Your font", "Contribute", "Other writers", W.QUIET, "Adapt by itself"):
+        for t in ("Samples", "Coverage", "Learning", "Your font", "Contribute", "Someone else writes", W.QUIET, "Adapt by itself"):
             self.assertIn(t, shown)
         self.assertTrue(any("since last time" in t.lower() for t in shown))
 
@@ -663,7 +663,7 @@ class Warm(unittest.TestCase):
         return u
 
     def test_the_app_opens_on_home_with_a_greeting_and_the_doors_one_touch_away(self):
-        """SC-001: every door opens its play in one touch; Neaten my writing takes the pen in two or fewer"""
+        """SC-001: every door opens its play in one touch; Write takes the pen in two or fewer"""
         u = self.make()
         self.assertEqual((u.page, u.wstep), ("home", "w-welcome"))
         self.assertTrue(u.home["greeting"])
@@ -672,7 +672,7 @@ class Warm(unittest.TestCase):
         self.assertEqual((u.page, u.play["kind"]), ("neat", "neat"))
         self.assertTrue(self.ui.writing(u))
         u.go_home()
-        for door, page in (("letters", "letters"), ("see", "see"), ("write", "neat")):
+        for door, page in (("letters", "letters"), ("hand", "neat"), ("prompt", "neat"), ("write", "neat")):
             u.open_door(door)
             self.assertEqual(u.page, page, door)
             self.settle(u)
@@ -682,10 +682,10 @@ class Warm(unittest.TestCase):
     def test_the_first_visit_does_not_run_the_guided_introduction(self):
         u = self.make()
         self.assertNotEqual(u.page, "wizard")
-        self.assertEqual(set(u.door_ready()), {"letters", "see", "neat", "write"})
+        self.assertEqual(set(u.door_ready()), {"letters", "write"})
         self.assertFalse(u.door_ready()["letters"])                 # says what it will hold: nothing drawn from nothing
 
-    def test_write_something_never_asks_about_the_person_and_varies(self):
+    def test_the_prompts_never_ask_about_the_person_and_varies(self):
         u = self.make()
         seen = set()
         for _ in range(12):
@@ -786,9 +786,9 @@ class WithoutClassic(Words, Measures, Greeting, Notes, Needs, Auto, Unsure, Shee
         with mock.patch.object(pages.PT, "text", lambda cr, text, *a, **kw: (shown.append(text), orig(cr, text, *a, **kw))[1]):
             ui.paint(ui.cairo.Context(ui.cairo.ImageSurface(ui.cairo.FORMAT_ARGB32, 702, 1400)), u, 702, 1400)
         self.assertNotIn("Classic writing", shown)
-        for t in ("Samples", "Coverage", "Learning", "Contribute", "Other writers"):
+        for t in ("Samples", "Coverage", "Learning", "Contribute", "Someone else writes"):
             self.assertIn(t, shown)
-        # a guest still writes in Write something
+        # a guest still writes on the Write page
         g = ui.demo("home.guest")
         g.open_door("write")
 

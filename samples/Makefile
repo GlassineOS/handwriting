@@ -18,6 +18,7 @@ check:
 	HW_BIN=$(HW_BIN) $(PY) tests/test_letters.py
 	$(PY) tests/test_see.py
 	$(PY) tests/test_layout.py
+	$(PY) tests/test_write.py
 
 install:
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(LIB)/glassine_hwsamples

@@ -44,6 +44,63 @@ def accent(cr, k, use, x, y, pick=0):
     return PT.decoration_size(k.v, use, pick)
 
 
+def door_mark(cr, k, did, x, y, w, h, r=0):
+    """a door's own watermark in its tile's lower right, in the voice's one faint tone, clipped to the tile: a
+    line tidying itself (neat), letterforms (letters), an eye (see), a quill's nib (write). False where the voice
+    declines its underlays."""
+    if PT._answer(k.v, "underlay-corner", 0) is None or w < 90 or h < 60:
+        return False
+    s = min(0.95 * h, 0.55 * w)
+    cr.save()
+    PT.rrect(cr, x + 3, y + 3, w - 6, h - 6, max(0, r - 3))
+    cr.clip()
+    cr.translate(x + w - s * 0.92, y + h - s * 0.95)
+    cr.scale(s / 100.0, s / 100.0)
+    cr.set_source_rgba(*PT.color(k.v["scheme"]["underlay"]))
+    cr.set_line_width(7)
+    cr.set_line_cap(1)
+    cr.set_line_join(1)
+    cr.set_dash([])
+    if did == "neat":                                  # four lines, shaky on top and straight at the bottom
+        for i, amp in enumerate((9, 5.5, 2.5, 0)):
+            _wavy(cr, 6, 94, 22 + i * 19, amp, 6)
+            cr.stroke()
+    elif did == "letters":                             # a big "a" and the stem of a "b"
+        cr.arc(34, 62, 24, 0, 2 * math.pi)
+        cr.stroke()
+        cr.move_to(58, 40)
+        cr.curve_to(58, 66, 58, 84, 70, 86)
+        cr.stroke()
+        cr.move_to(84, 8)
+        cr.line_to(84, 86)
+        cr.stroke()
+        cr.arc(84, 62, 0.1, 0, 6.3)
+        cr.stroke()
+    elif did == "see":                                 # an eye
+        cr.move_to(4, 50)
+        cr.curve_to(28, 12, 72, 12, 96, 50)
+        cr.curve_to(72, 88, 28, 88, 4, 50)
+        cr.close_path()
+        cr.stroke()
+        cr.arc(50, 50, 17, 0, 2 * math.pi)
+        cr.stroke()
+        cr.arc(50, 50, 5, 0, 2 * math.pi)
+        cr.fill()
+    else:                                              # a quill's nib with its slit
+        cr.move_to(50, 94)
+        cr.curve_to(18, 62, 22, 30, 50, 6)
+        cr.curve_to(78, 30, 82, 62, 50, 94)
+        cr.close_path()
+        cr.stroke()
+        cr.move_to(50, 94)
+        cr.line_to(50, 38)
+        cr.stroke()
+        cr.arc(50, 34, 4, 0, 2 * math.pi)
+        cr.fill()
+    cr.restore()
+    return True
+
+
 # ---------------------------------------------------------------- the doors' icons
 
 def _stroke(cr, col, wd):

@@ -101,7 +101,7 @@ WRITING = {"play.neat": ("", "unsure", "unsure-more", "msg", "note", "busy", "or
            "play.something": ("", "msg", "note", "prompt", "prompt-de", "orig"),
            "play.verse": ("", "unsure", "prompt"),
            "neat.write": ("", "unsure", "msg"), "neat.original": ("", "unsure"),
-           "see.hand": ("", "choices", "long", "msg"), "see.strip": ("", "choices", "long", "msg")}
+           "see.hand": ("", "choices", "long", "msg", "prompt"), "see.strip": ("", "choices", "long", "msg", "unsure", "prompt-de")}
 
 
 def probe(u, size):
@@ -197,6 +197,27 @@ class EveryPage(unittest.TestCase):
                         check(state(sc, voice, how or None), size, "%s %s %s %s" % (voice, sc, how, size))
         check.done(self)
 
+    def test_the_write_page_on_every_step_with_and_without_a_prompt(self):
+        """FR-006, FR-006b: each of the six steps, the prompt on and off, unsure words and choices, a guest too"""
+        check = Collect()
+        for voice in ("white", "editorial"):
+            for step in W.WRITE_STEPS:
+                for how in ("", "unsure", "prompt", "prompt-de", "long", "choices"):
+                    for size in SIZES:
+                        u = state("see.strip", voice, how or None)
+                        u.warm.write_step = step
+                        u.pick_step(step, ([], "device:5", (0, 0, 600, 400, 150.0, 0, 93.0)))
+                        if step == "hand" and not how.startswith("long") and not how == "choices":
+                            u.see_round = None if how else u.see_round
+                        check(u, size, "%s %s %s %s" % (voice, step, how, size))
+        for how in ("", "msg", "prompt"):
+            for size in SIZES:
+                g = U.demo("guest.write", "white")
+                if how == "prompt":
+                    g.play = {"kind": "something", "prompt": longest_prompts()[0]}
+                check(g, size, "guest %s %s" % (how, size))
+        check.done(self)
+
     def test_home_in_its_states(self):
         check = Collect()
         for sc in ("home.first", "home.quiet", "home.need", "home.note-recognizer", "home.note-letters", "home.guest"):
@@ -271,6 +292,8 @@ class WritingArea(unittest.TestCase):
         """what the slots hold never turns a part of the page into pages: the parts fit as they are"""
         for sc, hows in WRITING.items():
             for how in hows:
+                if sc.startswith("see") and how.startswith("prompt"):
+                    continue                                  # a prompt over the text in the person's hand: the top is paged
                 u = state(sc, "white", how or None)
                 lay = U.layout(u, 702, 884, U.Drawn(None))
                 if "top" in lay:
@@ -281,14 +304,19 @@ class WritingArea(unittest.TestCase):
 class Slots(unittest.TestCase):
     """the slots keep their height whatever they hold"""
 
-    def test_the_bottom_of_a_sheet_has_one_height(self):
-        for sc in ("play.neat", "play.something"):
-            hs = {U.bottom_height(state(sc, "white", how or None), 702) for how in WRITING[sc] if not how.startswith("prompt")}
-            self.assertEqual(len(hs), 1, (sc, hs))
-
-    def test_the_bottom_of_see_has_one_height(self):
-        hs = {U.bottom_height(state("see.hand", "white", how or None), 702) for how in WRITING["see.hand"]}
+    def test_the_bottom_of_the_write_page_has_one_height(self):
+        """whatever the strip holds, whichever step and with or without a prompt: the same height"""
+        hs = set()
+        for sc, hows in WRITING.items():
+            if sc.startswith("neat."):
+                continue
+            for how in hows:
+                if how.startswith("prompt"):
+                    continue
+                hs.add(U.bottom_height(state(sc, "white", how or None), 702))
         self.assertEqual(len(hs), 1, hs)
+        for sc in ("play.neat", "play.something", "see.hand"):
+            self.assertEqual(U.bottom_height(state(sc, "white", None), 702), U.bottom_height(state(sc, "white", "prompt"), 702), sc)
 
 
 class Doors(unittest.TestCase):
@@ -300,7 +328,7 @@ class Doors(unittest.TestCase):
             u = U.demo("home.quiet", "white")
             ext, hits = probe(u, size)
             tiles = [b for b in hits.boxes if b[3] >= home.TILE_MIN - 1 and 200 < b[2] < size[0] / 2]
-            self.assertEqual(len(tiles), 4, (size, tiles))
+            self.assertEqual(len(tiles), 2, (size, tiles))
             xs = sorted({round(b[0]) for b in tiles})
             self.assertEqual(len(xs), 2, (size, xs))
             for b in tiles:
@@ -309,7 +337,7 @@ class Doors(unittest.TestCase):
     def test_a_guest_has_the_doors_a_guest_may_open(self):
         from glassine_hwsamples import home
         u = U.demo("home.guest", "white")
-        self.assertEqual([d[0] for d in home.door_list(u)], ["letters", "write"])
+        self.assertEqual([d[0] for d in home.door_list(u)], ["write", "letters"])
 
     def test_a_door_not_open_yet_says_so(self):
         from glassine_hwsamples import home
@@ -343,6 +371,32 @@ class Decorations(unittest.TestCase):
                         elif px[3]:
                             lum = (px[0] + px[1] + px[2]) / 3.0 + (255 - px[3])      # (premultiplied: seen on white)
                             self.assertGreater(lum, 200, (voice, place, x, y))   # a light tone
+
+    def test_each_door_has_its_own_watermark_inside_its_tile_and_light(self):
+        """FR-006c: a mark that shows what the door is for, not the same mark on every tile"""
+        import hashlib
+        for voice in VOICES:
+            k = U.Look(voice)
+            digests = {}
+            for did in ("neat", "letters", "see", "write"):
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 300, 200)
+                cr = cairo.Context(surf)
+                drew = DC.door_mark(cr, k, did, 40, 30, 220, 140, 12)
+                surf.flush()
+                data, st = surf.get_data(), surf.get_stride()
+                if not drew:
+                    self.assertEqual(set(bytes(data)), {0}, (voice, did))
+                    continue
+                digests[did] = hashlib.sha1(bytes(data)).hexdigest()
+                for y in range(200):
+                    for x in range(300):
+                        px = data[y * st + x * 4: y * st + x * 4 + 4]
+                        if not (40 <= x < 260 and 30 <= y < 170):
+                            self.assertEqual(px, b"\x00\x00\x00\x00", (voice, did, x, y))
+                        elif px[3]:
+                            self.assertGreater((px[0] + px[1] + px[2]) / 3.0 + (255 - px[3]), 200, (voice, did, x, y))
+            self.assertEqual(len(set(digests.values())), len(digests), voice)       # four different marks (or none)
+            self.assertIn(len(digests), (0, 4), voice)
 
     def test_decorations_are_never_touch_targets(self):
         for voice in VOICES:

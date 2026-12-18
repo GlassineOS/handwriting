@@ -83,7 +83,7 @@ declining adds none of them, and the offer can be taken up later from the Contri
 
 ### Scenario 7 – Someone else writes (Priority: P1)
 
-**Given** the owner's session is open, **When** the owner chooses "Someone else writes" and
+**Given** the owner's session is open, **When** the owner opens "Other writers" in the workshop and
 names a new writer or picks one from the list of writers, **Then** the app shows that
 writer's session, with their name in the header, their own prompts, samples and
 contribution, and nothing of the owner's. A new writer first gets the short introduction:
@@ -194,7 +194,7 @@ export them as one file in the sample format; nothing leaves the device otherwis
   - **Write**: the prompt, the writing area and the choice of prompt set (Scenarios 1, 2
     and 4). It teaches the recognizer only.
   - **Autograph**: opens on the font page; below it, rows open the careful samples and
-    picks that teach it and Neaten my writing (spec 003 FR-042).
+    picks that teach it and the Write page (spec 003 FR-042).
   - **Learn**: the adaptation, its progress and the version before (Scenario 3), with two
     pages beneath it: **Samples**, the sample view (Scenario 6), and **Coverage**, the
     samples per character the recognizer has seen (Scenario 4). Each opens from Learn and
@@ -287,14 +287,14 @@ export them as one file in the sample format; nothing leaves the device otherwis
   keeps the prompted samples the writer keeps, since they exist only for that writer's review
   and contribution.
 - **FR-018**: What a guest session offers: two tabs, Write and Contribute (FR-026). Write
-  has the shipped prompt sets, including "Write it your best" (spec 003 Scenario 1), whose
+  has the shipped prompt sets, including "Write it as well as you can" (spec 003 Scenario 1), whose
   marks travel with a contribution, and prompt choice (FR-004) by the writer's own coverage
   and the base model's errors on their samples; Contribute (Scenario 5) has their own
   licence, contributor number and earlier-samples offer, of their own samples only, and
   "Your samples", the sample view of their own samples (Scenario 6): look at one, delete it,
   erase all and export, with no import. Counts are today's and the total. Not offered: the
   Autograph and Learn tabs, so neither Coverage, Adapt and the learning progress, nor the
-  font, "Which one is nicer?", "Which one did you write?" (spec 009) and Neaten my writing; and no own word list. A font is
+  font, "Which one is nicer?", "Which one did you write?" (spec 009) and the Write page; and no own word list. A font is
   installed for the whole account and neatening works on the account's pen ink, so either
   would put the guest's hand into the owner's apps; an adaptation or a letter model of a
   guest's samples would serve no one on this device and cost power; the own word list is a

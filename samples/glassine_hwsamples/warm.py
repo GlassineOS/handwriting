@@ -64,77 +64,98 @@ def number_word(n):
 PARTS = ("morning", "day", "evening", "night")
 AWAY = ("again", "back", "longer")          # today before, a few days, a long while
 GREET = {
-    ("morning", "again"): ("Good morning. The page is ready whenever you are.",
-                           "Good morning. Take it slowly, there is no hurry here."),
-    ("day", "again"): ("Hello again. A clean sheet is waiting, whenever you like.",
-                       "Welcome back. Pen in hand, or not yet, either is fine."),
-    ("evening", "again"): ("Good evening. A quiet moment with a pen, if you would like one.",
-                           "Good to see you this evening. The page is ready."),
-    ("night", "again"): ("The page does not mind the hour. Take what you like of it.",
-                         "A late hello. The page is ready, the pace is yours."),
-    ("morning", "back"): ("Good morning, and welcome back. It is nice to see you here.",
-                          "Good morning. The page kept your place, and there is no hurry."),
-    ("day", "back"): ("Welcome back. It is nice to see you here.",
-                      "Hello, and welcome back. The page has been waiting, quite happily."),
-    ("evening", "back"): ("Good evening, and welcome back. Settle in.",
-                          "Welcome back this evening. Nothing is due, everything is ready."),
-    ("night", "back"): ("Welcome back. The night is a good time for a pen.",
-                        "Hello again. A quiet hour, and the page to go with it."),
-    ("morning", "longer"): ("Good morning, and welcome back. It has been a while, and that is quite all right.",
-                            "A good morning to you. Nothing has gone anywhere."),
-    ("day", "longer"): ("Welcome back. It has been a while, and that is quite all right.",
-                        "Hello, it is lovely to see you. Everything is where you left it."),
-    ("evening", "longer"): ("Good evening, and welcome back. It has been a while; the page does not mind.",
-                            "Welcome back. Take your time, nothing is waiting on you."),
-    ("night", "longer"): ("Welcome back. It has been a while; the page is as glad as ever.",
-                          "Hello again. A calm hour to start with."),
+    ("morning", "again"): ("Good morning. Write whenever you like.",
+                           "Good morning. There is no hurry."),
+    ("day", "again"): ("Hello again. Write whenever you like.",
+                       "Welcome back. Write now or later."),
+    ("evening", "again"): ("Good evening. Write something if you like.",
+                           "Good evening. Write something."),
+    ("night", "again"): ("Hello. Write whatever you like.",
+                         "Hello. Write at your own pace."),
+    ("morning", "back"): ("Good morning, and welcome back.",
+                          "Good morning. Everything is where you left it."),
+    ("day", "back"): ("Welcome back.",
+                      "Hello, and welcome back."),
+    ("evening", "back"): ("Good evening, and welcome back.",
+                          "Welcome back. Nothing is due."),
+    ("night", "back"): ("Welcome back. Write something tonight.",
+                        "Hello again. Write something."),
+    ("morning", "longer"): ("Good morning, and welcome back. It has been a while.",
+                            "Good morning. Everything is still here."),
+    ("day", "longer"): ("Welcome back. It has been a while.",
+                        "Hello. Everything is where you left it."),
+    ("evening", "longer"): ("Good evening, and welcome back. It has been a while.",
+                            "Welcome back. Nothing is waiting on you."),
+    ("night", "longer"): ("Welcome back. It has been a while.",
+                          "Hello again."),
 }
-FIRST = ("Welcome. This is a place for your handwriting, to play with at your own pace.",
-         "Welcome. Pen in hand, whenever you like, and nothing is asked of you.")
-GUEST = ("Welcome. A page is ready, and you can write whatever you like.",
-         "Hello. There is a page for you, whenever you are ready.")
+FIRST = ("Welcome. Write a little, whenever you like.",
+         "Welcome. Pick up the pen when you like.")
+GUEST = ("Welcome. Write whatever you like.",
+         "Hello. Write whenever you are ready.")
 
 # the open invitations: id, door, text, reason. The doors do not rotate; the invitation does
 OPEN = (
-    ("neat", "neat", "Neaten a few lines?", "Write anything at all, and see it come back neat, and still yours."),
-    ("write", "write", "Want to write something?", "A line of verse, a tongue twister or an open page, just for the pleasure."),
-    ("see", "see", "See some words in your own hand?", "Write anything, and it appears in your own hand, with a choice or two to put it right."),
-    ("nicer", "nicer", "Which of your letters looks nicer?", "Two of your own, side by side. Tap the one you like."),
+    ("neat", "write", "Neaten a few lines?", "Write anything and see it neatened, still in your hand."),
+    ("write", "prompt", "Want to write a few lines?", "A line of verse, a tongue twister or a blank page."),
+    ("see", "hand", "See some words in your hand?", "Write anything and see it in your hand. You can fix what it got wrong."),
+    ("nicer", "nicer", "Which of your letters looks better?", "Two of yours side by side. Tap the one you like."),
 )
 FIRST_OPEN = ("neat", "write")              # before there is anything of theirs (edge case: first visit)
-NEED = "{chars} {verb} still shy. Want to write {them} together?"
-NEED_REASON = "A few slow ones are plenty, and the tablet reads them better afterwards."
+NEED = "You haven’t written {chars} much. Want to write {them} now?"
+NEED_REASON = "A few slow ones are enough. The tablet reads you better after."
 NEED_ID = "need"
+
+# the Write page's strength steps (FR-006): id, name, the neatening strength (None: not neatened / drawn in the hand)
+WRITE_STEPS = ("original", "light", "medium", "strong", "neatest", "hand")
+WRITE_STEP_NAMES = {"original": "Original", "light": "Light", "medium": "Medium", "strong": "Strong",
+                    "neatest": "Neatest", "hand": "In my hand"}
+WRITE_STRENGTH = {"light": 0.25, "medium": 0.5, "strong": 0.75, "neatest": 1.0}
 
 # the doors, in order (FR-004): id, name, the short human phrase behind it, what it will hold
 DOORS = (
-    ("neat", "Neaten my writing", "Write anything, and see it neat", "Write anything, and it comes back neat."),
-    ("letters", "My letters", "Your alphabet, in your hand", "My letters grows as you write."),
-    ("see", "See it in my hand", "Any text, as if you wrote it", "Any text, set in your own hand."),
-    ("write", "Write something", "A line, a rhyme, an open page", "A line, a rhyme or an open page."),
+    ("write", "Write", "Neat, or in your own hand", "Write anything and see it neatened."),
+    ("letters", "My letters", "Your alphabet, letter by letter", "Your letters, once you have written them."),
 )
-DOOR_NEEDS = {"letters": "letters", "see": "font"}      # what a door needs from the device, else it says what it will do
+DOOR_NEEDS = {"letters": "letters"}      # what a door needs from the device, else it says what it will do
 
-QUIET = "What you write stays on this device. Nothing leaves it unless you choose to contribute."
-LEARN_ONCE = ("What you write may teach this device to read you better and to write in your hand. "
-              "You can remove any of it in the workshop.")
-NOLEARN_ONCE = "This device is not keeping what you write right now. You can still write and neaten."
+QUIET = "What you write stays on this tablet. Nothing leaves it unless you contribute."
+LEARN_ONCE = ("What you write helps this tablet read you and write like you. You can delete it in the workshop.")
+NOLEARN_ONCE = "Nothing you write is saved right now. You can still write and neaten."
 
 # My letters (spec 011 FR-009, FR-031, FR-034, FR-035): the writing pages and the overview
-LETTERS_NOLEARN = "This device is not keeping what you write right now, so your letters can’t be kept. They stay on this page while you write."
+LETTERS_NOLEARN = "Nothing you write is saved right now, so your letters are not kept. They stay on this page only while you write."
 LETTERS_SUB = "Three times each, as you always write"
-LETTERS_ALL_SUB = "Faint ones are still to write"
-LETTERS_ALL_SUB_FULL = "Your alphabet, all in your hand"
+LETTERS_ALL_SUB = "Faint letters still need writing"
+LETTERS_ALL_SUB_FULL = "Your whole alphabet"
 LETTERS_ALL_HINT = "Tap a letter to write it, or to write it again."
 LETTERS_ALL_HINT_FULL = "Tap a letter to write it again."
-LETTERS_OPENED = "Your whole alphabet is in your hand. “See it in my hand” and “Write something” are open now."
-LETTERS_LOADING = "Your letters are coming…"
+LETTERS_OPENED = "You have written the whole alphabet. “In my hand” and the prompts are now open."
+LETTERS_LOADING = "Loading your letters…"
 
 # notes
-NOTE_RECOGNIZER = "It slips {gain} less on your writing now."
-NOTE_LETTERS_NEW = "New letters in your own hand are in your font."
-NOTE_LETTERS_CHANGED = "A version you chose now sets how these letters look in your font."
-NOTE_LETTERS_BOTH = "Your font took in new letters, and some of your chosen versions."
+NOTE_RECOGNIZER = "It now misreads {gain} less often."
+NOTE_LETTERS_NEW = "Your font now has your new letters."
+NOTE_LETTERS_CHANGED = "Your font now uses the versions you picked."
+NOTE_LETTERS_BOTH = "Your font now has your new letters and the versions you picked."
+
+
+LEARN_OFF = "Nothing is learned (learning is off)."
+
+
+def learn_line(plan, has_ink=True, guest=False):
+    """the line under the strip (FR-020): what will be learned from the page, in plain words. plan: play.plan()"""
+    if plan.get("off"):
+        return LEARN_OFF
+    n, s = plan.get("learn", 0), plan.get("skip", 0)
+    if not has_ink:
+        return "Nothing written yet."
+    verb = "Keeps" if guest else "Learns"
+    out = ["%s %d word%s." % (verb, n, "" if n == 1 else "s") if n else
+           ("Nothing to keep yet." if guest else "Nothing to learn yet.")]
+    if s:
+        out.append("%d unsure word%s skipped." % (s, " is" if s == 1 else "s are"))
+    return " ".join(out)
 
 
 def gain_phrase(before, after):
@@ -151,7 +172,7 @@ def gain_phrase(before, after):
     if k > GAIN_MIN_IN:
         return None
     if k <= 1:
-        return "nearly every slip"
+        return "nearly everything"
     return "about one letter in %s" % number_word(k)
 
 
@@ -191,6 +212,7 @@ class WarmState:
         self.auto_adapt = True          # FR-028
         self.last_auto = 0.0
         self.told = []                  # "learn", "nolearn": said once
+        self.write_step = "medium"      # the Write page's last strength step (FR-006)
         if path:
             self._load()
 
@@ -216,6 +238,8 @@ class WarmState:
             self.auto_adapt = bool(d.get("auto_adapt", True))
             self.last_auto = float(d.get("last_auto", 0))
             self.told = [str(x) for x in d.get("told", [])]
+            ws = d.get("write_step")
+            self.write_step = ws if ws in WRITE_STEPS else "medium"
         except (TypeError, ValueError, KeyError, AttributeError):
             path, self.path = self.path, None
             self.__init__(None)
@@ -227,7 +251,8 @@ class WarmState:
         d = {"last_open": self.last_open, "last_greeting": self.last_greeting, "last_invite": self.last_invite,
              "seen_adapt": self.seen_adapt, "font_sigs": self.font_sigs, "notes": [n.as_json() for n in self.notes],
              "log": self.log[:LOG_KEEP], "needs": self.needs, "needs_on": self.needs_on,
-             "auto_adapt": self.auto_adapt, "last_auto": self.last_auto, "told": self.told}
+             "auto_adapt": self.auto_adapt, "last_auto": self.last_auto, "told": self.told,
+             "write_step": self.write_step}
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
         tmp = self.path + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -403,12 +428,12 @@ def door_hint(door_id, have):
 
 PROMPT_KINDS = ("copy", "twister", "word", "list", "slow", "open")
 # what each kind asks, in words (the text of a copy or twister is the line itself)
-ASK = {"copy": "Copy this out, at your own pace.",
-       "twister": "A tongue twister to write out.",
-       "word": "Make up what it could mean.",
-       "list": "Make a little list.",
-       "slow": "Write these as slowly as you like.",
-       "open": "An open sheet. Write or draw whatever you like."}
+ASK = {"copy": "Copy this out.",
+       "twister": "Write out this tongue twister.",
+       "word": "Write what you think it means.",
+       "list": "Write a short list.",
+       "slow": "Write these slowly.",
+       "open": "A blank sheet. Write or draw anything."}
 OPEN_PROMPT = ("open", "")
 
 

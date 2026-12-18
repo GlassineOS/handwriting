@@ -2399,7 +2399,7 @@ class Guests(Case):
         u.refresh()
         self.settle(u, lambda: u.samples)
         u.ask_erase_all()
-        self.assertIn("Other writers’ samples are kept.", u.confirm[1])
+        self.assertIn("Other writers’ samples are not touched.", u.confirm[1])
         u.confirm[3]()
         self.settle(u, lambda: not u.samples)
         self.assertEqual(self.e.cli.samples(), [])
@@ -3658,7 +3658,7 @@ class Drawn(unittest.TestCase):
             else:
                 self.assertEqual(len(taps(u, size).boxes), upd + 1)      # Update is on
             self.assertEqual(pages.font_status_line(u, pages.font_mode(u)),
-                             "Version 3. Update puts the new nib angle in it.")
+                             "Version 3. Update applies the new nib angle.")
         # the demo screens of the styles
         for s, st in (("font.style-calligraphy", "calligraphy"), ("font.style-brush", "brush")):
             self.assertEqual(ui.demo(s).font_style, st)

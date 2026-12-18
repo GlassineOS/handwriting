@@ -1269,7 +1269,7 @@ class Pages(PagesBase):
                 self.U.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 702, 936)), u, 702, 936)
         # nothing of the owner's other doors opens from it
         shown = []
-        for x in ("See it in my hand", "Which one is nicer?", "Write your best"):
+        for x in ("In my hand", "Which one is nicer?", "Write your best"):
             self.assertFalse(u.pick_ready())
         u.finish()
         self.assertFalse(u.guest)
