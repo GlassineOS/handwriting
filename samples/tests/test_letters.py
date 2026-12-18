@@ -1094,7 +1094,7 @@ class Pages(PagesBase):
         u.letters_store()
         self.settle(u)
         self.assertEqual(self.e.rec.list(), [])
-        self.assertIn("can’t be kept", u.lb["note"])
+        self.assertIn("not kept", u.lb["note"])
         said = u.lb["note"]
         u.lb["note"] = ""
         u.letters_store()
