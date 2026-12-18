@@ -320,6 +320,7 @@ class UI:
         self.see_seq = 0                # counts the strokes begun: a round made before the last one is stale (spec 008 FR-008)
         self.see_busy = False
         self.see_again = None           # the payload to read once the running call is done
+        self.see_sig = None             # what the last reading was of (see_read): the same ink is not read twice
         self.neat_report = []           # play.line_report() of the page as last read: what settle would keep from
         self.hand_hint = False          # the redraw switch was tapped before the alphabet was full: the strip says what opens it
         self.see_typing = False         # the on-screen keyboard's field is open (only its own control opens it)
@@ -1050,9 +1051,14 @@ class UI:
             return
         if self.see_nt is None:
             self.see_nt = N.Neat(self.rec, "en" if self.unread() else self.state.lang, N.SEE_SESSION)
+        st = payload[0]
+        sig = (self.see_gen, self.see_seq, self.see_base, self.see_absorbed, payload[2], len(st), tuple(len(x) for x in st[-3:]))
+        if sig == self.see_sig:
+            return                  # the same ink as the last reading: the pen service reports more than new strokes
         if self.see_busy:
             self.see_again = payload
             return
+        self.see_sig = sig
         self.see_busy = True
         nt, gen, seq, base = self.see_nt, self.see_gen, self.see_seq, self.see_base
         strokes, units, area = payload
