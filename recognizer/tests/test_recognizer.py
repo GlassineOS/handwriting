@@ -2316,6 +2316,54 @@ class Adaptation(unittest.TestCase):
         self.env.run("samples", "erase")
         self.assertFalse(cur.exists())
 
+    def gate_fields(self):
+        """the keep rule's tail of the newest log line: (words of what decided, text in use, text new,
+        single characters in use, single characters new)"""
+        last = [x for x in (self.env.store / "adaptation" / "en" / "log").read_text().split("\n") if x][-1].split(" ")
+        g = last.index("gate")
+        lone = last.index("lone")
+        return last[g + 1:last.index("text")], *map(float, last[last.index("text") + 1:last.index("text") + 3]), *map(float, last[lone + 1:lone + 3])
+
+    def test_starts_from_the_head_in_use_and_keeps_best(self):
+        """a new head starts from the head in use (a tiny step leaves it as it was; from the
+        base it would be the base's error again); the first kept head is also `best`; with too few
+        held-back characters of a kind the plain rule decides"""
+        cur = self.env.store / "adaptation" / "en" / "current"
+        best = self.env.store / "adaptation" / "en" / "best"
+        self.teach(150)
+        self.assertIn("kept", self.env.run("adapt", *self.ARGS).stdout)
+        self.assertEqual(best.read_bytes(), cur.read_bytes())
+        why, tuse, tnew, luse, lnew = self.gate_fields()
+        self.assertEqual(why, ["plain", "ok"])
+        self.assertLess(lnew, 0.5)
+        self.teach(40)
+        self.env.run("adapt", "-f", "--min-train", "20", "--min-held", "5", "--epochs", "2", "--lr", "1e-9")
+        why, tuse, tnew, luse, lnew = self.gate_fields()
+        self.assertEqual(why, ["plain", "no-gain"])
+        self.assertAlmostEqual(luse, lnew, places=3)        # from the head in use, not from the base
+        self.assertLess(luse, 0.5)
+
+    def test_keep_rule_parts(self):
+        """with enough held-back text and single characters the rule judges them apart (spec 001
+        FR-009); here the counts that make a part judged are lowered"""
+        self.env.env["GLASSINE_HANDWRITING_KEEP_MIN"] = "5,5,5"
+        c = self.env.start("-i", "0")
+        c.ask("hello", "1", "org.example.keyboard")
+        for i in range(160):
+            two = i % 2
+            c.ask("begin", "s", "en", "normal", "device:10", "")
+            word = "ol" if two else "xz"[i // 2 % 2]
+            for ch in word:
+                for q in shapes(ch, self.rng):
+                    c.ask("stroke", "s", q)
+            self.assertEqual(c.ask("confirm", "s", "prompted", word, "keep")[2], "ok")
+        c.close()
+        out = self.env.run("adapt", *self.ARGS, check=False)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        why, tuse, tnew, luse, lnew = self.gate_fields()
+        self.assertEqual(why[0], "rule", why)
+        self.assertLessEqual(tnew, 1.0)
+
     def test_calibrated(self):
         """a new head carries its temperature (gha byte 52, FR-022); one made before
         calibration gets one at the next run with nothing new, nothing else in it changed;
