@@ -67,6 +67,8 @@ class _Run:
         self.group = None
         self.foot = None                # probe: what the foot draws
         self.over = False
+        self.strict = False
+        self.px = None                  # probe: where the pager goes, if not at the page's gutter
         self.boxes = []                 # probe: the body's tap targets
 
 
@@ -87,13 +89,15 @@ def body(cr, y):
     return y
 
 
-def foot(cr, y=None):
+def foot(cr, y=None, strict=False):
     """the body ends; what follows is the foot, drawn from y down (None: the region's end),
-    or a dialog over the page"""
+    or a dialog over the page. strict: the body is split where it runs into the foot at any size
+    (a page whose foot is fixed to the window's bottom, spec 011 FR-006b), not only above Default"""
     r = _run[0]
     if r is None or not r.open:
         return
     r.open = False
+    r.strict = strict
     if y is not None:
         r.ft = y
     if r.mode == "probe":
@@ -102,6 +106,14 @@ def foot(cr, y=None):
         r.foot = True
     else:
         cr.restore()
+
+
+def pager_at(x):
+    """the pager of the region being split goes at x (a page whose body is a panel beside other things, not
+    the page's left edge)"""
+    r = _run[0]
+    if r is not None and r.mode == "probe":
+        r.px = x
 
 
 def over(cr):
@@ -163,8 +175,8 @@ def least(draw, h):
 
 
 class Plan:
-    def __init__(self, y0, ft, slices):
-        self.y0, self.ft, self.slices = y0, ft, slices
+    def __init__(self, y0, ft, slices, px=None):
+        self.y0, self.ft, self.slices, self.px = y0, ft, slices, px
 
 
 def plan(draw, w, h):
@@ -187,11 +199,12 @@ def plan(draw, w, h):
     x, y, ew, eh = r.group.get_surface().ink_extents()
     end = y + eh
     limit = h                           # the body may reach the foot's first ink (larger than Default)
-    if r.foot is not None and larger():
+    if r.foot is not None:
         fx, fy, fw, fh = r.foot.get_surface().ink_extents()
         if fh > 0:
             limit = min(limit, fy)
-    if eh <= 0 or end <= limit + SLACK:
+    tap_end = max((by + bh for by, bh in r.boxes), default=0)      # (a tap target into the foot is a body that doesn't fit)
+    if (eh <= 0 or end <= limit + SLACK) and tap_end <= limit + 1:
         return None
     avail = int(math.floor(r.ft - r.y0 - ROW))
     if avail < 2 * BTN_H:
@@ -235,7 +248,7 @@ def plan(draw, w, h):
     slices.append((y0 + s, y0 + total))
     if len(slices) < 2:
         return None
-    return Plan(y0, r.ft, slices)
+    return Plan(y0, r.ft, slices, r.px)
 
 
 def draw_page(cr, hits, h, p, k, draw):

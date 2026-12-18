@@ -3672,6 +3672,11 @@ RESERVE = 160          # room under the prompt for the last sample or the failed
 AREA_MIN = 200         # the writing area's least height: the parts around it are split in pages instead
 
 
+def area_min(H):
+    """the writing area's least height in a window H high: a third of it (spec 011 FR-006a, FR-006b), and AREA_MIN"""
+    return max(AREA_MIN, int(math.ceil(H / 3.0)))
+
+
 def _probe():
     return cairo.Context(cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None))
 
@@ -3753,8 +3758,8 @@ def layout(ui, W, H, canvas=None):
         return out
     pages.LAND[0] = False
     th, bh = top_height(ui, W), bottom_height(ui, W, canvas)
-    room = H - AREA_MIN
-    if th + bh > room and PG.larger():  # the writing area keeps its least: the parts are split (pages.paged; at Default as designed)
+    room = H - area_min(H)
+    if th + bh > room:                  # the writing area keeps its least at any size: the parts are split (pages.paged)
         th, bh = part_heights(ui, W, th, bh, room, canvas)
     return {"top": (0, 0, W, th), "area": (0, th, W, H - th - bh), "bottom": (0, H - bh, W, bh)}
 

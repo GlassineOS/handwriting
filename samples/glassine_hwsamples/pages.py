@@ -1013,7 +1013,7 @@ def _paged(cr, ui, hits, w, h, name, draw, p):
     def go(d):
         ui.flow[name] = (v, max(0, min(n - 1, k + d)), n)
         ui.redraw()
-    pager(cr, ui, hits, PAD, p.ft - PG.ROW + PG.GAP, k, n, go)
+    pager(cr, ui, hits, PAD if p.px is None else p.px, p.ft - PG.ROW + PG.GAP, k, n, go)
     return out
 
 
@@ -2584,6 +2584,7 @@ def alphabet_page(cr, ui, hits, w, h):
     if sh:
         if land:
             px = x + lw_ + 16
+            PG.pager_at(px + 16)
             char_sheet(cr, ui, hits, w, h, box=(px, top + SHEET_M, w - px - PAD, h - top - 2 * SHEET_M))
         else:
             char_sheet(cr, ui, hits, w, h, box=(SHEET_M, y, w - 2 * SHEET_M, h - y - SHEET_M))

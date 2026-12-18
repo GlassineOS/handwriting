@@ -216,7 +216,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 - **FR-001**: The app opens on home, which has: a greeting, at most one invitation, the doors (FR-004)
   and, apart and quiet, the way to the workshop and the line of FR-029. It has no count, chart,
   table, error rate, coverage figure or setting. A waiting note (FR-021 to FR-026) appears on home,
-  one at a time.
+  one at a time. Home may carry the voice's decorations (FR-006c).
 - **FR-002**: The greeting is a sentence or two in a warm, plain voice: welcoming, caring,
   unhurried, with no sales manner. It varies with the time of day and with how long the person has
   been away, from a shipped set of wordings in each language the app is shown in. It never mentions
@@ -228,10 +228,11 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   down with "Not now" (FR-023). When nothing is pressing, it is a pleasant open one ("Neaten a few
   lines?").
 - **FR-004**: The doors are, in this order, **Neaten my writing**, **My letters**, **See it in my
-  hand** and **Write something**, each with a short human phrase saying what is behind it. A door
-  opens its play within one touch and leads back to home with one touch; a door that isn't open yet
-  (FR-032) says so in its phrase. No door is hidden behind a
-  menu or "More".
+  hand** and **Write something**. They are laid out as a grid of two columns of large tiles (one
+  column on a window too narrow for two), each tile a large icon of its own, the door's name and
+  one short human phrase saying what is behind it. A door opens its play within one touch and leads
+  back to home with one touch; a door that isn't open yet (FR-032) says so in its phrase. No door is
+  hidden behind a menu or "More". The whole tile is the touch target.
 - **FR-005**: The app has no tab bar. Home is the one place from which everything starts; the
   workshop (FR-027) is entered from it and leads back to it.
 
@@ -288,6 +289,34 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
 - **FR-012**: Every play can be left at any moment with nothing lost or owed, and has a visible way
   to skip its current step. Nothing in the app is timed, ranked or counted against the person, and only
   the alphabet (FR-032) has to come before something else.
+
+### How every page is laid out
+
+- **FR-006b**: Every page is built from the same three kinds of region, top to bottom: a **head** of
+  fixed height (the app's head and, on a page that is not home, the row with the way back), **fixed
+  controls** (rows of buttons whose number does not depend on the person's data), and exactly one
+  **flexible region**, which is the writing area on a writing page or the page's body on any other.
+  The flexible region takes whatever height the window has left after the fixed regions, and the
+  window never takes it from the content: what appears or disappears later (the suggestion strip, the
+  unsure words, a message, a note, a long prompt) is drawn in a slot of a fixed size or inside its
+  own region's budget, never above or below the window. A slot shows what fits in its size and the
+  rest behind a "more" control that turns its pages. A body longer than its region is shown in pages
+  (the page's place and the way to the others stay on screen), as at a larger text size. On a
+  window of the least supported size (a portrait window of 640 × 800 and a turned one of 936 × 650
+  design pixels), on every page and in every state, nothing is drawn outside the window, no touch
+  target lies partly or wholly outside it, no two touch targets overlap, and the writing area keeps
+  its least height (a third of the window's height upright; on a turned window the larger part of
+  the width) with the longest prompt, the most unsure words and the most choices shown. The writing
+  area does not change size or place when choices, messages or notes appear and go.
+
+- **FR-006c**: The pages carry the decorations of the voice in use (GlassineOS UI): a large faint
+  watermark in a surface's corner or centre, the voice's divider in place of a plain rule between
+  parts, the voice's fastener on the invitation, and an accent in an empty place on home. A decoration is
+  one flat light tone (no texture, no gradient, nothing that dithers on e-ink), sparse (at most one
+  watermark per surface and one accent per page), and drawn under the page's content and clipped to
+  its own surface, so that no text or touch target is covered by it and none lies outside it. A voice
+  that declines a decoration gets none. Decorations are never touch targets and never carry text or
+  information.
 
 ### Choosing and writing letters
 
@@ -459,6 +488,10 @@ people not involved in building the app.
 - **SC-010**: On recorded writing of people who join their letters, fewer shared strokes are divided in
   the wrong place with the person's own alphabet to compare with than without it, and at most 1 in 10
   (hand-checked divisions).
+- **SC-011**: On a window of the least supported size and of the usual sizes, upright and turned, in
+  every voice, every page in every state a host test can build (choices of the suggestion strip, unsure
+  words, messages, notes, the longest prompt and text) draws nothing outside the window, has no touch
+  target outside it or overlapping another, and keeps the writing area its least height (FR-006b).
 
 ## Assumptions
 

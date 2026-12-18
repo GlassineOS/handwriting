@@ -31,6 +31,7 @@ class Look(dict):
         s = g["scheme"]
         super().__init__(_resolve(VOICES[name], s))
         self.name = name
+        self.v = dict(g, name=name)       # the voice as glassine_ui draws its decorations
         self.sentence = name in ("white", "scrapbook")  # labels as sentences, not in small letters
         self.s = s
         self.ink, self.paper, self.sheet, self.soft = s["ink"], s["paper"], s["sheet"], s["ink-soft"]

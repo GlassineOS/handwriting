@@ -3227,7 +3227,7 @@ class GenKit(PagesBase):
 
     def test_row_on_the_font_page_and_not_for_a_guest(self):
         o = self.U.demo("font.current")
-        hits = self.paint(o)
+        hits = self.paint(o, (702, 1500))               # (a window tall enough to hold the page whole: a shorter one shows it in pages)
         self.assertIn(o.start_gen.__func__, [getattr(f, "__func__", None) for *_, f in hits.boxes])
         g = self.U.demo("guest.write")
         self.assertTrue(g.guest)
@@ -3626,7 +3626,8 @@ class Drawn(unittest.TestCase):
 
         def taps(u, size):
             return ui.paint(cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)), u, *size)
-        for size in ((702, 936), (1248, 702)):
+        # (upright: a window tall enough to hold the font page whole; a shorter one shows its parts in pages, FR-006b)
+        for size in ((702, 1500), (1248, 702)):
             u = ui.demo("font.installed")
             self.assertEqual(u.font_style, "regular")
             self.assertIn("in all three styles", pages.font_status_line(u, pages.font_mode(u)))

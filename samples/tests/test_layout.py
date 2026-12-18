@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Host acceptance of the layout rule (spec 011 FR-006b, FR-006c, SC-011): on every page, in every state a test
+can build, in each voice, upright and turned, on the least supported window and the usual ones,
+
+  * nothing is drawn outside the window,
+  * no touch target lies outside the window, and no two touch targets overlap,
+  * a writing page keeps its writing area its least height (a third of the window upright, the larger part of
+    the width turned) with the longest prompt, the most unsure words and the most choices shown,
+  * the writing area does not change size or place when choices, messages or notes appear and go,
+  * the decorations stay inside their surface and under the content (they are never touch targets).
+
+Synthetic data only.
+
+    python3 tests/test_layout.py        (needs GTK, cairo and glassine_ui, else it is skipped)"""
+
+import os
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+
+try:
+    import cairo
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from glassine_hwsamples import assist as AS, ui as U, warm as W, prompts as P, deco as DC
+except (ImportError, ValueError) as e:
+    raise unittest.SkipTest("no GTK, cairo or glassine_ui: %s" % e)
+
+MIN_UP, MIN_TURNED = (640, 800), (936, 650)               # the least supported window (spec 011 FR-006b)
+SIZES = (MIN_UP, MIN_TURNED, (702, 884), (702, 936), (936, 702), (1248, 702))
+VOICES = ("white", "editorial", "stationery", "scrapbook")
+TOL = 3                                                  # design px: a shadow's blur, a rounded edge
+LONG = "Meet me at the garden gate at ten, and bring the quiet zebra and the very long umbrella. " * 3
+
+
+def longest_prompts():
+    """the longest shipped prompt of each language, as a Write something sheet shows it"""
+    import shutil
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="hw-layout-models-"))
+    out = []
+    try:
+        for lang in ("en", "de"):
+            shutil.copytree(ROOT / "prompts" / lang, d / lang / "prompts")
+            got = W.load_prompts(lang, str(d))
+            if got:
+                out.append(max(got, key=lambda p: len(p[1])))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    return out
+
+
+def unsure(n, alts=4):
+    return [{"line": i, "text": "x", "words": ["trairnaaaaa", "bbbbbbbbb", "cc"],
+             "alts": ["train", "trains", "trainer", "terrain", "trainee", "trained"][:alts]} for i in range(n)]
+
+
+def choices(n):
+    return [AS.Choice("correct" if i < n // 2 else "predict", "choice%d" % i if i % 3 else "a-rather-long-choice-label",
+                      "t%d" % i) for i in range(n)]
+
+
+def state(screen, voice, how=None):
+    """the UI in a screen of the design, with a stress put on it"""
+    u = U.demo(screen, voice)
+    if how == "unsure":
+        u.neat_unsure = unsure(3)
+    elif how == "unsure-more":
+        u.neat_unsure = unsure(2, 6)
+        u.msg = "Something went wrong while neatening your writing; try again in a moment please. " * 2
+    elif how == "msg":
+        u.msg = "Something went wrong. " * 12
+    elif how == "note":
+        u.sheet_note = "A long note about what is kept. " * 12
+    elif how == "busy":
+        u.neat_busy = True
+    elif how == "orig":
+        u.neat_orig = True
+    elif how == "choices":
+        u.see_round = {"text": u.see_text, "choices": choices(14)}
+        u.msg = "A long message. " * 10
+    elif how == "long":
+        u.see_text = u.see_base = LONG
+        u.see_round = {"text": u.see_text, "choices": choices(8)}
+    elif how == "prompt":
+        kind, text = longest_prompts()[0]
+        u.play = {"kind": "something", "prompt": (kind, text)}
+    elif how == "prompt-de":
+        kind, text = longest_prompts()[-1]
+        u.play = {"kind": "something", "prompt": (kind, text)}
+    return u
+
+
+WRITING = {"play.neat": ("", "unsure", "unsure-more", "msg", "note", "busy", "orig"),
+           "play.unsure": ("", "unsure-more", "msg"),
+           "play.something": ("", "msg", "note", "prompt", "prompt-de", "orig"),
+           "play.verse": ("", "unsure", "prompt"),
+           "neat.write": ("", "unsure", "msg"), "neat.original": ("", "unsure"),
+           "see.hand": ("", "choices", "long", "msg"), "see.strip": ("", "choices", "long", "msg")}
+
+
+def probe(u, size):
+    """(ink extents or None when the page paints all of its window, hits) of one paint"""
+    rec = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+    hits = U.paint(cairo.Context(rec), u, *size)
+    # a dialog or a card that holds the window's touches first adds a box of the whole window: the page's own
+    # targets before it are covered, and only those after it are the ones a touch can reach
+    hits.modal = max([i + 1 for i, b in enumerate(hits.boxes) if (b[2], b[3]) == size] or [0])
+    x, y, w, h = rec.ink_extents()
+    ext = (x, y, x + w, y + h) if abs(x) < 1e6 and abs(w) < 1e6 else None
+    return ext, hits
+
+
+def overlap(a, b):
+    """how far two boxes (x, y, w, h, fn) lie into each other (x, y), or None when they are apart or one holds the
+    other (a card with a button on it: the later box is the one a touch finds)"""
+    ax, ay, aw, ah = a[:4]
+    bx, by, bw, bh = b[:4]
+    ox = min(ax + aw, bx + bw) - max(ax, bx)
+    oy = min(ay + ah, by + bh) - max(ay, by)
+    if ox <= TOL or oy <= TOL:
+        return None
+    inside = lambda i, o: o[0] - TOL <= i[0] and o[1] - TOL <= i[1] and i[0] + i[2] <= o[0] + o[2] + TOL and i[1] + i[3] <= o[1] + o[3] + TOL
+    if inside(a, b) or inside(b, a):
+        return None
+    return ox, oy
+
+
+def problems(u, size, tag):
+    """what is wrong with one paint of u in a window of size: [str]"""
+    ext, hits = probe(u, size)
+    W_, H_ = size
+    out = []
+    if ext and not (ext[0] >= -TOL and ext[1] >= -TOL and ext[2] <= W_ + TOL and ext[3] <= H_ + TOL):
+        out.append("%s: ink %s outside %s" % (tag, tuple(round(v) for v in ext), size))
+    boxes = [b for b in hits.boxes if (b[2], b[3]) != size]
+    mine = [b for b in hits.boxes[hits.modal:] if (b[2], b[3]) != size]      # (what a touch can reach)
+    for b in boxes:
+        if not (b[0] >= -TOL and b[1] >= -TOL and b[0] + b[2] <= W_ + TOL and b[1] + b[3] <= H_ + TOL):
+            out.append("%s: tap target %s outside %s" % (tag, tuple(round(v) for v in b[:4]), size))
+    for i, a in enumerate(mine):
+        for b in mine[i + 1:]:
+            o = overlap(a, b)
+            if o:
+                out.append("%s: tap targets %s and %s overlap by %s" % (
+                    tag, tuple(round(v) for v in a[:4]), tuple(round(v) for v in b[:4]), o))
+    return out
+
+
+class Collect:
+    """problems from many paints, reported together"""
+
+    def __init__(self):
+        self.out = []
+
+    def __call__(self, u, size, tag):
+        self.out += problems(u, size, tag)
+
+    def done(self, test):
+        test.assertEqual(self.out, [], "\n" + "\n".join(self.out[:40]) + ("\n… %d in all" % len(self.out)))
+
+
+def screens():
+    return list(dict.fromkeys(list(U.SCREENS) + list(U.WARM_SCREENS) + ["see.typing", "see.strip", "neat.write"]))
+
+
+class EveryPage(unittest.TestCase):
+    """FR-006b: every page of the design, in each voice's own sizes"""
+
+    def test_every_screen_fits_every_window(self):
+        check = Collect()
+        for sc in screens():
+            for size in SIZES:
+                u = U.demo(sc, "white")
+                check(u, size, "%s %s" % (sc, size))
+        check.done(self)
+
+    def test_the_warm_pages_in_every_voice(self):
+        check = Collect()
+        for voice in VOICES[1:]:
+            for sc in U.WARM_SCREENS:
+                for size in (MIN_UP, MIN_TURNED, (702, 884), (1248, 702)):
+                    check(U.demo(sc, voice), size, "%s %s %s" % (voice, sc, size))
+        check.done(self)
+
+    def test_the_writing_pages_in_every_state(self):
+        check = Collect()
+        for voice in ("white", "scrapbook"):
+            for sc, hows in WRITING.items():
+                for how in hows:
+                    for size in SIZES:
+                        check(state(sc, voice, how or None), size, "%s %s %s %s" % (voice, sc, how, size))
+        check.done(self)
+
+    def test_home_in_its_states(self):
+        check = Collect()
+        for sc in ("home.first", "home.quiet", "home.need", "home.note-recognizer", "home.note-letters", "home.guest"):
+            for voice in VOICES:
+                for size in SIZES:
+                    check(U.demo(sc, voice), size, "%s %s %s" % (voice, sc, size))
+        check.done(self)
+
+    def test_a_larger_text_still_fits(self):
+        check = Collect()
+        from glassine_ui import size as S, voices
+        try:
+            for sc in ("home.quiet", "home.need", "play.neat", "see.strip", "play.something", "workshop.entry"):
+                u = state(sc, "white", "unsure" if sc.startswith("play") else None)
+                S.set_voice_metrics(voices.voice("white"), S.mm_per_px(1.0, 0.0), 1.3)
+                check(u, (702, 936), "%s text 130%%" % sc)
+            check.done(self)
+        finally:
+            S.set_voice_metrics(voices.voice("white"), S.mm_per_px(1.0, 0.0), 1.0)
+
+
+class WritingArea(unittest.TestCase):
+    """FR-006a, FR-006b: the writing area keeps its least size, and keeps it as choices come and go"""
+
+    def area(self, u, size):
+        return U.layout(u, *size, U.Drawn(None))["area"]
+
+    def test_the_area_keeps_its_least_size(self):
+        for sc, hows in WRITING.items():
+            for how in hows:
+                for size in SIZES:
+                    u = state(sc, "white", how or None)
+                    x, y, w, h = self.area(u, size)
+                    if size[0] > size[1] * 1.1:
+                        self.assertGreaterEqual(w, size[0] * 0.5, (sc, how, size))
+                        self.assertGreaterEqual(h, size[1] * 0.5, (sc, how, size))
+                    else:
+                        self.assertGreaterEqual(h, size[1] / 3.0, (sc, how, size, h))
+
+    def test_the_area_does_not_move_when_choices_come_and_go(self):
+        for sc, hows in WRITING.items():
+            for size in SIZES:
+                base = self.area(state(sc, "white", None), size)
+                for how in hows:
+                    if how.startswith("prompt"):
+                        continue                          # another prompt is another page's top, not a late arrival
+                    self.assertEqual(self.area(state(sc, "white", how or None), size), base, (sc, how, size))
+
+    def test_the_longest_prompt_leaves_the_area_its_size(self):
+        for how in ("prompt", "prompt-de"):
+            for size in (MIN_UP, (702, 884)):
+                u = state("play.something", "white", how)
+                self.assertGreaterEqual(self.area(u, size)[3], size[1] / 3.0)
+
+    def test_no_part_is_split_on_the_usual_window_with_the_most_choices(self):
+        """what the slots hold never turns a part of the page into pages: the parts fit as they are"""
+        for sc, hows in WRITING.items():
+            for how in hows:
+                u = state(sc, "white", how or None)
+                lay = U.layout(u, 702, 884, U.Drawn(None))
+                if "top" in lay:
+                    self.assertEqual(lay["top"][3], U.top_height(u, 702), (sc, how))
+                    self.assertEqual(lay["bottom"][3], U.bottom_height(u, 702, U.Drawn(None)), (sc, how))
+
+
+class Slots(unittest.TestCase):
+    """the slots keep their height whatever they hold"""
+
+    def test_the_bottom_of_a_sheet_has_one_height(self):
+        for sc in ("play.neat", "play.something"):
+            hs = {U.bottom_height(state(sc, "white", how or None), 702) for how in WRITING[sc] if not how.startswith("prompt")}
+            self.assertEqual(len(hs), 1, (sc, hs))
+
+    def test_the_bottom_of_see_has_one_height(self):
+        hs = {U.bottom_height(state("see.hand", "white", how or None), 702) for how in WRITING["see.hand"]}
+        self.assertEqual(len(hs), 1, hs)
+
+
+class Doors(unittest.TestCase):
+    """FR-004: the doors are a grid of two columns of large tiles"""
+
+    def test_two_columns_of_tiles_each_a_touch_target(self):
+        from glassine_hwsamples import home
+        for size in ((702, 884), (640, 800), (936, 702)):
+            u = U.demo("home.quiet", "white")
+            ext, hits = probe(u, size)
+            tiles = [b for b in hits.boxes if b[3] >= home.TILE_MIN - 1 and 200 < b[2] < size[0] / 2]
+            self.assertEqual(len(tiles), 4, (size, tiles))
+            xs = sorted({round(b[0]) for b in tiles})
+            self.assertEqual(len(xs), 2, (size, xs))
+            for b in tiles:
+                self.assertGreaterEqual(b[3], home.TILE_MIN - 1)
+
+    def test_a_guest_has_the_doors_a_guest_may_open(self):
+        from glassine_hwsamples import home
+        u = U.demo("home.guest", "white")
+        self.assertEqual([d[0] for d in home.door_list(u)], ["letters", "write"])
+
+    def test_a_door_not_open_yet_says_so(self):
+        from glassine_hwsamples import home
+        u = U.demo("home.first", "white")
+        have = u.door_ready()
+        shown = {d[0]: d[2] for d in home.door_list(u)}
+        for did, name, phrase, empty in W.DOORS:
+            if not have.get(did, True):
+                self.assertEqual(shown[did], empty)
+
+
+class Decorations(unittest.TestCase):
+    """FR-006c: flat, light, under the content, inside their surface"""
+
+    def test_a_watermark_stays_inside_its_surface_and_is_light(self):
+        for voice in VOICES:
+            k = U.Look(voice)
+            for place in ("corner", "centre"):
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 300, 200)
+                cr = cairo.Context(surf)
+                cr.rectangle(40, 30, 220, 140)
+                cr.clip()
+                DC.watermark(cr, k, place, 40, 30, 220, 140, 12)
+                surf.flush()
+                data, st = surf.get_data(), surf.get_stride()
+                for y in range(200):
+                    for x in range(300):
+                        px = data[y * st + x * 4: y * st + x * 4 + 4]
+                        if not (40 <= x < 260 and 30 <= y < 170):
+                            self.assertEqual(px, b"\x00\x00\x00\x00", (voice, place, x, y))
+                        elif px[3]:
+                            lum = (px[0] + px[1] + px[2]) / 3.0 + (255 - px[3])      # (premultiplied: seen on white)
+                            self.assertGreater(lum, 200, (voice, place, x, y))   # a light tone
+
+    def test_decorations_are_never_touch_targets(self):
+        for voice in VOICES:
+            u = U.demo("home.need", voice)
+            ext, hits = probe(u, (702, 884))
+            for b in hits.boxes:
+                self.assertFalse(getattr(b[4], "__name__", "") in ("accent", "watermark", "divider"))
+
+    def test_home_carries_decorations_in_the_voices_that_have_them(self):
+        k = U.Look("editorial")
+        self.assertTrue(DC.watermark(cairo.Context(cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)), k, "corner", 0, 0, 300, 200))
+
+
+if __name__ == "__main__":
+    unittest.main()
