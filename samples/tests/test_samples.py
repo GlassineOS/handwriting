@@ -3783,6 +3783,7 @@ class Split(unittest.TestCase):
     glassine_ui)"""
     PANEL = 8.943
     SIZES = ((1404, 1768), (1872, 1300))      # the window on the panel, upright and turned (below the bar)
+    FIXED_FOOT = ("guest.contribute-off", "donate.off")
 
     def setUp(self):
         try:
@@ -3940,6 +3941,8 @@ class Split(unittest.TestCase):
                         if key in out[0][1]:
                             self.ink(draw)
                             end, _ = self.ink(draw)
+                            if s in self.FIXED_FOOT:      # (their foot is fixed to the window's bottom: the body is split where it
+                                continue                  # runs into it, however much of the window it fills, FR-006b)
                             self.assertGreater(end, h + self.PG.SLACK, (voice, px, s, name))
                     restore()
 

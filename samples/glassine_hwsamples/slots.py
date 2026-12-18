@@ -89,6 +89,11 @@ class Chips:
         self.state[self.key] = (self.sig, (self.at + 1) % max(1, self.n))
         self.ui.redraw()
 
+    def turner(self):
+        """what a tap on the control does, the same across repaints (a function of the page's state, not of this object)"""
+        return lambda state=self.state, key=self.key, sig=self.sig, at=self.at, n=self.n, ui=self.ui: (
+            state.__setitem__(key, (sig, (at + 1) % max(1, n))), ui.redraw())
+
     def draw(self, cr, hits, x, y):
         k = self.k
         x0 = x
@@ -99,5 +104,5 @@ class Chips:
             x += btn(cr, k, hits, x, y, it[0], it[1], pri=bool(it[2]), icon_name=ic, w=bw, fit=True) + GAP
         if self.n > 1:
             label = "%d/%d" % (self.at + 1, self.n)
-            btn(cr, k, hits, x0 + self.w - self.more_w, y, label, self.turn, icon_name="chevron_right", icon_after=True,
+            btn(cr, k, hits, x0 + self.w - self.more_w, y, label, self.turner(), icon_name="chevron_right", icon_after=True,
                 w=self.more_w)

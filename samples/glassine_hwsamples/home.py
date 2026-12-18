@@ -579,7 +579,7 @@ def letters_page(cr, ui, hits, w, h):
     y += 8
     fy = max(y + 120, h - fh)
     letters_overview(cr, ui, hits, PAD, y, w - 2 * PAD, fy - y - 4)
-    PG.foot(cr, fy)                                  # the foot stays; a large text splits the overview's body in pages
+    PG.foot(cr, fy, strict=True)                     # the foot stays; a large text splits the overview's body in pages
     return letters_footer(cr, ui, hits, w, fy, hint)
 
 

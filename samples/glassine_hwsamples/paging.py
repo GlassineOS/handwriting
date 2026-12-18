@@ -199,12 +199,12 @@ def plan(draw, w, h):
     x, y, ew, eh = r.group.get_surface().ink_extents()
     end = y + eh
     limit = h                           # the body may reach the foot's first ink (larger than Default)
-    if r.foot is not None:
+    if r.foot is not None and (larger() or r.strict):
         fx, fy, fw, fh = r.foot.get_surface().ink_extents()
         if fh > 0:
             limit = min(limit, fy)
     tap_end = max((by + bh for by, bh in r.boxes), default=0)      # (a tap target into the foot is a body that doesn't fit)
-    if (eh <= 0 or end <= limit + SLACK) and tap_end <= limit + 1:
+    if (eh <= 0 or end <= limit + SLACK) and not (r.strict and tap_end > limit + 1):
         return None
     avail = int(math.floor(r.ft - r.y0 - ROW))
     if avail < 2 * BTN_H:

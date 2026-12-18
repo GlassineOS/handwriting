@@ -3473,6 +3473,7 @@ def donate_page(cr, ui, hits, w, h):
             n_ = len(ui.samples)
             chevron_row(cr, k, hits, PAD, y, cw, "grid_view", "Your samples", plural(n_, "sample") +
                         ". Look at one, delete or export them.", lambda: ui.go("samples"), shaded=False)
+        PG.foot(cr, by - 34, strict=True)               # (the way to turn it on stays; the body above it is split if it runs into it)
         ends(cr, ui, by)
         msg_line(cr, ui, by - 30, w)
         bw = btn_w(cr, k, "Turn on…")
