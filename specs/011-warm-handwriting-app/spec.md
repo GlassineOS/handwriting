@@ -71,9 +71,20 @@ and the strength between original and neatest is one soft control, not a setting
 
 ### Scenario 3 – See it in my hand (Priority: P1)
 
-**Given** the person's alphabet is full, **When** they tap "See it in my hand", **Then** they can
-type or paste any text and see it written as ink in their own hand (specs 003 and 007), in the style
-they picked, with any character outside their alphabet that is still on loan softly marked.
+**Given** the person's alphabet is full, **When** they tap "See it in my hand", **Then** a writing
+area for the pen is there at once and no on-screen keyboard comes up. They write, and when they pause
+the writing is read and shown as ink in their own hand (specs 003 and 007), in the style they picked,
+with any character outside their alphabet that is still on loan softly marked.
+
+**Given** the writing was read, **When** the recognizer had other readings of it, **Then** a strip of
+choices near the writing offers the word that differs, and the person puts a reading right with one
+tap. The strip also offers the next word likely to follow (spec 008), and a tap adds it. Nothing
+changes the text until the person taps: a choice is a suggestion, never an edit (spec 008 FR-014).
+Without an assistant the strip offers the recognizer's other readings only.
+
+**Given** the person wants to type or edit, **When** they tap the keyboard control, **Then** the
+on-screen keyboard opens on the text and edits it; the control to go back to the pen is as near.
+Typing is never needed, and the keyboard is never opened by anything but that control.
 
 **Given** the alphabet isn't full yet, **When** they tap it, **Then** one sentence says that it opens
 when their alphabet is full, and leads straight to the next empty place in "My letters" (Scenario 4).
@@ -230,11 +241,34 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   for the pen the moment the door is tapped. It goes through the neat ink layer as any app's ink
   does, so the neatening strength and the original on demand behave as in spec 003; the strength is
   one soft control.
+- **FR-006a**: "Neaten my writing" and "Write something" are two pages, each with only what it
+  needs, and both give the writing area the most height the screen can: a one-line head instead of
+  a large title with a sentence, and the controls under the area in as few rows as they fit in.
+  "Neaten my writing" has its strength, the original and keep or let go. "Write something" has the
+  prompt above the area, and the way to another prompt, the open sheet, and keep or let go below it;
+  it has no strength control (it is neatened as the person last chose it on "Neaten my writing", else
+  at the default), and the original is one touch away as there. On a portrait screen the writing area is at
+  least a third of the window's height with the longest prompt shown, and on a turned one it is
+  the larger part of the width.
 - **FR-007**: A neatened sheet can be kept (as ink in the person's own files) or let go in one tap. Keeping is never required to continue.
 - **FR-008**: "See it in my hand" is spec 003's write-along and spec 007's Autograph in your hand on
-  one page: any typed or pasted text, shown in the style the person picked, with the letters that are
-  really theirs distinguishable from any still on loan (spec 003 FR-030). It opens with a full
-  alphabet (FR-032).
+  one page: the person writes with the pen in a writing area (spec 005), what is read is shown in the
+  style the person picked, with the letters that are really theirs distinguishable from any still on
+  loan (spec 003 FR-030). It opens with a full alphabet (FR-032), and opens with no on-screen
+  keyboard: the keyboard is opened only by its own control on the page, for typing or editing the
+  text, and closing it brings the pen back.
+- **FR-008a**: The page's **suggestion strip** uses spec 008 as an app that shows the person's
+  writing as text: the recognizer's readings of the writing (spec 001, the ink's own reading with
+  scores) go to the assistant (the keyboard's predictor, shell spec 006) as a round, and what it
+  answers is shown as choices: the other readings ordered by the assistant, each as the word or
+  words that differ from the text, and the next words it predicts. A choice is taken by a tap, and a
+  next word tapped is added to the text and the writing area is cleared for the words after it;
+  a correction replaces the word in the text and leaves the writing as it was. The strip is stale
+  when the writing or the text changed since the round (spec 008 FR-008) and then goes. It never
+  holds up the pen or the reading (spec 008 FR-007): an assistant that is slow, missing or off costs
+  the choices it would have added and nothing else (spec 008 FR-006), and then the strip shows the
+  recognizer's own other readings. It is not shown for text the person types, and nothing is
+  learned from a tap on it by this app.
 - **FR-009**: "My letters" is the person's alphabet (FR-031), in two views: **writing pages**, the only
   place its characters are written (FR-034), and the **overview**, the sheet that only shows them
   (FR-035). It opens on the writing pages while nothing is written yet, on the overview after that, and

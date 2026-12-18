@@ -15,6 +15,7 @@ DEFAULT = 0.5
 ALONG_STRENGTH = 0.25           # the write-along field reads and straightens nothing it shows: Light
 SESSION = "neaten"
 ALONG_SESSION = "along"       # the write-along field on the font page reads in a session of its own
+SEE_SESSION = "see"           # See it in my hand's writing area too
 PEN_PYTHON = "/usr/lib/glassine/python"     # where the handwriting package puts the binding
 
 

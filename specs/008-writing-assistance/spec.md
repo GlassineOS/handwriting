@@ -206,6 +206,10 @@ their own ink exactly as written, and the text is unchanged.
   edit (spec 005 FR-017, FR-018). An app that takes made ink says so; one that doesn't
   gets words set in the person's font as for an edit, and no restyle. An app that doesn't know
   this spec sees nothing of it but its region's value.
+  An app that shows the person's writing as text of its own (the handwriting app's "See it in my
+  hand", spec 011 FR-008a) may be a client of the assistant itself: it hands over the recognizer's
+  readings as a round, shows the answer as choices of its own, and applies a choice only when the
+  person taps it, under every rule of this spec for rounds, staleness, deadlines and private fields.
 
 ### Suggestions
 
