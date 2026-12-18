@@ -429,6 +429,9 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   alphabet and export, and the generated lines page of spec 010. These pages keep their content and
   rules; here they are entered from home and lead back to it, and spec 002 FR-026's tab layout does
   not apply to them.
+  The workshop's entries are a grid of two columns of narrow tiles (a small icon, the name and at most one
+  short line each, the two switches among them), so that the whole workshop is one screen on the usual
+  windows, upright and turned, without pages.
 - **FR-028**: Adapting is offered as spec 002 Scenario 3 says. In addition, when enough new real
   samples exist and the device is charging and idle, the app may ask the recognizer for an adaptation
   by itself and says nothing until the result is measured (FR-021). The person can turn this off in

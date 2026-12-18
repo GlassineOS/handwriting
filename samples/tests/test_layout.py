@@ -218,6 +218,22 @@ class EveryPage(unittest.TestCase):
             S.set_voice_metrics(voices.voice("white"), S.mm_per_px(1.0, 0.0), 1.0)
 
 
+class Workshop(unittest.TestCase):
+    """the workshop's entries are a 2-column grid of narrow rows, the whole page on one screen"""
+
+    def test_one_page_at_the_usual_windows(self):
+        for voice in VOICES:
+            for sc in ("workshop.entry", "home.quiet"):
+                for size in ((702, 884), (936, 650), (702, 936), (1248, 702)):
+                    u = U.demo("workshop.entry", voice)
+                    u.flow.clear()
+                    probe(u, size)
+                    self.assertFalse(u.flow, (voice, size, u.flow))        # no region was split in pages
+                    ext, hits = probe(u, size)
+                    cols = {round(b[0]) for b in hits.boxes if 150 < b[2] < size[0] / 2 + 10 and 50 < b[3] < 70}
+                    self.assertEqual(len(cols), 2, (voice, size, cols))
+
+
 class WritingArea(unittest.TestCase):
     """FR-006a, FR-006b: the writing area keeps its least size, and keeps it as choices come and go"""
 

@@ -256,11 +256,10 @@ def workshop_page(cr, ui, hits, w, h):
     y = PGS.head(cr, ui, hits, w, "Workshop")
     y = home_bar(cr, ui, hits, w, y)
     y = PG.body(cr, y)
-    y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "Workshop", "The machinery",
-                  "Everything the app keeps and learns from, in detail.", small=True)
+    y = page_head(cr, k, PAD, y + 14, w - 2 * PAD, "Workshop", "The machinery", None, small=True) if not w > h else y + 10
     y += quiet_line(cr, ui, PAD, y, w - 2 * PAD) + 8
-    y += DC.divider(cr, k, PAD, y, w - 2 * PAD) + 10
-    log = (ui.warm.log if ui.warm else [])[:6]
+    y += (10 if w > h else DC.divider(cr, k, PAD, y, w - 2 * PAD) + 10)
+    log = (ui.warm.log if ui.warm else [])[:2 if w > h else 6]
     if log:
         lbl(cr, k, "Since last time" if k.sentence else "since last time", PAD, y)
         y += 28
@@ -270,28 +269,53 @@ def workshop_page(cr, ui, hits, w, h):
                             wrap=True)
             y += th + 8
         y += 10
-    rows = [("table_chart", "Samples", "What the tablet has kept of your writing", lambda: ui.go("samples")),
+    rows = [("table_chart", "Samples", "What the tablet has kept", lambda: ui.go("samples")),
             ("category", "Coverage", "Which characters are written how well", lambda: ui.go("coverage")),
-            ("school", "Learning", "How well it reads you, adapting on request, before and after", ui.open_learn),
+            ("school", "Learning", "How well it reads you", ui.open_learn),
             ("settings", "Models", "The recognizer’s models and languages", lambda: ui.go("models")),
-            ("star", "Your font", "Autograph, its alphabet and its export", lambda: ui.go("font")),
-            ("public", "Contribute", "Share your writing, only if you choose to", lambda: ui.go("donate")),
+            ("star", "Your font", "Autograph, its alphabet, its export", lambda: ui.go("font")),
+            ("public", "Contribute", "Share your writing, if you choose", lambda: ui.go("donate")),
             ("group", "Other writers", "Someone else writes, kept apart", ui.open_others)]
     if ui.classic_available():
-        rows.append(("edit_document", "Classic writing", "Write the prompts it shows, one after another", ui.open_classic))
-    for ic, label, sub, fn in rows:
-        if ui.guest and label not in ("Contribute",):
-            continue
-        y += chevron_row(cr, k, hits, PAD, y, w - 2 * PAD, ic, label, sub, fn) + 10
+        rows.append(("edit_document", "Classic writing", "The prompts it shows, one by one", ui.open_classic))
+    rows = [r for r in rows if not (ui.guest and r[1] != "Contribute")]
+    cols = 2 if w >= 440 else 1
+    gap = 10
+    tw = (w - 2 * PAD - gap * (cols - 1)) / cols
+    cells = [lambda x, y, ic=ic, label=label, sub=sub, fn=fn: mini_tile(cr, ui, hits, x, y, tw, ic, label, sub, fn)
+             for ic, label, sub, fn in rows]
     if not ui.guest and ui.warm:
-        y += 8
-        y += switch_row(cr, ui, hits, PAD, y, w - 2 * PAD, "Adapt by itself",
-                        "While the tablet is charging and idle, and enough new writing is in.", ui.warm.auto_adapt,
-                        ui.toggle_auto_adapt) + 10
-        y += switch_row(cr, ui, hits, PAD, y, w - 2 * PAD, "Offer letters to practise",
-                        "Home may suggest a few letters it reads less well. Off: home only offers open things.",
-                        ui.warm.needs_on, ui.toggle_needs) + 10
-    return page_end(cr, ui, y + 16)
+        cells += [lambda x, y: switch_tile(cr, ui, hits, x, y, tw, "Adapt by itself", "While charging and idle",
+                                           ui.warm.auto_adapt, ui.toggle_auto_adapt),
+                  lambda x, y: switch_tile(cr, ui, hits, x, y, tw, "Offer letters to practise", "Home may suggest letters",
+                                           ui.warm.needs_on, ui.toggle_needs)]
+    for i, cell in enumerate(cells):
+        r, c = divmod(i, cols)
+        cell(PAD + c * (tw + gap), y + r * (MINI_H + gap))
+    y += -(-len(cells) // cols) * (MINI_H + gap)
+    return page_end(cr, ui, y + 6)
+
+
+MINI_H = 60                      # a narrow row of the workshop's grid
+
+
+def mini_tile(cr, ui, hits, x, y, w, ic, label, sub, fn):
+    """one entry of the workshop's grid: a small icon, the name and one short line"""
+    k = ui.theme
+    PT.box(cr, x, y, w, MINI_H, k["rowR"], bg=k.sheet)
+    icon(cr, ic, 24, x + 26, y + MINI_H / 2, k.ink)
+    SL.text(cr, x + 50, y + 8, w - 86, label, k["row"], k.ink, weight=600)
+    SL.text(cr, x + 50, y + 8 + SL.line_h(cr, k["row"]) + 2, w - 86, sub, k["sub"], k.soft)
+    icon(cr, "chevron_right", 22, x + w - 20, y + MINI_H / 2, k.ink)
+    hits.add(x, y, w, MINI_H, fn)
+
+
+def switch_tile(cr, ui, hits, x, y, w, label, sub, on, fn):
+    k = ui.theme
+    card(cr, k, x, y, w, MINI_H)
+    SL.text(cr, x + 14, y + 8, w - 110, label, k["row"], k.ink, weight=600)
+    SL.text(cr, x + 14, y + 8 + SL.line_h(cr, k["row"]) + 2, w - 110, sub, k["sub"], k.soft)
+    btn(cr, k, hits, x + w - 84, y + (MINI_H - 44) / 2, "On" if on else "Off", fn, pri=on, w=72, h=44)
 
 
 # ---------------------------------------------------------------- My letters
