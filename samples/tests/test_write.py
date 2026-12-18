@@ -379,20 +379,21 @@ class Page(unittest.TestCase):
         self.assertEqual(u.see_lines, [])                  # a text that moved from the lines is drawn wrapped
         self.assertEqual(u.neat_report, before)            # what is learned is still from the original strokes
 
-    def test_a_tap_on_the_area_shows_the_strokes_and_a_stroke_brings_the_drawing_back(self):
+    def test_the_save_button_says_what_it_saves(self):
+        u = self.make("see.hand")
+        seen = []
+        real = self.H.btns_right
+        with mock.patch.object(self.H, "btns_right", lambda cr, k, hits, x, y, items: (seen.append([i[0] for i in items]), real(cr, k, hits, x, y, items))[1]):
+            self.labels(u)
+            u.warm.write_redraw = False
+            self.labels(u)
+        self.assertEqual([x[1] for x in seen], ["Save redrawn", "Save"])
+
+    def test_a_stroke_after_a_choice_is_read_on_its_own(self):
         u = self.make("see.strip")
         u.see_hidden = 3
-        self.assertFalse(u.neat_peek)
-        u.peek_original()
-        self.assertTrue(u.neat_peek)
-        u.peek_original()
-        self.assertFalse(u.neat_peek)
-        u.peek_original()
-        u.see_stroke()
-        self.assertFalse(u.neat_peek)
-        v = self.make("play.neat")                         # the redraw off: nothing to show
-        v.peek_original()
-        self.assertFalse(v.neat_peek)
+        u.see_choose(next(n for n, c in enumerate(u.see_choices()) if c.kind == "predict"))
+        self.assertEqual(u.see_absorbed, 3)
 
 
 if __name__ == "__main__":

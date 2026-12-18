@@ -62,20 +62,20 @@ what they wrote.
 once, with no on-screen keyboard. They write whatever they like, and when they pause the writing is
 shown back as the strength under the area says (spec 003 Scenario 4): the original, or neatened at
 three strengths and at the neatest. Beside the strength sits one switch, "Redraw in my hand" (specs 003
-and 007): on, the writing is read and drawn fresh in the person's own hand, in the style they picked,
-in the area where it was written and in place of the ink, and the same strength applies to that drawing
-as to their own strokes, so the two combine. The page remembers both choices. They are soft controls, not
+and 007): turned on, the writing area shrinks in one repaint to make room for a second area, the mirror,
+under it, where the writing is read and drawn fresh in the person's own hand, in the style they picked;
+the writing area keeps showing their ink, neatened at the chosen strength as before, and the same strength
+applies to the mirror's drawing, so the two combine. The page remembers both choices. They are soft controls, not
 a settings page.
 
 **Given** the writing was read, **When** the recognizer was unsure of some words, **Then** a strip
 under the area offers the other readings with one tap each, and the person puts a word right or leaves
 it as read. With the redraw on the strip also offers other readings of the text and the next word likely to
-follow (spec 008); a tap changes the text, and the drawing in the area changes with it, where it stands:
-the ink is not cleared. Nothing changes until the person taps: a choice is a suggestion, never an edit.
+follow (spec 008); a tap changes the text, and the drawing in the mirror changes with it: the ink in the
+writing area is not cleared. Nothing changes until the person taps: a choice is a suggestion, never an edit.
 
-**Given** the redraw is on, **When** the person writes more, **Then** the new ink shows as written, and
-after the pause it is drawn in their hand like the rest; **When** they tap the area, **Then** their own
-strokes show as written, and another tap brings the drawing back.
+**Given** the redraw is on, **When** the person writes more, **Then** the new ink is neatened after the pause
+as ever, and the mirror draws the text again with the new words.
 
 **Given** the person wants to type or edit with the redraw on, **When** they tap the keyboard control,
 **Then** the on-screen keyboard opens on the text and edits it; the control to go back to the pen is as
@@ -249,31 +249,34 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   area one soft control of five steps sets what the page shows back: **Original**, **Light**,
   **Medium**, **Strong** and **Neatest** (spec 003's strengths), and beside it a switch, **Redraw in my
   hand**, reads the writing and draws it fresh in the person's own hand (FR-008). The two are
-  independent and combine: the switch decides whose ink is shown, the strength how tidy it is. The page
-  remembers both. Everything shows in the writing area, in place of the ink; no other view opens.
+  independent and combine: the switch decides whether the mirror is there, the strength how tidy the ink
+  and the mirror are. The page remembers both. Nothing else opens.
 - **FR-006a**: "Write" is one page, with only what it needs, and it gives the writing area the most
   height the screen can: a one-line head instead of a large title with a sentence, and the controls
   under the area in as few rows as they fit in. Top to bottom: the head, the prompt when one is shown
-  (FR-010), the area, the suggestion
+  (FR-010), the area, with the redraw on the mirror under it, the suggestion
   strip (FR-008a), the line of what will be learned (FR-020), the strength control with the redraw
   switch, the keyboard control (only with the redraw on), "Give me something to write" with "Another one", and Discard and Save. On a
   portrait screen the writing area is at least a third of the window's height with the longest prompt
-  shown, and on a turned one it is the larger part of the width.
-- **FR-007**: **Save** keeps the picture as shown (the ink as shown: original, neatened or drawn in
-  the person's hand) as ink in the person's own files and clears the page. **Discard** clears the page and
+  shown, and on a turned one it is the larger part of the width; with the redraw on, the mirror takes
+  the rest of that region (the area keeps its least and about 58% of the region, the mirror at least an eighth
+  of the window's height), the controls are split in pages before either gives way, and the change is
+  one repaint, with no animation.
+- **FR-007**: **Save** keeps the picture as shown (with the redraw off the ink as shown, original or
+  neatened; with it on the mirror's picture, the text in the person's hand, and the button says
+  "Save redrawn") as ink in the person's own files and clears the page. **Discard** clears the page and
   nothing of it is learned. Neither is required to continue: leaving the page leaves it as FR-020 says.
   Save does not change what is learned: learning (FR-020) is the same with or without it.
 - **FR-008**: "Redraw in my hand" is spec 003's write-along and spec 007's Autograph in your hand on the
-  Write page: the person writes with the pen in the same writing area (spec 005); what is read is drawn
-  in their font, in the style they picked, in that area, in the places and at the lines where it was
-  written and in place of the ink, so that it looks as neatening does. The strength applies to the drawing:
-  Original draws each line where and how level it was written, and with more strength it moves toward the
-  guide line and the left margin, to the evenly set line at Neatest. Letters that are not yet really the
-  person's own are drawn softly marked (spec 003 FR-030). A tap on the area shows the person's own strokes,
-  and another brings the drawing back; new ink shows as written until the pause. The switch needs a full
-  alphabet (FR-032), is not shown to a guest, and opens no on-screen keyboard: that is only its own
-  control, shown only while the switch is on, for typing or editing the text, which is then drawn in the
-  area like the rest, and closing it brings the pen back. The style row belongs to the workshop's font page.
+  Write page: the person writes with the pen in the writing area (spec 005); what is read is drawn in their
+  font, in the style they picked, in the mirror below it, which shows only that. Its lines stand at the
+  height of the writing area's lines (scaled to the mirror's height), and each line begins where it was
+  written. The strength applies to the drawing: Original draws each line where and how level it was written,
+  and with more strength it moves toward the guide line and the left margin, to the evenly set line at
+  Neatest. Letters that are not yet really the person's own are drawn softly marked (spec 003 FR-030). The
+  switch needs a full alphabet (FR-032), is not shown to a guest, and opens no on-screen keyboard: that is
+  only its own control, shown only while the switch is on, for typing or editing the text the mirror shows,
+  and closing it brings the pen back. The style row belongs to the workshop's font page.
 - **FR-008a**: The page's **suggestion strip** is always where the unsure words (FR-020) are put right;
   a tap on one of their other readings corrects the reading. With the redraw on it also uses spec 008 as an
   app that shows the person's writing as text: the recognizer's readings of the writing (spec 001, the
@@ -281,8 +284,7 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   round, and what it answers is shown as choices: the other readings ordered by the assistant, each as
   the word or words that differ from the text, and the next words it predicts. A choice is taken by a
   tap: a next word tapped is added to the text, and a correction replaces the word in it; the writing
-  stays in the area and the drawing there changes (what the area held is settled first, FR-020, so that
-  what is learned is always from the person's own strokes). New writing after a choice follows the text. The strip is stale when the writing or the text changed since the round
+  stays in the area and the drawing in the mirror changes (what is learned stays from the person's own strokes, FR-020). New writing after a choice follows the text. The strip is stale when the writing or the text changed since the round
   (spec 008 FR-008) and then goes. It never holds up the pen or the reading (spec 008 FR-007): an
   assistant that is slow, missing or off costs the choices it would have added and nothing else (spec
   008 FR-006). It is not shown for text the person types. Its slot has the same height whatever it holds

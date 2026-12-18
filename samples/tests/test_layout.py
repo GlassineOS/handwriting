@@ -295,15 +295,52 @@ class RedrawInArea(unittest.TestCase):
         self.assertLess(xs[-1], xs[0])
         self.assertLess(ys[-1], ys[0])
 
-    def test_the_page_paints_it_inline_and_no_other_view_exists(self):
+    def test_the_mirror_is_there_only_with_the_redraw_and_shares_the_region(self):
+        for size in SIZES + ((300, 420),):
+            for sc in ("see.strip", "see.hand"):
+                for how in (None, "choices", "long", "unsure", "msg", "prompt"):
+                    on = state(sc, "white", how)
+                    off = state(sc, "white", how)
+                    off.warm.write_redraw = False
+                    lo, lf = U.layout(on, *size, U.Drawn(None)), U.layout(off, *size, U.Drawn(None))
+                    self.assertNotIn("mirror", lf, (sc, how, size))
+                    self.assertIn("mirror", lo, (sc, how, size))
+                    ax, ay, aw, ah = lo["area"]
+                    mx, my, mw, mh = lo["mirror"]
+                    if lo.get("top") == lf.get("top") and lo.get("bottom") == lf.get("bottom"):
+                        # the two together are the region the area had alone (one repaint, nothing else moves)
+                        self.assertEqual((ax, ay, aw, ah + mh), lf["area"], (sc, how, size))
+                    self.assertEqual((mx, my, mw), (ax, ay + ah, aw))
+                    self.assertGreaterEqual(ah, U.area_min(size[1]) if size[1] > 500 else 1, (sc, how, size))
+                    self.assertGreaterEqual(mh, U.mirror_min(size[1]) if size[1] > 500 else 1, (sc, how, size))
+                    if size[0] <= size[1] * 1.1 and size[1] > 500:
+                        self.assertGreaterEqual(ah, size[1] / 3.0, (sc, how, size))
+
+    def test_the_page_with_the_mirror_fits_and_has_no_other_view(self):
         from unittest import mock
+        check = Collect()
         with mock.patch.object(U.HM, "see_preview", lambda *a, **k: self.fail("a separate view above the area")):
-            for step in W.WRITE_STEPS:
-                for size in ((702, 884), (936, 650)):
-                    u = state("see.strip", "white", None)
-                    u.warm.write_step = step
-                    probe(u, size)
-                    self.assertEqual(u.page, "neat")
+            for voice in ("white", "stationery"):
+                for step in W.WRITE_STEPS:
+                    for how in (None, "choices", "long", "unsure"):
+                        for size in SIZES:
+                            u = state("see.strip", voice, how)
+                            u.warm.write_step = step
+                            check(u, size, "%s %s %s %s" % (voice, step, how, size))
+        check.done(self)
+
+    def test_the_mirror_draws_inside_its_frame(self):
+        for size in SIZES:
+            u = state("see.strip", "white", "long")
+            lay = U.layout(u, *size, U.Drawn(None))
+            mx, my, mw, mh = lay["mirror"]
+            rec = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+            U.mirror_paint(cairo.Context(rec), u, mw, mh)
+            x, y, w, h = rec.ink_extents()
+            self.assertGreaterEqual(x, -TOL)
+            self.assertGreaterEqual(y, -TOL)
+            self.assertLessEqual(x + w, mw + TOL, size)
+            self.assertLessEqual(y + h, mh + TOL, size)
 
 
 class Workshop(unittest.TestCase):
@@ -336,7 +373,8 @@ class WritingArea(unittest.TestCase):
                     x, y, w, h = self.area(u, size)
                     if size[0] > size[1] * 1.1:
                         self.assertGreaterEqual(w, size[0] * 0.5, (sc, how, size))
-                        self.assertGreaterEqual(h, size[1] * 0.5, (sc, how, size))
+                        mirror = U.see_writing(u)                  # (the mirror takes its share of the height)
+                        self.assertGreaterEqual(h, size[1] * (0.4 if mirror else 0.5), (sc, how, size))
                     else:
                         self.assertGreaterEqual(h, size[1] / 3.0, (sc, how, size, h))
 

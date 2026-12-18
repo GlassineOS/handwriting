@@ -794,7 +794,7 @@ def _control_rows(cr, ui, w, left, keep):
 
 def control_rows_n(cr, ui, w):
     """the number of rows of controls, for the worst case of what is shown (so that the height never changes)"""
-    keep = [("Discard", None, False), ("Save", None, True)]
+    keep = [("Discard", None, False), ("Save" if ui.guest else "Save redrawn", None, True)]
     worst = 1
     for prompting in (False, True):
         left = [("Another one", None, False), ("No prompt", None, False)] if prompting else [("Give me something to write", None, False, "edit")]
@@ -874,7 +874,8 @@ def write_bottom(cr, ui, hits, w, h, canvas):
             btn(cr, k, hits, w - PAD - REDRAW_W, y + (sh - BTN_H) / 2, it[0], it[1], pri=it[2], icon_name=it[3], w=REDRAW_W, fit=True)
         y += sh + (8 if w >= NARROW_COL else 4)
     y += 4
-    keep = [("Discard", ui.let_go if has_ink else None, False), ("Save", ui.keep_sheet if has_ink else None, True)]
+    keep = [("Discard", ui.let_go if has_ink else None, False),
+            ("Save redrawn" if hand else "Save", ui.keep_sheet if has_ink else None, True)]
     rows, share = _control_rows(cr, ui, w, _left(ui, w, prompting, canvas), keep)
     total = control_rows_n(cr, ui, w)
     for r, row in enumerate(rows):

@@ -293,7 +293,7 @@ class UI:
         self.neat = None                # Neaten my writing: a neat.Neat while the page is open
         self.neat_strength = N.DEFAULT
         self.neat_orig = False          # the original shown instead
-        self.neat_peek = False          # a tap on the area: the person's own strokes instead of the redrawn ones
+        self.mirror_k = 1.0             # the mirror's height over the writing area's (layout): the redrawn lines are scaled to it
         self.see_hidden = 0             # the first n strokes of the area are shown as the text drawn in their hand
         self.see_absorbed = 0           # ... and the first n are in the text already (a choice taken): not read again
         self.see_lines = []             # [(line, x of its first ink, drift of its baseline, text)] of the redrawn lines
@@ -1038,9 +1038,6 @@ class UI:
     def see_stroke(self):
         """a stroke begins in the area: the round is over, its choices go (spec 008 FR-008)"""
         self.see_seq += 1
-        if self.neat_peek:
-            self.neat_peek = False          # new ink: the drawing again, as the pause comes
-            self.redraw()
         if self.see_round is not None:
             self.see_round = None
             self.redraw()
@@ -1092,7 +1089,6 @@ class UI:
                 lines, readings, extra, placed = r
                 self.see_hidden = len(full)
                 self.see_lines = placed if not base and not first else []
-                self.neat_peek = False
                 if extra is not None and nt2 is self.neat:
                     self.neat_report, self.neat_unsure = extra
                     self.neat_choices = {k: v for k, v in self.neat_choices.items()
@@ -1144,7 +1140,7 @@ class UI:
         self.see_round = None
         self.see_gen += 1
         self.see_absorbed = self.see_hidden
-        self.see_lines, self.neat_peek = [], False
+        self.see_lines = []
         self.see_ink, self.see_text = "", self.see_base
         self.redraw()
 
@@ -1153,7 +1149,7 @@ class UI:
         self.see_gen += 1
         self.see_ink, self.see_round, self.see_again = "", None, None
         self.see_hidden = self.see_absorbed = 0
-        self.see_lines, self.neat_peek = [], False
+        self.see_lines = []
         self.see_text = self.see_base
         if self.see_nt and self.work:
             self.work.do(self.see_nt.done.clear)
@@ -1207,7 +1203,6 @@ class UI:
             self.neat_strength, self.neat_orig = W.WRITE_STRENGTH[st], False
         else:
             self.neat_orig = True               # the original: the ink as written
-        self.neat_peek = False
 
     def pick_step(self, step, payload=None):
         """a tap on the strength control: the same steps with the redraw on or off"""
@@ -1216,12 +1211,6 @@ class UI:
         if self.warm:
             self.warm.write_step = step
             self.warm.save()
-        self.neat_peek = False
-        if self.hand_on():                      # the drawing is the page's: only its tidiness changes
-            if step in W.WRITE_STRENGTH:
-                self.neat_strength = W.WRITE_STRENGTH[step]
-            self.neat_orig = step not in W.WRITE_STRENGTH
-            return self.redraw()
         if step in W.WRITE_STRENGTH:
             return self.set_strength(W.WRITE_STRENGTH[step], payload or ([], "", None))
         self.neat_orig = True
@@ -1241,7 +1230,6 @@ class UI:
         if self.warm:
             self.warm.write_redraw = on
             self.warm.save()
-        self.neat_peek = False
         if on:
             self.apply_step()
             if payload and payload[0]:
@@ -1253,13 +1241,6 @@ class UI:
             self.apply_step()
             if payload and payload[0] and not self.neat_report:
                 self.neaten(payload)
-        self.redraw()
-
-    def peek_original(self):
-        """a tap on the area while it is drawn in the person's hand: their own strokes, and the drawing again"""
-        if not self.hand_on() or not self.see_hidden:
-            return
-        self.neat_peek = not self.neat_peek
         self.redraw()
 
     def open_hand(self):
@@ -1300,7 +1281,7 @@ class UI:
         self.see_base = self.see_text = self.see_ink = ""
         self.see_round, self.see_again, self.hand_hint = None, None, False
         self.see_hidden = self.see_absorbed = 0
-        self.see_lines, self.neat_peek = [], False
+        self.see_lines = []
         self.play = {"kind": kind, "prompt": prompt}
         self.page, self.tab, self.best = "neat", "font", None
         self.apply_step()
@@ -1386,21 +1367,15 @@ class UI:
         folder = os.path.join(documents_dir(), PL.SHEETS)
         try:
             text = " ".join((self.see_text or "").split())
-            if self.hand_on() and text and not self.neat_peek:     # redrawn: the picture is the area as shown
-                shown = [st for st in pay[0][self.see_hidden:]]
+            if self.hand_on() and text:                  # the redraw is on: what the mirror shows is the picture
+                mh = max(1, int(h * self.mirror_k))
+                k = mirror_scale(self, w, h, mh)
 
                 def draw(cr):
                     cr.set_source_rgb(1, 1, 1)
                     cr.paint()
-                    redraw_paint(self, cr, w, h, pay[2][4], pay[2][6])
-                    cr.set_source_rgb(0, 0, 0)
-                    cr.set_line_width(2)
-                    for st in shown:
-                        cr.move_to(*st[0][:2])
-                        for pt in st[1:]:
-                            cr.line_to(*pt[:2])
-                        cr.stroke()
-                PL.keep_picture(folder, draw, w, h)
+                    redraw_paint(self, cr, w, mh, LINE * k, LINE * 0.62 * k)
+                PL.keep_picture(folder, draw, int(w), mh)
             else:
                 PL.keep_ink(folder, [[(p[0], p[1]) for p in s] for s in view], int(w), int(h))
             self.sheet_note = "Saved in Documents › %s." % PL.SHEETS
@@ -3444,9 +3419,9 @@ class Canvas(Gtk.DrawingArea):
             log("pen interface lost neatening: the direct path")
             if self.strokes:
                 self.ui.neaten(self.payload())
-        elif pi and see_writing(self.ui) and self.strokes:
-            self.ui.see_read(self.payload())            # redraw on: the text from the pen's ink
         elif pi and self.strokes:
+            if see_writing(self.ui):
+                self.ui.see_read(self.payload())        # redraw on: the mirror's text from the pen's ink too
             self.ui.neaten(self.payload())  # Neatest: the page's own (neat.PenInk); below it only the reading (what it would learn)
         if self.ui.pen_ink and self.ui.neat_strength < 1:
             self.ui.neat_text = self.ui.pen_ink.text
@@ -3521,11 +3496,7 @@ class Canvas(Gtk.DrawingArea):
         return False
 
     def on_touch(self, w, e):
-        """a finger doesn't write; it can tap a space's Clear, or the redrawn writing to see the ink"""
-        if see_writing(self.ui) and e.type == Gdk.EventType.TOUCH_END:
-            self.ui.touched()
-            self.ui.peek_original()
-            return True
+        """a finger doesn't write; it can tap a space's Clear"""
         if letters_writing(self.ui):
             self.ui.touched()
             wr = self.ui.lb["w"]
@@ -3625,10 +3596,9 @@ class Canvas(Gtk.DrawingArea):
         self.timer = None
         if not self.strokes or self.cur is not None or redoing(self.ui):
             return False
-        if see_writing(self.ui):          # a pause with the redraw on: the text shows in the person's hand, the strip offers choices
-            self.ui.see_read(self.payload())
-            return False
-        if self.ui.page == "neat":        # a pause on Write: the ink comes back as the strength says
+        if self.ui.page == "neat":        # a pause on Write: the ink comes back as the strength says; with the
+            if see_writing(self.ui):      # redraw on the mirror shows the text in the person's hand, the strip offers choices
+                self.ui.see_read(self.payload())
             self.ui.neaten(self.payload())
             return False
         if along_page(self.ui):           # a pause in the write-along field: the preview shows what it read
@@ -3731,14 +3701,7 @@ class Canvas(Gtk.DrawingArea):
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_line_join(cairo.LINE_JOIN_ROUND)
         pending = self.ui.pen_ink.pending if self.ui.pen_ink and self.ui.page == "neat" else []
-        shown = neat_view(self.ui, self.strokes)
-        if see_writing(self.ui) and not self.ui.neat_peek and (self.ui.see_text or self.ui.see_hidden):
-            # redrawn: the text in the person's hand where the ink was; what was written since shows as written
-            redraw_paint(self.ui, cr, a.width, a.height, LINE * z, LINE * 0.62 * z)
-            shown = self.strokes[self.ui.see_hidden:]
-            cr.set_source_rgba(*PT.color(t.pen))
-            cr.set_line_width(max(2.0, LINE * z / 110 * 1.5))
-        for s in shown + pending:
+        for s in neat_view(self.ui, self.strokes) + pending:
             cr.move_to(s[0][0], s[0][1])
             for p in s[1:]:
                 cr.line_to(p[0], p[1])
@@ -3778,11 +3741,26 @@ def redraw_lines(strokes, by_line, texts, first, ln):
         x0 = min(p[0] for i in idx for p in strokes[i])
         bots = sorted(max(p[1] for p in strokes[i]) for i in idx)
         dy = bots[len(bots) // 2] - (first + k * ln)
-        out.append((k, x0, max(-0.4 * ln, min(0.4 * ln, dy)), texts[k]))
+        d = LINE / ln                                  # (kept in design px: the mirror is drawn in them)
+        out.append((k, x0 * d, max(-0.4 * ln, min(0.4 * ln, dy)) * d, texts[k]))
     return out
 
 
 REDRAW_XH = 0.30                    # the x-height of the redrawn writing, in lines
+
+
+def mirror_paint(cr, ui, w, h):
+    """the mirror under the writing area: its paper in a frame, the reading redrawn in the person's hand with the
+    lines of the area scaled to it, and its name softly in the corner (FR-008)"""
+    k = ui.theme
+    P_ = pages.PAD
+    PT.fill(cr, 0, 0, w, h, k.paper)
+    PT.box(cr, P_, 4, w - 2 * P_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
+    f = min(1.0, ui.mirror_k)
+    guides(cr, k, P_, 0, w - 2 * P_, h, LINE * f)
+    redraw_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
+    tw = PT.measure(cr, W.REDRAW_NAME, k["sub"])[0]
+    PT.text(cr, W.REDRAW_NAME, k["sub"], w - P_ - tw - 16, 12, k.soft)
 
 
 def redraw_paint(ui, cr, w, h, ln, first):
@@ -3813,7 +3791,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
             x = left + max(0, min(x0 - left, right - left - 40)) * (1 - s)
             while xh > 6 and width(t, xh) > right - x:
                 xh *= 0.92
-            pages.draw_hand(cr, k, model, t, x, first + kk * ln + dy * (1 - s), xh, 10 ** 6, style=style, nib=nib)
+            pages.draw_hand(cr, k, model, t, x, first + kk * ln + dy * (ln / LINE) * (1 - s), xh, 10 ** 6, style=style, nib=nib)
     else:
         xh = REDRAW_XH * ln
         while True:
@@ -3985,7 +3963,41 @@ def side_heights(ui, w, h, canvas):
     return part_heights(ui, w, int(math.ceil(th)), bh, h, canvas, side=True)
 
 
+MIRROR_SHARE = 0.58     # the writing area's share of the region it shares with the mirror
+
+
+def mirror_min(H):
+    """the mirror's least height in a window H high (spec 011 FR-006b, FR-008)"""
+    return max(100, int(math.ceil(H / 8.0)))
+
+
+def mirror_scale(ui, w, ah, mh):
+    """how much smaller than the writing area's its lines are drawn in the mirror"""
+    return min(1.0, mh / float(ah)) if ah else 1.0
+
+
+def with_mirror(ui, lay, H):
+    """the region the writing area has, shared with the mirror while the redraw is on: the area keeps its
+    least (and most of the share), the mirror the rest, below it, in one repaint (FR-008)"""
+    if not see_writing(ui):
+        ui.mirror_k = 1.0
+        return lay
+    x, y, w, h = lay["area"]
+    ah = max(area_min(H), int(round(h * MIRROR_SHARE)))
+    ah = max(1, min(ah, h - mirror_min(H)))
+    lay = dict(lay)
+    lay["area"] = (x, y, w, ah)
+    lay["mirror"] = (x, y + ah, w, h - ah)
+    ui.mirror_k = (h - ah) / float(ah)
+    return lay
+
+
 def layout(ui, W, H, canvas=None):
+    """the parts of a writing page and the mirror (with_mirror)"""
+    return with_mirror(ui, _layout(ui, W, H, canvas), H)
+
+
+def _layout(ui, W, H, canvas=None):
     """where the parts of a writing page go: {name: (x, y, w, h)}. Portrait: the top, the
     writing area, the bottom. Landscape: the head across, a column beside the area, and
     the introduction's foot across"""
@@ -4000,7 +4012,7 @@ def layout(ui, W, H, canvas=None):
         return out
     pages.LAND[0] = False
     th, bh = top_height(ui, W), bottom_height(ui, W, canvas)
-    room = H - area_min(H)
+    room = H - area_min(H) - (mirror_min(H) if see_writing(ui) else 0)
     if th + bh > room:                  # the writing area keeps its least at any size: the parts are split (pages.paged)
         th, bh = part_heights(ui, W, th, bh, room, canvas)
     return {"top": (0, 0, W, th), "area": (0, th, W, H - th - bh), "bottom": (0, H - bh, W, bh)}
@@ -4018,6 +4030,8 @@ def paint_part(name, cr, ui, hits, w, h, canvas):
         pages.paged(cr, ui, hits, w, h, "top", lambda c, hh: top(c, ui, hh, w))
     elif name == "bottom":
         pages.paged(cr, ui, hits, w, h, "bottom", lambda c, hh: bottom(c, ui, hh, w, h, canvas))
+    elif name == "mirror":
+        mirror_paint(cr, ui, w, h)
     elif name == "foot":
         cr.save()
         cr.translate(0, -(2000 - h))
@@ -4064,7 +4078,7 @@ class Window(Gtk.ApplicationWindow):
     """a writing page is its parts (layout()) around the writing area, each its own widget;
     every other page is one self-drawn widget"""
 
-    PARTS = ("head", "top", "side", "bottom", "foot")
+    PARTS = ("head", "top", "side", "bottom", "foot", "mirror")
 
     def __init__(self, app, ui):
         super().__init__(application=app, title="Handwriting")
@@ -4979,9 +4993,7 @@ def paint(cr, ui, W, H, ink=None):
         elif name == "area":
             PT.fill(cr, 0, 0, w, h, ui.theme.paper)
             area_frame(cr, ui, w, h)
-            if see_writing(ui) and not ui.neat_peek and (ui.see_text or ui.see_hidden):
-                redraw_paint(ui, cr, w, h, LINE, LINE * 0.62)       # (as the Canvas draws it)
-            elif ink:
+            if ink:
                 draw_ink(cr, ui.theme, ink, 40, LINE * 0.62 - 80, w * 0.6, 90, 3.0, align="left")
         else:
             paint_part(name, cr, ui, Moved(hits, x, y), w, h, canvas)
@@ -5006,7 +5018,7 @@ def render(argv):
                             int(opt("--text", "100")) / 100.0)
     surf, cr = surface(W, H, fac)
     paint(cr, ui, W, H, demo_ink("quiet", 5)[0] if screen in ("write.ink", "wizard.try", "guest.try") else
-          demo_ink("Call back about", 5)[0] if screen.startswith(("neat.", "play.")) else
+          demo_ink("Call back about", 5)[0] if screen.startswith(("neat.", "play.", "see.strip", "see.hand")) else
           demo_ink("water", 5)[0] if screen == "char.redo" else None)
     if opt("--render") != "-":
         surf.write_to_png(opt("--render"))
