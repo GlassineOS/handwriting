@@ -202,6 +202,7 @@ class Ink:
         self.pending_lift = False
         self.geom = None            # (w, h, ln, first) the layout was made for, with xh_px, left, right
         self.xh_px = self.left = self.right = 0.0
+        self.line0 = 0              # the guide the first line stands on, counted from the first
         self.backlog = []           # events that came before the area's size was known
 
     def estimate(self, w):
@@ -217,20 +218,25 @@ class Ink:
             x += e + self.gap
         return n
 
-    def setup(self, w, h, ln, first, pad, xh_scale):
+    def setup(self, w, h, ln, first, pad, xh_scale, left0=None, line0=0):
         """the layout for an area w x h with lines ln apart (the first baseline at `first`): the x-height of the writing
         (xh_scale lines, smaller when the text would not fit), the margins; events that waited are taken now.
-        -> False when the area is not the one the ink was begun in"""
+        left0, line0: where the person's own writing began (its left edge, its first guide): the text starts there when
+        it fits below, else higher up, down to the first guide. -> False when the area is not the one the ink was begun in"""
         geom = (round(w), round(h), round(ln, 2), round(first, 2))
         if self.geom:
             return self.geom == geom
         self.left, self.right = pad, w - pad
+        if left0 is not None:
+            self.left = max(pad, min(left0, pad + 0.4 * (w - 2 * pad)))
         xh = xh_scale * ln
         while True:
             n = self.lines_for((self.right - self.left) / xh)
             if xh <= 0.15 * ln or first + (n - 1) * ln < h - 0.3 * ln:
                 break
             xh *= 0.9
+        room = int((h - 0.3 * ln - first) // ln) + 1            # guides the area has below the first one, itself included
+        self.line0 = max(0, min(int(line0), room - n))
         self.xh_px, self.geom = xh, geom
         back, self.backlog = self.backlog, []
         for e in back:
@@ -295,29 +301,56 @@ class Ink:
             return True
         return any(w.pts and w.pts[-1][3] > now for w in self.words)
 
-    def paint(self, cr, first, ln, h, color, width=None, now=None, everything=False):
-        """the ink as far as it is due (everything: all of it), the lines ln apart from the baseline `first`"""
+    def strokes_px(self, first, ln, h, now=None, everything=False):
+        """the strokes due by now, in the area's pixels, and the scale they were fitted by. The words are wrapped as they
+        come; what is placed is then fitted to the area as a whole: when its extent (the lines, the widest word, the
+        letters' ascenders and descenders) is larger than the area allows, all of it is shown smaller by one factor
+        (view fitting only, the generator's ink is not changed)"""
         left, right, xh_px = self.left, self.right, self.xh_px
         now = (float("inf") if everything else (self.clock() if now is None else now))
-        cr.save()
-        cr.rectangle(left - 8, 6, right - left + 16, h - 12)
-        cr.clip()
-        cr.set_source_rgba(*color)
-        cr.set_line_width(width or max(1.8, 0.075 * xh_px))
-        cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        first = first + self.line0 * ln
+        raw = []
+        x1 = y0 = y1 = 0.0
         for w in self.words:
-            base = first + w.line * ln
-            ox = left + w.x0 * xh_px
+            base = w.line * ln
+            ox = w.x0 * xh_px
             stroke = []
             for x, y, en, due in w.pts:
                 if due > now:
                     break
-                stroke.append((ox + (x - w.first) * xh_px, base - y * xh_px))
+                px, py = ox + (x - w.first) * xh_px, base - y * xh_px
+                x1, y0, y1 = max(x1, px), min(y0, py), max(y1, py)
+                stroke.append((px, py))
                 if en:
-                    self._stroke(cr, stroke)
+                    raw.append(stroke)
                     stroke = []
-            self._stroke(cr, stroke)
+            if stroke:
+                raw.append(stroke)
+        s = 1.0
+        if x1 > right - left:
+            s = min(s, (right - left) / x1)
+        if y1 > h - 8 - first:
+            s = min(s, max(1.0, h - 8 - first) / y1)
+        if y0 < 0 and -y0 > first - 8:
+            s = min(s, max(1.0, first - 8) / -y0)
+        s = max(s, 1e-6)
+        return [[(left + px * s, first + py * s) for px, py in st] for st in raw], s
+
+    def paint(self, cr, first, ln, h, color, width=None, now=None, everything=False, pen=None):
+        """the ink as far as it is due (everything: all of it), the lines ln apart from the baseline `first`; pen: (the
+        painter of the person's pen choice, pixels per millimetre) draws it as the writing area draws the person's ink"""
+        strokes, s = self.strokes_px(first, ln, h, now, everything)
+        cr.save()
+        cr.rectangle(self.left - 8, 6, self.right - self.left + 16, h - 12)
+        cr.clip()
+        done = bool(pen and strokes and pen[0].paint(cr, strokes, pen[1], color))
+        if not done:
+            cr.set_source_rgba(*color)
+            cr.set_line_width(width or max(1.8, 0.075 * self.xh_px * s))
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            for st in strokes:
+                self._stroke(cr, st)
         cr.restore()
 
     @staticmethod

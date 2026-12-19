@@ -56,6 +56,7 @@ from glassine_ui import voices  # noqa: E402
 
 from . import APP_ID, assist as AS, client, flow, fontview, gen as GN, genink as GI, home as HM, letters as LT, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
+from .inkstyle import InkStyle  # noqa: E402
 
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
@@ -3576,6 +3577,7 @@ class Canvas(Gtk.DrawingArea):
         self.mm = 0.0                   # millimetres of a design px on this display (Window.place), 0: unknown
         self.letters_timer = None
         self.pen_tried = False
+        self.inkstyle = InkStyle()          # the person's pen ink for the finished strokes (display only: inkstyle.py)
         self.z = 1.0                        # design px per GTK px (Window.place): the paper's lines are LINE * z
 
     # ---- Neaten my writing through the pen interface (neat.PenInk), when there is one
@@ -3621,7 +3623,9 @@ class Canvas(Gtk.DrawingArea):
         a = self.get_allocation()
         pi.place(x, y, a.width, a.height, LINE * self.z, LINE * 0.62 * self.z)
 
-    def pen_changed(self):
+    def pen_changed(self, repaint=True):
+        """the compositor's strokes or the service's answers changed the page; repaint=False: not what the canvas shows
+        (the stroke it was already drawing arrived), only what the panels beside it count"""
         pi = self.ui.pen_ink
         if pi and not pi.neatens:         # the service left: the direct path from here on
             pi.settle()
@@ -3637,7 +3641,8 @@ class Canvas(Gtk.DrawingArea):
             self.timer = GLib.timeout_add(SEE_PAUSE_MS if see_writing(self.ui) else NEAT_PAUSE_MS, self.paused)
         if self.ui.pen_ink and self.ui.neat_strength < 1:
             self.ui.neat_text = self.ui.pen_ink.text
-        self.queue_draw()
+        if repaint:
+            self.queue_draw()
         self.on_change()
 
     def slot(self):
@@ -3777,6 +3782,7 @@ class Canvas(Gtk.DrawingArea):
         self.cur.append(self.point(e))
         log("release", len(self.cur), "points,", len(self.strokes), "strokes")
         cur, self.cur = self.cur, None
+        self.queue_draw()                   # lifted: the stroke is drawn once more, its end tapered (the one frame after the preview)
         self.on_change()
         if self.ui.pen_ink and self.ui.page == "neat":
             pi = self.ui.pen_ink
@@ -3898,7 +3904,7 @@ class Canvas(Gtk.DrawingArea):
         if letters_writing(self.ui):
             if not self.ui.lb["w"].grid:    # opened with the area's size unchanged: no size-allocate lays it out
                 self.letters_sync()
-            HM.letters_grid(cr, self.ui, a.width, a.height, z)
+            HM.letters_grid(cr, self.ui, a.width, a.height, z, self.inkstyle, self.per_mm())
             return True
         PT.fill(cr, 0, 0, a.width, a.height, t.paper)
         if z != 1:                          # the paper in design px, the ink in GTK px as written
@@ -3913,7 +3919,10 @@ class Canvas(Gtk.DrawingArea):
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_line_join(cairo.LINE_JOIN_ROUND)
         pending = self.ui.pen_ink.pending if self.ui.pen_ink and self.ui.page == "neat" else []
-        for s in neat_view(self.ui, self.strokes) + pending:
+        view = neat_view(self.ui, self.strokes) + pending
+        if self.inkstyle.paint(cr, view, self.per_mm(), PT.color(t.pen), live=self.cur, raw=self.strokes):
+            return True                     # the person's pen choice (Settings > Pen), display only
+        for s in view:
             cr.move_to(s[0][0], s[0][1])
             for p in s[1:]:
                 cr.line_to(p[0], p[1])
@@ -3979,15 +3988,26 @@ def mirror_paint(cr, ui, w, h):
     PT.text(cr, name, k["sub"], w - P_ - tw - 16, 12, k.soft)
 
 
+def result_pen(ui):
+    """(the painter of the person's pen choice, design px per millimetre) for the result area: its strokes are drawn as
+    the writing area draws the person's own (inkstyle.py; display only), or None without a pen choice"""
+    ip = getattr(ui, "result_inkstyle", None)
+    if ip is None:
+        ip = ui.result_inkstyle = InkStyle()
+    return (ip, getattr(ui, "design_ppm", 0.0)) if ip.active() else None
+
+
 def gen_paint(ui, cr, w, h, ln, first):
     """the generator's ink in the result area, as far as it is due (genink.Ink): placed word after word, never moved"""
     ink = ui.gen_ink
     if ink is None:
         return
-    if not ink.setup(w, h, ln, first, pages.PAD + 22, REDRAW_XH):
+    placed = ui.see_lines                                       # where the person's own writing stood: the text begins there
+    left0, line0 = (placed[0][1], placed[0][0]) if placed else (None, 0)
+    if not ink.setup(w, h, ln, first, pages.PAD + 22, REDRAW_XH, left0, line0):
         GLib.idle_add(lambda: (ui.gen_go(True), False)[1])      # the area is another size now: written again for it
         return
-    ink.paint(cr, first, ln, h, PT.color(ui.theme.pen))
+    ink.paint(cr, first, ln, h, PT.color(ui.theme.pen), pen=result_pen(ui))
 
 
 def redraw_paint(ui, cr, w, h, ln, first):
@@ -4005,7 +4025,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
     cr.save()
     cr.rectangle(pages.PAD + 3, 6, w - 2 * pages.PAD - 6, h - 12)
     cr.clip()
-    style, nib = ui.font_style, ui.nib_value()
+    style, nib, pen = ui.font_style, ui.nib_value(), result_pen(ui)
 
     def width(t, xh):
         lay = fontview.layout(model, t.rstrip())
@@ -4018,7 +4038,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
             x = left + max(0, min(x0 - left, right - left - 40)) * (1 - s)
             while xh > 6 and width(t, xh) > right - x:
                 xh *= 0.92
-            pages.draw_hand(cr, k, model, t, x, first + kk * ln + dy * (ln / LINE) * (1 - s), xh, 10 ** 6, style=style, nib=nib)
+            pages.draw_hand(cr, k, model, t, x, first + kk * ln + dy * (ln / LINE) * (1 - s), xh, 10 ** 6, style=style, nib=nib, pen=pen)
     else:
         xh = REDRAW_XH * ln
         while True:
@@ -4027,7 +4047,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
                 break
             xh *= 0.9
         for i, t in enumerate(lines):
-            pages.draw_hand(cr, k, model, t.rstrip(), left, first + i * ln, xh, 10 ** 6, style=style, nib=nib)
+            pages.draw_hand(cr, k, model, t.rstrip(), left, first + i * ln, xh, 10 ** 6, style=style, nib=nib, pen=pen)
     cr.restore()
 
 
@@ -4204,18 +4224,17 @@ def mirror_scale(ui, w, ah, mh):
 
 
 def with_mirror(ui, lay, H):
-    """the region the writing area has, shared with the mirror while the redraw is on: the area keeps its
-    least (and most of the share), the mirror the rest, below it, in one repaint (FR-008)"""
+    """the region the writing area has, shared with the result area (the redraw or the generator is on): two equal
+    halves, the writing area above and the result below, each the size of the other, in one repaint (FR-008)"""
     if not see_writing(ui):
         ui.mirror_k = 1.0
         return lay
     x, y, w, h = lay["area"]
-    ah = max(area_min(H), int(round(h * MIRROR_SHARE)))
-    ah = max(1, min(ah, h - mirror_min(H)))
+    ah = max(1, h // 2)
     lay = dict(lay)
     lay["area"] = (x, y, w, ah)
     lay["mirror"] = (x, y + ah, w, h - ah)
-    ui.mirror_k = (h - ah) / float(ah)
+    ui.mirror_k = 1.0                   # (the lines of the result are the writing area's own)
     return lay
 
 
@@ -4239,7 +4258,7 @@ def _layout(ui, W, H, canvas=None):
         return out
     pages.LAND[0] = False
     th, bh = top_height(ui, W), bottom_height(ui, W, canvas)
-    room = H - area_min(H) - (mirror_min(H) if see_writing(ui) else 0)
+    room = H - (2 * mirror_min(H) if see_writing(ui) else area_min(H))      # (with the result area: two halves, each at least a mirror's least)
     if th + bh > room:                  # the writing area keeps its least at any size: the parts are split (pages.paged)
         th, bh = part_heights(ui, W, th, bh, room, canvas)
     return {"top": (0, 0, W, th), "area": (0, th, W, H - th - bh), "bottom": (0, H - bh, W, bh)}
@@ -4373,6 +4392,8 @@ class Window(Gtk.ApplicationWindow):
         z, mm = f / n, S.mm_per_px(f, dens)
         if (z, mm) != (self.z, self.mm):
             self.z, self.mm, self.geom = z, mm, None
+            ui = self.ui
+            ui.design_ppm = (1.0 / mm) if mm else 0.0      # (the result area is drawn in design px)
             self.canvas.z, self.canvas.mm = z, mm
             self.canvas.letters_sync()
             return True
