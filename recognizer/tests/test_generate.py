@@ -235,6 +235,33 @@ class Generate(unittest.TestCase):
         self.assertTrue(all(e["id"] == "a3" for e in rest))
         self.assertEqual(p.wait(timeout=20), 0)
 
+    def test_line_generator(self):
+        """architecture 2 (tests/mkgen2.py): raw drafts in the sample format, the same for any threads and group; the stream
+        gives each word with the model's own gap to the next in its line; the quality steps are refused"""
+        m2 = self.d / "generator2.ghg"
+        subprocess.run([sys.executable, str(HERE / "mkgen2.py"), str(m2), "--seed", "3"], check=True)
+        text = "hello world quick brown fox"
+        base = [BIN, "generate", "--model", str(m2), "--style", str(self.refs), "--text", text, "--seed", "5"]
+        a = subprocess.run(base, capture_output=True, text=True)
+        self.assertEqual(a.returncode, 0, a.stderr)
+        s = json.loads(a.stdout)
+        self.assertEqual(s["text"], text)
+        self.assertTrue(s["strokes"])
+        b = subprocess.run(base + ["--threads", "3", "--group", "1"], capture_output=True, text=True)
+        self.assertEqual(a.stdout, b.stdout)
+        p = subprocess.run(base + ["--stream"], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        ev = [json.loads(l) for l in p.stdout.splitlines()]
+        self.assertEqual((ev[0]["t"], ev[-1]["t"]), ("ready", "done"))
+        chunks = [e for e in ev if e["t"] == "chunk"]
+        self.assertEqual([c["chunk"] for c in chunks], [0, 1, 2, 3, 4])
+        # lines of 12 characters: "hello world" "quick brown" "fox": a gap after the first word of the first two
+        self.assertEqual([("gap" in c) for c in chunks], [True, False, True, False, False])
+        self.assertEqual(sum(len(e["x"]) for e in ev if e["t"] == "pts"), sum(len(st) for st in s["strokes"]))
+        q = subprocess.run(base + ["--score-cut", "0.5"], capture_output=True, text=True)
+        self.assertEqual(q.returncode, 2)
+        self.assertIn("architecture 2", q.stderr)
+
     def test_not_a_recognizer(self):
         p = subprocess.run([BIN, "model", "check", str(self.model)], capture_output=True, text=True)
         self.assertEqual(p.returncode, 1)

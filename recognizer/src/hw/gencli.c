@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include "gen.h"
+#include "gen_int.h"
 #include "genal.h"
 #include "genq.h"
 #include "genread.h"
@@ -29,6 +30,7 @@ static void usage(void)
 	      "           [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG] [--xh EM] [--baseline EM]\n"
 	      "           [--bias B] [--adv P] [--pen P] [--stats FILE]\n"
 	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--drop-rejected] [--score-cut X] [--steady PULL] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n"
+	      "           [--group N] [--samebias S] [--line-chars N]   (architecture 2: always raw; N -1: one word a line)\n"
 	      "       glassine-handwriting generate [--model DIR|FILE] --own [--lang LANG] (--stream --text TEXT | --serve) [--group N] [--threads N] [--seed S]\n", stderr);
 }
 
@@ -118,6 +120,26 @@ static void trace_job(void *arg, const struct hw_gen_trace_job *j)
 	print_floats(f, j->u, (size_t)j->steps);
 	fputs(",\"z\":", f);
 	print_floats(f, j->z, (size_t)j->steps * 2);
+	if (j->pl) {
+		/* architecture 2: the plan, the outputs, the points */
+		fputs(",\"pl\":", f);
+		print_floats(f, j->pl, (size_t)j->nc);
+		fputs(",\"plift\":", f);
+		print_floats(f, j->plift, (size_t)j->nc);
+		fputs(",\"pin\":", f);
+		print_floats(f, j->pin, (size_t)j->nc * (size_t)j->kin);
+		fputs(",\"o\":", f);
+		print_floats(f, j->o, (size_t)j->steps * 6 * (size_t)j->nmix);
+		fputs(",\"x\":", f);
+		print_floats(f, j->x, (size_t)j->steps);
+		fputs(",\"y\":", f);
+		print_floats(f, j->y, (size_t)j->steps);
+		fputs(",\"end\":[", f);
+		for (int i = 0; i < j->steps; i++) fprintf(f, "%s%d", i ? "," : "", j->end[i]);
+		fputs("],\"tok\":[", f);
+		for (int i = 0; i < j->steps; i++) fprintf(f, "%s%d", i ? "," : "", j->tok[i]);
+		fputc(']', f);
+	}
 	fputs("}\n", f);
 }
 
@@ -135,7 +157,7 @@ int hw_gen_cli(int argc, char **argv)
 {
 	const char *model = NULL, *refs = NULL, *text = NULL, *lang = "en", *tracef = NULL, *qtracef = NULL, *statsf = NULL;
 	int raw = 0, drafts_set = 0, stream = 0, serve = 0, own = 0, group = 0;
-	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0 };
+	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, 0 };
 	double xh = 0, base = 1.0;      /* xh 0: the writer's own, measured on the reference ink */
 	int bench = 0, reps = 3;
 	const char *recf = NULL;
@@ -157,6 +179,8 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--serve")) serve = 1;
 		else if (!strcmp(a, "--own")) own = 1;
 		else if (!strcmp(a, "--group") && v) group = atoi(argv[++i]);
+		else if (!strcmp(a, "--samebias") && v) { o.samebias = (float)atof(argv[++i]); o.samebias_set = 1; }
+		else if (!strcmp(a, "--line-chars") && v) o.line_chars = atoi(argv[++i]);
 		else if (!strcmp(a, "--seed") && v) o.seed = strtoull(argv[++i], NULL, 10);
 		else if (!strcmp(a, "--first") && v) o.first = atoi(argv[++i]);
 		else if (!strcmp(a, "--threads") && v) o.threads = atoi(argv[++i]);
@@ -216,6 +240,20 @@ int hw_gen_cli(int argc, char **argv)
 		return 1;
 	}
 	free(mp);
+	struct hw_gen_style st;
+	memset(&st, 0, sizeof st);
+	if (hw_gen2_of(g)) {
+		/* architecture 2 writes the model's own draft: none of the quality steps */
+		if (recf || alm >= 0 || misread || drop_rej || scut >= 0 || steady >= 0 || qtracef || statsf) {
+			fputs("glassine-handwriting: a generator of architecture 2 has no quality steps (it writes raw drafts)\n", stderr);
+			hw_gen_free(g);
+			return 2;
+		}
+		raw = 1;
+		if (!drafts_set) o.drafts = 1;
+		hw_gen_set_style_threads(o.threads);
+	}
+	o.group = group;
 	FILE *f = NULL;
 	struct hw_sample *ss = NULL;
 	size_t ns = 0, cap = 0, lineno = 0;
@@ -257,8 +295,17 @@ int hw_gen_cli(int argc, char **argv)
 	f = NULL;
 have:;
 	double t0 = now_s();
-	struct hw_gen_style st;
-	if (hw_gen_style(g, ss, ns, &st, err, sizeof err)) { fprintf(stderr, "glassine-handwriting: style: %s\n", err); goto out; }
+	if (hw_gen_style(g, ss, ns, &st, err, sizeof err)) {
+		/* a stream says so too: the consumer reads only its output */
+		if (stream || serve) {
+			printf("{\"t\":\"error\",\"id\":\"0\",\"why\":\"style: ");
+			for (const char *p = err; *p; p++) putchar(*p == '"' || *p == '\\' || (unsigned char)*p < 32 ? ' ' : *p);
+			printf("\"}\n");
+			fflush(stdout);
+		}
+		fprintf(stderr, "glassine-handwriting: style: %s\n", err);
+		goto out;
+	}
 	double t_style = now_s() - t0;
 	if (stream || serve) {
 		o.drafts = 1;
@@ -270,11 +317,14 @@ have:;
 	if (tracef) {
 		tr.f = fopen(tracef, "we");
 		if (!tr.f) { fprintf(stderr, "glassine-handwriting: %s: %s\n", tracef, strerror(errno)); goto out; }
-		fputs("{\"style\":{\"w\":", tr.f);
-		print_floats(tr.f, st.w, hw_gen_cfg(g)->wdim);
-		fputs(",\"dsc\":", tr.f);
-		print_floats(tr.f, st.dsc, HW_GEN_NDSC);
-		fprintf(tr.f, ",\"xh\":%.9g,\"nchunks\":%u,\"npoints\":%u}}\n", st.xh, st.nchunks, st.npoints);
+		if (hw_gen2_of(g)) hw_gen2_trace_style(g, &st, tr.f);
+		else {
+			fputs("{\"style\":{\"w\":", tr.f);
+			print_floats(tr.f, st.w, hw_gen_cfg(g)->wdim);
+			fputs(",\"dsc\":", tr.f);
+			print_floats(tr.f, st.dsc, HW_GEN_NDSC);
+			fprintf(tr.f, ",\"xh\":%.9g,\"nchunks\":%u,\"npoints\":%u}}\n", st.xh, st.nchunks, st.npoints);
+		}
 		o.trace = trace_job;
 		o.trace_arg = &tr;
 	}
@@ -366,6 +416,7 @@ have:;
 	hw_gen_drafts_free(dr, (size_t)o.drafts);
 	if (tr.f) fclose(tr.f);
 out:
+	hw_gen_style_free(&st);
 	if (f && f != stdin) fclose(f);
 	free(line);
 	for (size_t i = 0; i < ns; i++) hw_sample_free(&ss[i]);

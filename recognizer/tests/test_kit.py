@@ -122,6 +122,27 @@ class Generating(KitCase):
         self.assertEqual([f for f in after[1] if f not in before[1]], [])
         self.assertFalse((self.env.store / "kit").exists())
 
+    def test_line_generator_streams_and_writes_no_kit(self):
+        """a generator of architecture 2 (tests/mkgen2.py) in the generator's place: --own --stream writes with it (each
+        word with the model's own gap to the next in its line), and the kit, which needs architecture 1 and its
+        statistics, doesn't use it: the status says the generator is usable (the Write page's Generator switch) and the
+        kit has none"""
+        self.samples(60)
+        (self.gen / "generator.ghq").unlink()
+        subprocess.run([sys.executable, str(HERE / "mkgen2.py"), str(self.gen / "generator.ghg"), "--seed", "3"], check=True)
+        r = self.env.run("generate", "--own", "--stream", "--text", "hello world quick brown fox", "--threads", "2")
+        ev = [json.loads(ln) for ln in r.stdout.splitlines()]
+        self.assertEqual((ev[0]["t"], ev[-1]["t"]), ("ready", "done"))
+        self.assertGreater(ev[0]["gap"], 0)
+        chunks = [e for e in ev if e["t"] == "chunk"]
+        self.assertEqual([c["chunk"] for c in chunks], list(range(5)))
+        self.assertTrue(any("gap" in c for c in chunks))
+        st = dict(ln.split("\t", 1) for ln in self.env.run("kit", "status", "-l", "en").stdout.splitlines())
+        self.assertEqual(st["state"], "no-generator")
+        self.assertTrue(st["generator"].startswith("usable\t"), st["generator"])
+        self.assertIn("no-generator", self.run_kit("--max-lines", "2").stdout)
+        self.assertFalse((self.env.store / "kit").exists() and self.lines())
+
     def test_a_piece_not_kept_is_counted_not_an_error(self):
         # the generator's policy (a chunk with every draft rejected, the consistency cut) is the kit's: a piece it refuses counts as rejected
         self.samples(60)

@@ -95,3 +95,74 @@ def test_refuses_foreign_files(tmp_path):
     (tmp_path / "x.ghg").write_bytes(b"GHWM" + bytes(100))
     with pytest.raises(ValueError, match="not a generator file"):
         read_ghg(tmp_path / "x.ghg")
+
+
+# ---- architecture 2 (glassine_train.genline, recognizer/tools/ckpt2ghg.py): random weights only
+
+import importlib.util  # noqa: E402
+import os  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from glassine_train import genline  # noqa: E402
+
+REC = Path(__file__).resolve().parents[2] / "recognizer"
+LCHARS = list("abcdefghijklmnopqrstuvwxyz.,")
+LCFG = dict(d=16, ce=8, gh=8, h1=16, h2=24, heads=2, g27=True, g30=True, g34=True, g35=True)
+
+
+def _line_checkpoint(path, cfg=None, extra=None, drop=None):
+    c = dict(d=16, ce=8, gh=8, h1=16, h2=24, heads=2, nmix=20, nclass=len(LCHARS) + 1, kin=3, win=4)
+    torch.manual_seed(5)
+    m = genline.LineModel(c, LCHARS)
+    st = {k: v.clone().normal_(0, 0.3) for k, v in m.state_dict().items()}
+    st["flag.weight"] = torch.zeros(2, 24)          # a training-only head: left out
+    st.update(extra or {})
+    for k in drop or ():
+        del st[k]
+    torch.save(dict(state=st, cfg=dict(LCFG, **(cfg or {})), chars=LCHARS), path)
+    return st
+
+
+def _convert(ck, out, *args):
+    return subprocess.run([sys.executable, str(REC / "tools" / "ckpt2ghg.py"), str(ck), str(out), *args], capture_output=True, text=True)
+
+
+def test_line_checkpoint_round_trip(tmp_path):
+    st = _line_checkpoint(tmp_path / "c.pt")
+    p = _convert(tmp_path / "c.pt", tmp_path / "g.ghg", "--check", "--line-chars", "30")
+    assert p.returncode == 0, p.stderr
+    assert "round trip ok" in p.stdout
+    assert os.stat(tmp_path / "g.ghg").st_mode & 0o777 == 0o600
+    g = genline.read_ghg(tmp_path / "g.ghg")
+    assert g["charset"] == LCHARS and g["recipe"]["line_chars"] == 30 and g["cfg"]["nclass"] == len(LCHARS) + 1
+    for k, v in g["tensors"].items():
+        assert np.array_equal(v, st[k].numpy()), k
+    assert "flag.weight" not in g["tensors"]
+
+
+@pytest.mark.parametrize("kind", ["extra", "missing", "cfg", "shape"])
+def test_line_checkpoint_refused(tmp_path, kind):
+    if kind == "extra":
+        _line_checkpoint(tmp_path / "c.pt", extra={"other.weight": torch.zeros(3)})
+    elif kind == "missing":
+        _line_checkpoint(tmp_path / "c.pt", drop=["gnull"])
+    elif kind == "cfg":
+        _line_checkpoint(tmp_path / "c.pt", cfg={"g35": False})
+    else:
+        _line_checkpoint(tmp_path / "c.pt", extra={"gnull": torch.zeros(17)})
+    p = _convert(tmp_path / "c.pt", tmp_path / "g.ghg")
+    assert p.returncode != 0 and not (tmp_path / "g.ghg").exists()
+
+
+def test_mkgen2_writes_the_file_genline_reads(tmp_path):
+    spec = importlib.util.spec_from_file_location("mkgen2", REC / "tests" / "mkgen2.py")
+    mk = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mk)
+    c = dict(d=16, ce=8, gh=8, h1=16, h2=24, heads=2, nmix=4, nclass=len(mk.CHARSET) + 1, kin=3, win=2)
+    assert [(n, tuple(s)) for n, s in mk.shapes(c)] == [(n, tuple(s)) for n, s in genline.tensor_shapes(c)]
+    assert mk.RECIPE == genline.RECIPE
+    subprocess.run([sys.executable, str(REC / "tests" / "mkgen2.py"), str(tmp_path / "t.ghg"), "--seed", "3"], check=True)
+    g = genline.read_ghg(tmp_path / "t.ghg")
+    genline.model_from_ghg(g)

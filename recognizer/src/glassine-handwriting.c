@@ -3128,7 +3128,8 @@ static int cmd_kit(int argc, char **argv)
 	if (!strcmp(sub, "status") && !na) {
 		struct hw_kit_status s;
 		if (hw_kit_status(lang, &s)) return 1;
-		const char *state = !s.generator ? "no-generator" : s.generator < 0 ? "generator-unusable" : !s.learning ? "learning-off"
+		/* architecture 2 (2): usable by generate --own (the Write page's Generator), no kit lines */
+		const char *state = !s.generator || s.generator == 2 ? "no-generator" : s.generator < 0 ? "generator-unusable" : !s.learning ? "learning-off"
 		    : !s.enabled ? "off" : !s.base ? "no-model" : s.real < s.need ? "waiting"
 		    : s.secs_today >= s.secs_limit ? "limit-time" : s.bytes_all >= s.bytes_limit ? "limit-space"
 		    : s.lines >= s.target ? "done" : "ready";

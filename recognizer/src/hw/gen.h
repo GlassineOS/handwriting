@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The handwriting generator (docs/generator.md; specs 007 and 010): writes a text as pen
-// strokes in a person's style. The model file (ghg, version 1) is converted from a trained
-// checkpoint by `glassine-train export-generator`; the engine here runs it in plain C
-// (float32; vector extensions, one thread by default).
+// strokes in a person's style. Two architectures, each its own model file version; the engine
+// runs either in plain C (float32; vector extensions, one thread by default).
 //
+// Architecture 1 (ghg version 1, `glassine-train export-generator`):
 //   style:  reference ink (samples with their text and the strokes of each character) -> the
 //           style encoder (a bidirectional LSTM) and the writer's measured proportions
 //   draft:  a text -> chunks of whole words -> a decoder (two LSTM layers, a mixture density
 //           output, a pen and an advance flag, a hard pointer into the characters) sampled
 //           for B drafts at once -> the chunks placed left to right as one line
+// Architecture 2 (ghg version 2, tools/ckpt2ghg.py; gen2.c):
+//   style:  reference ink -> whole lines in the model's frame -> a token per character (a
+//           bidirectional GRU over its points) and the letter planner's pools
+//   draft:  a text -> lines of whole words -> per line a plan (points per letter, pen lifts) from
+//           the writer's own lines -> a decoder (two LSTM layers, attention over the tokens, the
+//           tokens of the letter being drawn and the text around the pointer) whose pointer and
+//           pen follow the plan -> the words, as drawn, line after line
 #ifndef HW_GEN_H
 #define HW_GEN_H
 
@@ -17,9 +24,11 @@
 #include "sample.h"
 
 #define HW_GEN_MAGIC "GHGN"
-#define HW_GEN_VERSION 1
+#define HW_GEN_VERSION 1                /* the file version of architecture 1 */
+#define HW_GEN_VERSION_LINE 2           /* the file version of architecture 2 */
 #define HW_GEN_KIND 3                   /* header word 14: the kind (ghm: 1 recognizer, 2 aligner) */
-#define HW_GEN_ARCH_POINTER 1           /* the architecture the engine runs (docs/generator.md) */
+#define HW_GEN_ARCH_POINTER 1           /* architecture 1: the pointer decoder with a style vector */
+#define HW_GEN_ARCH_LINE 2              /* architecture 2: the line decoder with reference tokens and a letter plan */
 #define HW_GEN_MAXB 16                  /* drafts decoded in lockstep */
 #define HW_GEN_MAXW 128                 /* the style vector's width, at most */
 #define HW_GEN_NDSC 13                  /* the descriptor: the writer's measured proportions */
@@ -61,12 +70,19 @@ int hw_gen_class(const struct hw_gen *g, uint32_t cp);
 
 /* ---- the style */
 
+struct gen2_style;
+
 struct hw_gen_style {
-	float w[HW_GEN_MAXW];           /* the encoder's vector (cfg.wdim of them) */
-	float dsc[HW_GEN_NDSC];         /* the descriptor */
-	unsigned nchunks, nchars, npoints;
+	float w[HW_GEN_MAXW];           /* the encoder's vector (cfg.wdim of them; architecture 1) */
+	float dsc[HW_GEN_NDSC];         /* the descriptor (architecture 1) */
+	unsigned nchunks, nchars, npoints;   /* architecture 2: rows (lines), characters (tokens), points */
 	double xh;                      /* the writer's x-height in the samples' units: the model's unit (hw_gen_style only) */
+	double gap;                     /* the space between words a consumer that lays them out uses (x-heights) */
+	struct gen2_style *line;        /* architecture 2: the tokens and the planner (hw_gen_style_free) */
 };
+
+/* frees what hw_gen_style allocated (architecture 2); the struct itself is the caller's */
+void hw_gen_style_free(struct hw_gen_style *st);
 
 /* One chunk of reference ink in the model's frame: x-heights, y up from the baseline, x from
  * the chunk's left edge, points about `step` apart; k[i] the index (into cls) of the character
@@ -107,7 +123,14 @@ struct hw_gen_trace_job {
 	int draft, chunk, nc, steps;
 	const int *ids, *spb;           /* the job's characters (primer included) and their word starts */
 	const float *u, *z;             /* the noise it drew: steps, steps x 2 */
-	const float *o, *fl;            /* the raw outputs: steps x 6 nmix, steps x 2 (logits) */
+	const float *o, *fl;            /* the raw outputs: steps x 6 nmix, steps x 2 (logits; architecture 1) */
+	/* architecture 2 (NULL otherwise): a job is a line; ids are its characters (classes), spb[i] 1 where a word starts
+	 * at character i (not the first); the plan (nc each: points, lift after, nc x kin inner lifts); the points */
+	const float *pl, *plift, *pin;
+	int kin, nmix;
+	const float *x, *y;
+	const unsigned char *end;
+	const int *tok;
 };
 
 /* what a stream is handed: kind HW_GEN_EMIT_POINTS, n points of chunk `chunk` (the primer dropped; x, y as the
@@ -123,6 +146,8 @@ struct hw_gen_emit {
 	const unsigned char *end;
 	const int *ch;
 	float xmin, xmax;
+	float gap;                      /* HW_GEN_EMIT_CHUNK, architecture 2: the model's own space from this word's xmax to the
+					 * next word's first point in the same line (NAN: none; the consumer takes the style's) */
 };
 
 struct hw_gen_opts {
@@ -140,7 +165,11 @@ struct hw_gen_opts {
 	 * the decoding (hw_gen_draw then fails with "stopped"). */
 	int (*stream)(void *arg, const struct hw_gen_emit *e);
 	void *stream_arg;
-	int group;                      /* chunks decoded together while streaming (a batch costs little more than one chunk); 0: 8 */
+	int group;                      /* chunks decoded together while streaming (a batch costs little more than one chunk); 0: 8
+					 * (architecture 2: lines decoded together) */
+	int samebias_set;               /* architecture 2: 0 the file's samebias, else `samebias` (a bonus on the attention */
+	float samebias;                 /* logits of the drawn letter's own tokens) */
+	int line_chars;                 /* architecture 2: characters of a line at most (whole words); 0 the file's, -1 one word a line */
 };
 
 /* One draft: a line of ink in the frame of the style (x-heights, y up from the baseline, from

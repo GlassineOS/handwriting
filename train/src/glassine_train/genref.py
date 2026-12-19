@@ -67,6 +67,18 @@ def sample_chunks(samples, charset, recipe):
     the median bottom of its small letters; y up from it, in x-heights; strokes by their first character; a stroke several characters
     share is cut into parts of equal arc length in their order; each stroke resampled (_resample_stroke); then mc_chunks."""
     cls = set(charset)
+    lines, wxh = sample_lines(samples)
+    if not (wxh > 0 and math.isfinite(wxh)):
+        return [], float("nan")
+    out = []
+    for L in lines:
+        if math.isfinite(L["base"]):
+            out += _line_chunks(L, wxh, cls, recipe)
+    return out, wxh
+
+
+def sample_lines(samples):
+    """the samples' strokes with their characters (arc-length cuts) and baselines, and the writer's x-height (sample_chunks)"""
     lines, heights = [], []
     for s in samples:
         text = s["text"]
@@ -113,19 +125,11 @@ def sample_chunks(samples, charset, recipe):
         if xh > 0 and math.isfinite(xh):
             heights.append(xh)
         lines.append(dict(text=text, strokes=strokes, base=base))
-    wxh = _median(heights)
-    if not (wxh > 0 and math.isfinite(wxh)):
-        return [], float("nan")
-    out = []
-    for L in lines:
-        if math.isfinite(L["base"]):
-            out += _line_chunks(L, wxh, cls, recipe)
-    return out, wxh
+    return lines, _median(heights)
 
 
-def _line_chunks(L, xh, cls, recipe):
-    text, step = L["text"], recipe["step"]
-    maxc, maxp = int(recipe["ref_chars"]), int(recipe["ref_points"])
+def line_points(L, xh, step):
+    """one line's strokes into the model's frame, ordered by their first character and resampled: [(x, y, label, end)]"""
     kept = []
     for q, lab in L["strokes"]:
         if not q or not any(c >= 0 for c in lab):
@@ -139,6 +143,13 @@ def _line_chunks(L, xh, cls, recipe):
         q, lab = kept[i]
         pts, run = _resample_stroke([(p[0] - x0) / xh for p in q], [(L["base"] - p[1]) / xh for p in q], lab, step, run)
         rs += pts
+    return rs
+
+
+def _line_chunks(L, xh, cls, recipe):
+    text = L["text"]
+    maxc, maxp = int(recipe["ref_chars"]), int(recipe["ref_points"])
+    rs = line_points(L, xh, recipe["step"])
     nc = len(text)
     cnt = [0] * nc
     for _, _, c, _ in rs:
