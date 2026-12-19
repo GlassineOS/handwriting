@@ -109,6 +109,30 @@ is a package of its own in the same way, never part of the GPL `glassine-handwri
 is made with `release --brush-writers N` (and `--given-writers N` for samples writers gave), which
 puts those terms in `LICENSES` and the source and its citation in `README`.
 
+## A model that reads more than one language (model 7)
+
+Model 7 (129 characters: English, German and the accents of other Latin scripts) is one ink
+model, not one of a language, so it has no `-LANG` in its names: the release `model-7` holds
+`glassine-handwriting-model-7.tar.gz` (same files as above, no `chars.gclm`; the tarball was
+made from the finished model by hand, `release` needs the whole training run, and its README
+records the recipe and says, in its results, that the model was shipped by the maintainer's
+decision although its final test did not pass the rule written for it). It is trained on BRUSH,
+so it is a package of its own, `glassine-handwriting-model7` (GlassineOS/packages), in
+`/usr/share/glassine/handwriting-model-7/`:
+
+```
+en/   recognizer.ghm, chars.gclm (+ chars.json, CHARS-LICENSE) of the English character model,
+      prompts.txt, README, LICENSES
+de/   a link to /usr/share/glassine/handwriting/de, the German character model of
+      glassine-handwriting-chars-de
+```
+
+The recognizer wants a directory per language but not a model per language: a directory with
+only `chars.gclm` is a layer of the base model in use (`docs/recognizer.md`, Several languages),
+so the weights are in `en/` once and every other language of the model is a layer beside it. A
+language added later (French, Spanish) is one more such directory and needs no new weights.
+Reading German needs a recognizer with languages as layers (0_git20261203 or later).
+
 ## A model the person installs themselves
 
 A model that can't be released here (for example one trained on handwriting data whose terms
