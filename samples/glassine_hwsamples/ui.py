@@ -317,6 +317,7 @@ class UI:
         self.see_base = ""              # the part of it that is settled: typed, or taken from the strip
         self.see_ink = ""               # the part the pen's writing in the area reads as
         self.see_round = None           # {"text", "choices": [assist.Choice]}: the strip's choices, for see_text
+        self.see_cut = ""               # the text settled before the area was last cleared: not in the result area
         self.see_nt = None              # the neat.Neat reading the writing area while the page is open
         self.see_gen = 0                # counts the clears of the area: a reading of ink cleared since is dropped
         self.see_seq = 0                # counts the strokes begun: a round made before the last one is stale (spec 008 FR-008)
@@ -1023,6 +1024,7 @@ class UI:
         """typed or edited with the keyboard: the text is the person's now, nothing of the pen's round is left"""
         self.see_text = self.see_base = text
         self.see_ink, self.see_round = "", None
+        self.see_cut = ""
         self.gen_go()
         self.redraw()
 
@@ -1178,7 +1180,8 @@ class UI:
         self.see_hidden = self.see_absorbed = 0
         self.see_lines = []
         self.see_text = self.see_base
-        self.gen_reset()
+        self.see_cut = self.see_base        # the result area is emptied with the writing area
+        self.gen_reset(True)
         if self.see_nt and self.work:
             self.work.do(self.see_nt.done.clear)
         self.redraw()
@@ -1194,6 +1197,7 @@ class UI:
         """the page is left: the pen's round is over, the text stays as it is"""
         self.see_gen += 1
         self.see_base, self.see_ink, self.see_round, self.see_again = self.see_text, "", None, None
+        self.see_cut = ""
         self.see_typing = False
         self.gen_close()
         n, self.see_nt = self.see_nt, None
@@ -1223,6 +1227,15 @@ class UI:
         return self.page == "neat" and ((self.redraw_wanted() and self.hand_ok()) or self.gen_on())
 
     # ---- the Generator switch: the text written by the handwriting generator (genink.py), beside the redraw
+
+    def result_text(self):
+        """what the result area shows (the redraw or the generator): the text, without what was settled before the
+        writing area was last cleared (the two areas are emptied together)"""
+        text = " ".join((self.see_text or "").split())
+        cut = " ".join((self.see_cut or "").split())
+        if cut and text.startswith(cut):
+            text = text[len(cut):].strip()
+        return text
 
     def gen_wanted(self):
         """the switch as the person left it (kept); it only counts where the generator can write (gen_on)"""
@@ -1271,8 +1284,7 @@ class UI:
         shown at the pace of a pen. Nothing here touches the writing, the samples or what recognition is sent"""
         if not self.gen_on():
             return
-        text = " ".join((self.see_text or "").split())
-        text = GI.clean(text, self.gen_chars())
+        text = GI.clean(self.result_text(), self.gen_chars())
         if self.gen_bad:
             text = " ".join("".join(c for c in w if c not in self.gen_bad) for w in text.split()).strip()
         ink = self.gen_ink
@@ -1377,7 +1389,7 @@ class UI:
             self.warm.save()
         if on:
             self.apply_step()
-            if self.see_text:                      # (the redraw was on: its text is written by the generator now)
+            if self.result_text():                 # (the redraw was on: its text is written by the generator now)
                 self.gen_go()
             elif payload and payload[0]:
                 self.see_read(payload)
@@ -1569,7 +1581,7 @@ class UI:
         w, h = pay[2][2], pay[2][3]
         folder = os.path.join(documents_dir(), PL.SHEETS)
         try:
-            text = " ".join((self.see_text or "").split())
+            text = self.result_text()
             if self.gen_on() and self.gen_ink and self.gen_ink.geom:      # the generator's: the whole of what it wrote
                 ink = self.gen_ink
                 gw, gh, gln, gfirst = ink.geom
@@ -4016,7 +4028,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
     (FR-008); a text without lines (typed, or after a choice) wraps from the first guide. Nothing leaves the
     area (clipped to the paper)"""
     model = pages.preview_model(ui)
-    text = " ".join((ui.see_text or "").split())
+    text = ui.result_text()
     if not model or not text:
         return
     k, s = ui.theme, ui.redraw_strength()

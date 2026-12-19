@@ -401,6 +401,33 @@ class Page(unittest.TestCase):
         u.gen_go()                                                  # the same text read again: written anew (it was stopped)
         self.assertIsNot(u.gen_ink, ink)
 
+    def test_clearing_the_area_empties_the_result_and_the_next_writing_starts_fresh(self):
+        u = self.make()
+        u.warm.write_gen, u.warm.write_redraw = True, False
+        u.redraw_mirror = lambda: None
+        u.see_text = u.see_base = "hello"
+        u.gen_go()
+        self.assertEqual(u.gen_ink.text, "hello")
+        u.see_cleared()                                             # the area's clear control
+        self.assertIsNone(u.gen_ink)                                # the result area is empty with it
+        self.assertEqual(u.see_text, "hello")                       # (the settled text itself stays)
+        u.see_text = "hello world"                                  # "world" is written next
+        u.gen_go()
+        self.assertEqual(u.gen_ink.text, "world")
+        self.assertEqual(u.result_text(), "world")
+        u.see_start_again()                                         # start again: nothing is cut any more
+        u.see_text = u.see_base = "again"
+        self.assertEqual(u.result_text(), "again")
+
+    def test_a_keyboard_edit_shows_the_whole_text_again(self):
+        u = self.make()
+        u.warm.write_gen, u.warm.write_redraw = True, False
+        u.redraw_mirror = lambda: None
+        u.see_text = u.see_base = "hello"
+        u.see_cleared()
+        u.see_changed("hello there")
+        self.assertEqual(u.result_text(), "hello there")
+
     def test_the_same_text_is_not_written_twice(self):
         u = self.make()
         u.warm.write_gen, u.warm.write_redraw = True, False
