@@ -3426,7 +3426,9 @@ class Canvas(Gtk.DrawingArea):
         a = self.get_allocation()
         pi.place(x, y, a.width, a.height, LINE * self.z, LINE * 0.62 * self.z)
 
-    def pen_changed(self):
+    def pen_changed(self, repaint=True):
+        """the compositor's strokes or the service's answers changed the page; repaint=False: not what the canvas shows
+        (the stroke it was already drawing arrived), only what the panels beside it count"""
         pi = self.ui.pen_ink
         if pi and not pi.neatens:         # the service left: the direct path from here on
             pi.settle()
@@ -3442,7 +3444,8 @@ class Canvas(Gtk.DrawingArea):
             self.timer = GLib.timeout_add(SEE_PAUSE_MS if see_writing(self.ui) else NEAT_PAUSE_MS, self.paused)
         if self.ui.pen_ink and self.ui.neat_strength < 1:
             self.ui.neat_text = self.ui.pen_ink.text
-        self.queue_draw()
+        if repaint:
+            self.queue_draw()
         self.on_change()
 
     def slot(self):
@@ -3582,6 +3585,7 @@ class Canvas(Gtk.DrawingArea):
         self.cur.append(self.point(e))
         log("release", len(self.cur), "points,", len(self.strokes), "strokes")
         cur, self.cur = self.cur, None
+        self.queue_draw()                   # lifted: the stroke is drawn once more, its end tapered (the one frame after the preview)
         self.on_change()
         if self.ui.pen_ink and self.ui.page == "neat":
             pi = self.ui.pen_ink

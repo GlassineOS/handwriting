@@ -50,6 +50,11 @@ without any choice. The choice is for the eye only.
   recognizer's requests).
 - **FR-004**: Without a choice, or without the painter, nothing is drawn differently.
 
+- **FR-005**: After the pen lifts, the page changes in as few steps as it can: the stroke is drawn once more with
+  its end tapered, the compositor's copy of a stroke the page already shows does not repaint the page, and a
+  neatened stroke sent again unchanged does not either. The ink has no grey of its own (every pixel is ink or
+  paper, as the panel's preview), so the panel has nothing of it to settle.
+
 ## Success criteria
 
 - **SC-001**: `tests/test_inkstyle.py` shows FR-002 to FR-004 for every kind, through the real writing
