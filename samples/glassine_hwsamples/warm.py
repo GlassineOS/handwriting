@@ -113,6 +113,9 @@ WRITE_STEP_NAMES = {"original": "Original", "light": "Light", "medium": "Medium"
 REDRAW_NAME = "Redraw in my hand"               # the switch beside the steps
 GEN_NAME = "Generator"                          # the second switch: the text written by the handwriting generator
 GEN_LOCKED = "The generator opens when it is installed and you have written enough prompts."
+GEN_WAIT = "Starting the generator…"                   # the result area while the generator's needs are asked
+GEN_FAILED = "The generator couldn’t be checked. Tap Generator to try again."
+HAND_WAIT = "Loading your letters…"                     # the result area while the person's font loads
 WRITE_STRENGTH = {"light": 0.25, "medium": 0.5, "strong": 0.75, "neatest": 1.0}
 
 # the doors, in order (FR-004): id, name, the short human phrase behind it, what it will hold

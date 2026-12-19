@@ -1222,9 +1222,32 @@ class UI:
         """the switch as the person left it (kept); it only counts where the redraw can show (hand_on)"""
         return bool(self.warm and self.warm.write_redraw)
 
+    def hand_known(self):
+        """whether hand_ok() is an answer yet: the person's font has been read once (it loads in the background)"""
+        return self.font is not None
+
+    def result_chosen(self):
+        """the person chose a result area (the redraw or the generator): only the switches decide it, never what is
+        still loading, so the area is there from the tap on, and says what it waits for"""
+        return bool(not self.guest and (self.redraw_wanted() or self.gen_wanted()))
+
     def hand_on(self):
-        """the Write page draws what it reads in the person's hand (FR-008)"""
-        return self.page == "neat" and ((self.redraw_wanted() and self.hand_ok()) or self.gen_on())
+        """the Write page has the result area under the writing area (FR-008): the person's choice alone"""
+        return self.page == "neat" and self.result_chosen()
+
+    def result_wait(self):
+        """what the result area says instead of ink: "" when it can draw (the redraw's font, or the generator's
+        needs, are there)"""
+        if self.gen_chosen():
+            gi = self.gen_info
+            if gi is None:
+                return W.GEN_WAIT
+            if not gi.get("ok"):
+                return W.GEN_FAILED if gi.get("why") == "error" else W.GEN_LOCKED
+            return ""
+        if not self.hand_known():
+            return W.HAND_WAIT
+        return "" if self.hand_ok() else HM.HAND_LOCKED
 
     # ---- the Generator switch: the text written by the handwriting generator (genink.py), beside the redraw
 
@@ -1244,9 +1267,13 @@ class UI:
     def gen_ready(self):
         return bool(not self.guest and self.gen_info and self.gen_info.get("ok"))
 
+    def gen_chosen(self):
+        """the Generator switch is on (the person's choice; gen_on: and it can write)"""
+        return bool(not self.guest and self.gen_wanted())
+
     def gen_on(self):
         """the Write page has the generator write what it reads into the result area"""
-        return self.page == "neat" and self.gen_wanted() and self.gen_ready()
+        return self.page == "neat" and self.gen_chosen() and self.gen_ready()
 
     def gen_check(self):
         """asks what the generator needs (installed, and enough prompts written), once per visit of the page"""
@@ -1266,6 +1293,8 @@ class UI:
                 few = st["samples"][0] < st["samples"][1]
                 self.gen_info = {"ok": not gone and not few,
                                  "why": "missing" if gone else "few" if few else ""}
+            if self.gen_on():
+                self.gen_go()
             self.redraw()
         self.work.do(go, fin)
 
@@ -1374,13 +1403,15 @@ class UI:
         """a tap on the Generator switch: on (the redraw goes off) or off"""
         if self.guest:
             return
-        if not self.gen_ready():
-            self.hand_hint = False
-            self.msg = W.GEN_LOCKED if self.gen_info is not None else ""
-            if self.gen_info is None:
-                self.gen_check()
+        gi = self.gen_info
+        if gi is None or gi.get("why") == "error":
+            self.gen_check()                    # (asked again after an error; the area waits for the answer)
+        elif not gi.get("ok") and not self.gen_wanted():
+            self.hand_hint = False              # a known no: it stays off and says why
+            self.msg = W.GEN_LOCKED
             return self.redraw()
         self.hand_hint = False
+        self.msg = ""
         on = not self.gen_wanted()
         if self.warm:
             self.warm.write_gen = on
@@ -1432,8 +1463,8 @@ class UI:
         """a tap on the switch: the redraw on or off, whatever the strength"""
         if self.guest:
             return
-        if not self.hand_ok():
-            self.hand_hint = True               # the strip says what opens it
+        if self.hand_known() and not self.hand_ok() and not self.redraw_wanted():
+            self.hand_hint = True               # a known no: the strip says what opens it
             return self.redraw()
         self.hand_hint = False
         on = not self.redraw_wanted()
@@ -1463,9 +1494,9 @@ class UI:
         if self.page not in ("neat", "see"):
             self.back_to = "home"
             self.start_sheet("neat")
-        if self.hand_ok():
+        if self.hand_ok() or not self.hand_known():
             if self.warm:
-                self.warm.write_redraw = True
+                self.warm.write_redraw, self.warm.write_gen = True, False
                 self.warm.save()
             self.hand_hint = False
             self.apply_step()
@@ -3991,8 +4022,11 @@ def mirror_paint(cr, ui, w, h):
     PT.box(cr, P_, 4, w - 2 * P_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
     f = min(1.0, ui.mirror_k)
     guides(cr, k, P_, 0, w - 2 * P_, h, LINE * f)
-    name = W.GEN_NAME if ui.gen_on() else W.REDRAW_NAME
-    if ui.gen_on():
+    name = W.GEN_NAME if ui.gen_chosen() else W.REDRAW_NAME
+    wait = ui.result_wait()
+    if wait:
+        PT.text(cr, wait, k["sub"], P_ + 16, 12, k.soft)
+    elif ui.gen_chosen():
         gen_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
     else:
         redraw_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
