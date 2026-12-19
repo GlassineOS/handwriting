@@ -198,12 +198,13 @@ static void test_stream(const struct hw_gen *g, const struct hw_gen_style *st)
 		CHECK(c.batches > 3 && c.chunks == d[0].nchunks, "stream: %zu batches, %zu chunks of %zu", c.batches, c.chunks, d[0].nchunks);
 		CHECK(!memcmp(c.end, d[0].end, c.n) && !memcmp(c.ch, d[0].ch, c.n * sizeof(int)), "stream: pen lifts or characters differ");
 		CHECK(!memcmp(s[0].x, d[0].x, d[0].n * 4) && !memcmp(s[0].y, d[0].y, d[0].n * 4), "stream: the returned draft is not the plain one");
-		/* placed as the draft places each chunk: (x - xmin + cursor) */
+		/* placed as the draft places each chunk: (x - xmin + cursor); within float rounding (fused multiply-add on
+		 * aarch64 rounds the draft's sum differently from this one) */
 		double cursor = 0;
 		int bad = 0;
 		for (size_t k = 0; k < d[0].nchunks; k++) {
 			for (int i = d[0].cpt[k]; i < d[0].cpt[k + 1]; i++)
-				if ((float)(c.x[i] - c.xmin[k] + cursor) != d[0].x[i] || c.y[i] != d[0].y[i]) bad++;
+				if (fabs(c.x[i] - c.xmin[k] + cursor - d[0].x[i]) > 1e-5 * (1 + fabs(d[0].x[i])) || c.y[i] != d[0].y[i]) bad++;
 			cursor = c.xmax[k] - c.xmin[k] + cursor + hw_gen_recipe(g)->gap;
 		}
 		CHECK(!bad, "stream: %d points differ from the draft's placement", bad);
