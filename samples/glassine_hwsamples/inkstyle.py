@@ -25,12 +25,13 @@ class InkStyle:
     """one per writing area: the style, the painter and the cache of finished strokes"""
 
     def __init__(self, loader=None):
+        self.custom = loader is not None                 # (a loader given by the caller is asked even without penstyle: tests)
         self.load = loader or (PS.load if PS else (lambda: None))
         self.ink = None
         self.merged = {}                # (id(shown), id(raw)) -> [raw, shown, (x, y, t, pressure) points]: a neatened stroke's view
 
     def style(self):
-        return self.load() if PS else None
+        return self.load() if (PS or self.custom) else None
 
     def active(self):
         return self.style() is not None
