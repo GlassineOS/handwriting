@@ -274,11 +274,10 @@ class Page(unittest.TestCase):
 
     def test_the_generator_switch_is_beside_the_redraw_switch_in_both_widths(self):
         u = self.make()
-        for w in (702, 1300):
+        for w, name in ((702, ""), (1300, W.GEN_NAME)):       # (among the controls it is the icon alone: no row more)
             labels = self.labels(u, w)
             self.assertIn(W.REDRAW_NAME, labels)
-            self.assertIn(W.GEN_NAME, labels)
-            self.assertEqual(labels.index(W.GEN_NAME), labels.index(W.REDRAW_NAME) + 1)
+            self.assertEqual(labels[labels.index(W.REDRAW_NAME) + 1], name, w)
         self.assertEqual(W.GEN_NAME, "Generator")
 
     def test_one_of_the_two_at_a_time_and_both_open_the_same_result_area(self):
