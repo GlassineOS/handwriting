@@ -390,7 +390,7 @@ def letters_bottom(cr, ui, hits, w, h, canvas=None, foot=True):
     return rh
 
 
-def letters_grid(cr, ui, w, h, z):
+def letters_grid(cr, ui, w, h, z, inkstyle=None, ppm=0.0):
     """the writing pages' area, drawn in the writing area's own px (z design px to the px): each space with its
     character small in its corner, the one dashed baseline, Clear where there is something to clear, and its ink as
     written. Only the spaces inside the clip are drawn, so a stroke draws its own corner of the page, not all of it."""
@@ -457,6 +457,12 @@ def letters_grid(cr, ui, w, h, z):
         cr.restore()
         # the ink as written (in the area's px, unclipped to the space: a stroke belongs to the space most of it lies in)
         cr.save()
+        if inkstyle is not None:            # the person's pen choice (Settings > Pen), display only: the same points
+            cr.translate(sx, sy)
+            if inkstyle.paint(cr, sp.strokes, ppm, PT.color(k.pen), live=wr.cur):
+                cr.restore()
+                continue
+            cr.translate(-sx, -sy)
         cr.set_source_rgba(*PT.color(k.pen))
         cr.set_line_width(max(2.0, INK_W * z))
         cr.set_line_cap(1)

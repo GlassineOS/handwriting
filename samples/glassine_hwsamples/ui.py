@@ -56,6 +56,7 @@ from glassine_ui import voices  # noqa: E402
 
 from . import APP_ID, assist as AS, client, flow, fontview, gen as GN, home as HM, letters as LT, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
+from .inkstyle import InkStyle  # noqa: E402
 
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
@@ -3379,6 +3380,7 @@ class Canvas(Gtk.DrawingArea):
         self.mm = 0.0                   # millimetres of a design px on this display (Window.place), 0: unknown
         self.letters_timer = None
         self.pen_tried = False
+        self.inkstyle = InkStyle()          # the person's pen ink for the finished strokes (display only: inkstyle.py)
         self.z = 1.0                        # design px per GTK px (Window.place): the paper's lines are LINE * z
 
     # ---- Neaten my writing through the pen interface (neat.PenInk), when there is one
@@ -3701,7 +3703,7 @@ class Canvas(Gtk.DrawingArea):
         if letters_writing(self.ui):
             if not self.ui.lb["w"].grid:    # opened with the area's size unchanged: no size-allocate lays it out
                 self.letters_sync()
-            HM.letters_grid(cr, self.ui, a.width, a.height, z)
+            HM.letters_grid(cr, self.ui, a.width, a.height, z, self.inkstyle, self.per_mm())
             return True
         PT.fill(cr, 0, 0, a.width, a.height, t.paper)
         if z != 1:                          # the paper in design px, the ink in GTK px as written
@@ -3716,7 +3718,10 @@ class Canvas(Gtk.DrawingArea):
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_line_join(cairo.LINE_JOIN_ROUND)
         pending = self.ui.pen_ink.pending if self.ui.pen_ink and self.ui.page == "neat" else []
-        for s in neat_view(self.ui, self.strokes) + pending:
+        view = neat_view(self.ui, self.strokes) + pending
+        if self.inkstyle.paint(cr, view, self.per_mm(), PT.color(t.pen), live=self.cur, raw=self.strokes):
+            return True                     # the person's pen choice (Settings > Pen), display only
+        for s in view:
             cr.move_to(s[0][0], s[0][1])
             for p in s[1:]:
                 cr.line_to(p[0], p[1])
