@@ -595,9 +595,10 @@ def cmd_brushset(a):
     """BRUSH as ink sets for training (realink.py): train, dev and split.json, private."""
     from .realink import write_brush
     r = write_brush(Path(a.dataset), Path(a.out), a.seed, a.copies, tuple(a.line_scale),
-                    test_writers=a.test_writers, dev_writers=a.dev_writers, held_texts=a.held_texts)
-    print(json.dumps({"counts": r["counts"], **{p: {k: r[p][k] for k in ("lines", "points")} for p in ("train", "dev")}},
-                     indent=1))
+                    test_writers=a.test_writers, dev_writers=a.dev_writers, held_texts=a.held_texts,
+                    order=a.order, order_seed=a.order_seed)
+    print(json.dumps({"counts": r["counts"], **{p: {k: r[p][k] for k in ("lines", "points")} for p in ("train", "dev")},
+                      **({"order_stats": r["order_stats"]} if "order_stats" in r else {})}, indent=1))
 
 
 def cmd_personset(a):
@@ -1205,6 +1206,9 @@ def main(argv=None):
     bs.add_argument("--test-writers", type=float, default=0.2)
     bs.add_argument("--dev-writers", type=float, default=0.05)
     bs.add_argument("--held-texts", type=float, default=0.2)
+    bs.add_argument("--order", choices=["stored", "humanized"], default="stored",
+                    help="stroke order: the dataset's (which lost the writers' order) or a human one (reorder.py)")
+    bs.add_argument("--order-seed", type=int, default=0, help="humanized: the seed of the writers' habits and the orders")
     ps = sub.add_parser("personset", help="a person's split (glassine-train real) as ink sets for training (realink.py)")
     ps.add_argument("split", help="the split's directory (its test session never trains)")
     ps.add_argument("--out", required=True, help="a PRIVATE directory (made 0700)")
