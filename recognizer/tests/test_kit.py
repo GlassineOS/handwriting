@@ -104,6 +104,24 @@ class Generating(KitCase):
         self.assertEqual(self.status()["state"], ["generator-unusable"])
         self.assertIn("generator-unusable", self.run_kit().stdout)
 
+    def test_own_style_streams_without_touching_the_store(self):
+        """generate --own --stream writes the text in the person's own style from the kit's choice of samples; it keeps
+        nothing: the samples and the kit are as they were (spec 010 FR-010)"""
+        self.samples(8)
+        r = self.env.run("generate", "--own", "--stream", "--text", "hello", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('"why":"few-samples"', r.stdout)
+        self.samples(60)
+        before = (self.ids(), sorted(str(f.relative_to(self.env.store)) for f in self.env.store.rglob("*") if f.is_file()))
+        r = self.env.run("generate", "--own", "--stream", "--text", "hello world", "--threads", "2")
+        ev = [json.loads(ln) for ln in r.stdout.splitlines()]
+        self.assertEqual((ev[0]["t"], ev[-1]["t"]), ("ready", "done"))
+        self.assertTrue(any(e["t"] == "pts" for e in ev))
+        after = (self.ids(), sorted(str(f.relative_to(self.env.store)) for f in self.env.store.rglob("*") if f.is_file()))
+        self.assertEqual(before[0], after[0])
+        self.assertEqual([f for f in after[1] if f not in before[1]], [])
+        self.assertFalse((self.env.store / "kit").exists())
+
     def test_a_piece_not_kept_is_counted_not_an_error(self):
         # the generator's policy (a chunk with every draft rejected, the consistency cut) is the kit's: a piece it refuses counts as rejected
         self.samples(60)

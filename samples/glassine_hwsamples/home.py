@@ -692,7 +692,8 @@ WRITE_HINT = "Write anything, as fast as you like. When you pause, it shows as s
 HAND_HINT = "Write with the pen. Choices for what you wrote show up here."
 HAND_LOCKED = "Redraw in my hand opens when your alphabet is full."
 REDRAW_W = 270                    # the switch beside the steps
-BESIDE_W = 760                    # a bottom this wide has the switch beside the steps, else among the controls
+GEN_W = 190                       # and the Generator switch next to it (the same row)
+BESIDE_W = 760 + GEN_W + 10       # a bottom this wide has the switches beside the steps, else among the controls
 PROMPT_LINES = 3                  # the prompt's lines in its slot: a longer one is cut (the longest shipped one fits in two)
 LEARN_H = 30                      # the line of what will be learned: one line, always there
 ROW_GAP = 10
@@ -753,6 +754,7 @@ def _left(ui, w, prompting, canvas=None):
     items = []
     if not ui.guest and w - 2 * PAD < BESIDE_W:
         items.append(redraw_item(ui, canvas))
+        items.append(gen_item(ui, canvas))
     if prompting:
         items += [("Another one", ui.another_prompt, False), ("No prompt", ui.open_sheet, False)]
     else:
@@ -766,7 +768,13 @@ def redraw_item(ui, canvas):
     """the redraw switch as a control: filled while on, plain while off, dim and without a tap before the
     alphabet is full (the strip says what opens it)"""
     fn = (lambda: ui.pick_redraw(canvas.payload() if canvas else None))
-    return (W.REDRAW_NAME, fn, ui.hand_on(), "draw")
+    return (W.REDRAW_NAME, fn, ui.hand_on() and not ui.gen_on(), "draw")
+
+
+def gen_item(ui, canvas):
+    """the Generator switch: the text written by the handwriting generator, in the same result area; one of the two"""
+    fn = (lambda: ui.pick_gen(canvas.payload() if canvas else None))
+    return (W.GEN_NAME, fn, ui.gen_on(), "auto_awesome")
 
 
 def _pack(cr, k, items, avail):
@@ -800,6 +808,7 @@ def control_rows_n(cr, ui, w):
         left = [("Another one", None, False), ("No prompt", None, False)] if prompting else [("Give me something to write", None, False, "edit")]
         if not ui.guest:
             if w - 2 * PAD < BESIDE_W:
+                left.insert(0, (W.GEN_NAME, None, False, "auto_awesome"))
                 left.insert(0, (W.REDRAW_NAME, None, False, "draw"))
             left.append(("Keyboard" if w >= ICON_KEY_W else "", None, False, "keyboard"))
         rows, share = _control_rows(cr, ui, w, left, keep)
@@ -865,13 +874,15 @@ def write_bottom(cr, ui, hits, w, h, canvas):
              for s in W.WRITE_STEPS]
     per = len(steps) if step_rows(ui, w) == 1 else (len(steps) + 1) // 2
     sh = BTN_H if w >= NARROW_COL else BTN_H - 6        # (a column's two rows are a little lower)
-    beside = not ui.guest and w - 2 * PAD >= BESIDE_W   # the redraw switch at the end of the one row of steps
+    beside = not ui.guest and w - 2 * PAD >= BESIDE_W   # the two switches at the end of the one row of steps
     for i in range(0, len(steps), per):
-        sw_w = w - 2 * PAD - (REDRAW_W + ROW_GAP if beside else 0)
+        sw_w = w - 2 * PAD - (REDRAW_W + GEN_W + 2 * ROW_GAP if beside else 0)
         PGS.segs(cr, k, hits, PAD, y, sw_w, steps[i:i + per], ui.write_step(), h=sh)
         if beside:
             it = redraw_item(ui, canvas)
-            btn(cr, k, hits, w - PAD - REDRAW_W, y + (sh - BTN_H) / 2, it[0], it[1], pri=it[2], icon_name=it[3], w=REDRAW_W, fit=True)
+            btn(cr, k, hits, w - PAD - GEN_W - ROW_GAP - REDRAW_W, y + (sh - BTN_H) / 2, it[0], it[1], pri=it[2], icon_name=it[3], w=REDRAW_W, fit=True)
+            it = gen_item(ui, canvas)
+            btn(cr, k, hits, w - PAD - GEN_W, y + (sh - BTN_H) / 2, it[0], it[1], pri=it[2], icon_name=it[3], w=GEN_W, fit=True)
         y += sh + (8 if w >= NARROW_COL else 4)
     y += 4
     keep = [("Discard", ui.let_go if has_ink else None, False),

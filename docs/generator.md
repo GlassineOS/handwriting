@@ -115,6 +115,47 @@ model; batch of 5 = 5 alone = 21 drafts; threads; refusals) and `tests/test_gene
 `train/tests/test_generator.py` tests the exporter. No trained generator is part of the
 repository or its tests.
 
+## Streaming (`--stream`, `--serve`, `--own`)
+
+The Write page's Generator option shows ink while it is decoded (spec 011 FR-008b). It is the model's own draft, one
+draft with the recipe and nothing chosen or corrected afterwards, handed out in pieces instead of at the end:
+
+    glassine-handwriting generate [--model DIR|FILE] (--style REFS.jsonl | --own [--lang LANG])
+        (--stream --text TEXT | --serve) [--group N] [--threads N] [--seed S] [--xh EM]
+
+`--stream` writes one text and exits; `--serve` keeps the process (model and style worked out once) and reads requests
+on standard input, one per line, tab separated: `write ID TEXT` (TEXT with `\\`, `\t`, `\n` escaped) and `cancel`. A new
+`write` or a `cancel` stops the one running at once (the decoder checks after each point); an unfinished text is
+reported as `stopped` and nothing of it follows. `--own` takes the style from the person's own samples, chosen as the kit
+chooses them (`kit.c`, at least 20), and the generator from where the kit looks for it; nothing is written to the store
+or to a file. Both imply `--raw` (one draft); `--bench` and `--drafts` are refused (exit 2).
+
+Output is JSON lines on standard output, flushed per line:
+
+    {"t":"ready","model":"HASH","xh":0.40,"gap":0.9,"step_ms":5,"chars":"abc…"}
+    {"t":"pts","id":"ID","chunk":0,"x":[…],"y":[…],"end":[0,0,1…],"ch":[…]}
+    {"t":"chunk","id":"ID","chunk":0,"chunks":4,"ok":1,"xmin":4.57,"xmax":8.51}
+    {"t":"done","id":"ID","points":333,"ms":412.0}        or {"t":"stopped"…} / {"t":"error","id":…,"why":"…"}
+
+`ready` comes once the style is worked out: `xh` is the writer's x-height in em (the unit of the points is the x-height,
+as in the model: multiply by `xh` for em), `gap` the space the draft puts between words (x-heights), `step_ms` the time
+between points, `chars` the characters the model writes. A `pts` line holds a few points (8) of one chunk (one word):
+`x`, `y` as the decoder gives them (x-heights from the chunk's start, y up from the baseline, the primer dropped, exact
+`%.9g`), `end` 1 on the last point of a stroke, `ch` the index of the code point of the text the point belongs to. A
+`chunk` line says the word is complete: `ok` 0 when it gave nothing usable, else the x range of all its points. A finished
+draft places a word at `x - xmin + cursor` and moves the cursor by `xmax - xmin + gap`; a consumer that lays the words
+out itself (the app, which wraps them into its lines) places each word by its first point as soon as it starts and
+never moves it. Chunks are always handed out in text order. A `pts` line of a chunk never comes before the `chunk` line of the one
+before. Errors: `the generator can't write U+XXXX` (the app leaves the character out and asks again), `few-samples`
+(`--own` with fewer than 20 usable samples), a word that does not fit a chunk.
+
+`--group N` (default 8, at most 16) is how many consecutive words are decoded together. A batch decodes each word as it
+would alone (bit for bit, as for drafts) and costs little more than one word, because the weights are read once for
+all of them; the words of a group after the first are held back until their turn. `--group 1` is word by word,
+the slowest. `--threads N` spreads the matrix products of one step over N threads (the output does not depend on it).
+Test: `tests/test-gen.c` (the points of the stream are the draft's, bit for bit, for any threads and group; a stop stops
+at the batch it was asked in), `tests/test_generate.py` and `tests/test_kit.py` (the command line, `--serve`, `--own`).
+
 ## Quality steps (recipe S; spec 010 FR-004 to FR-007, spec 007 FR-036)
 
 What is here is recipe S, the one the owner judged best in a blind test: it covers FR-004's choice
