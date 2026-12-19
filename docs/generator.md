@@ -4,7 +4,9 @@ The generator writes a text as pen strokes in a person's hand. It is the inferen
 sequence model (an LSTM decoder with a mixture density output, in the manner of Kotani, Tellex
 and Tompkin, ECCV 2020; own implementation) and runs inside the recognizer's C engine, in
 plain float32, with no dependency beyond libm and pthreads. Training and the model file's
-writer are in `train/`; the engine only reads the file.
+writer are in `train/`; the engine only reads the file. There are two architectures, each its own
+file version: architecture 1 (most of this page) and architecture 2, a line decoder with reference
+tokens and a letter plan ("Architecture 2", below), which writes raw drafts only.
 
     glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT
         [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG]
@@ -155,6 +157,122 @@ all of them; the words of a group after the first are held back until their turn
 the slowest. `--threads N` spreads the matrix products of one step over N threads (the output does not depend on it).
 Test: `tests/test-gen.c` (the points of the stream are the draft's, bit for bit, for any threads and group; a stop stops
 at the batch it was asked in), `tests/test_generate.py` and `tests/test_kit.py` (the command line, `--serve`, `--own`).
+
+## Architecture 2: the line decoder with reference tokens and a letter plan (ghg version 2)
+
+A second model architecture, its own file version, run by `recognizer/src/hw/gen2.c`; architecture 1 above is unchanged.
+It writes whole lines, raw: one draft, the recipe as it is, nothing rejected, chosen, scaled or corrected afterwards.
+The decoder is conditioned on the writer's style as in Kotani, Tellex and Tompkin, "Generating Handwriting via Decoupled
+Style Descriptors" (ECCV 2020): per-character style taken from the writer's own reference characters. The rest (the
+reference-token attention and the plan) is our own; the implementation is our own. The torch reference of the engine is
+`train/src/glassine_train/genline.py`; `recognizer/tools/ckpt2ghg.py` converts a research checkpoint of this
+architecture into the file.
+
+**Style.** The reference lines are put in the model's frame as for architecture 1 (x-heights, y up from the baseline,
+strokes ordered by their first character, resampled 0.2 x-heights apart; the same code, `hw_gen_row_points`), but each
+line stays whole (a row). A row is left out when it has a character the model does not write, a character without
+points, or one of more than 80 points. Every character of every row is a reference **token**: a bidirectional GRU over its
+points (moves × 5, pen-up, y, x from its first point) gives the mean of its outputs and its two last states, which with
+14 measures of the character (width, height, lowest and highest y, points, gap to the one before, place in the word, ...)
+go through a two-layer MLP, plus the character's own embedding. The tokens' keys and values for the two reference
+attentions are worked out once per style. Also measured on the rows: the writer's mean small-letter height, width and
+gap (four inputs of every step), and their **word gap** (median over the rows of the space from a word's last ink to the
+next word's first ink, clipped to 0.3–2.5 x-heights; without one the file's 0.8).
+
+**Plan.** Before a line is drawn, a plan is made from the writer's own rows (no training, no other writer's data): per
+letter the number of points it gets and whether the pen lifts after it, and where the pen lifts inside it. Lift after
+a letter: always before a space and at the end of the line, else the writer's majority after that character inside a word
+(at least 2 instances), else their overall rate. Points: the median over their instances of the character with that
+lift state, by its place in the word (the first letter of a word from the word-first instances, the others from the
+others; at least 2, else any lift state, else the position-free median, else the median of all their letters). Strokes:
+their most frequent number of strokes for the character (the smallest on a tie) from the narrowest pool of at least 4
+instances (same place in the word and lift state; same place; the character anywhere, at least 1), the points scaled by
+the median points of instances with that count over the median of the pool, the inner lifts after the median share of
+each stroke (at most 3). Medians as numpy's, rounding half to even.
+
+**Decoder.** Per step: 12 step inputs (the last move, pen, y, x from the letter's first point, points so far in the
+letter, word start before and after, last letter) and 12 plan inputs (the letter's points and how many are left, the
+lift after it and before it, the next letter's points and lift, how far to the next planned lift); the current,
+previous and next character's embeddings; the writer's measures and how many letters and words are left. Layer 1 (an LSTM
+of 512) is followed by three attentions with 4 heads: over all the writer's tokens (and a learnt null token), over only
+the tokens of the letter being drawn (and its null token), and over the text's own characters within 4 of the pointer
+(with a learnt bias per distance). Layer 2 (an LSTM of 512) reads the step's input, layer 1, the attentions; its output
+is a mixture of 20 bivariate normals over the next move (bias 0.75 sharpens the weights and narrows the spreads, the log
+spreads clamped to [ln 0.02, 4]). The pointer and the pen follow the plan, not a flag of the model: after its planned
+points the pointer moves to the next letter and the pen lifts if the plan says so; inside a letter it lifts at the
+planned inner lifts; a letter never gets more than 90 points.
+
+**Text.** Words are put into lines of whole words of at most 40 characters (spaces counted; recipe `line_chars`,
+`--line-chars N`, `-1` one word a line); a longer word is a line of its own (at most 128 characters). Each line is
+drawn as one decoder job; words within a line keep the model's own spacing. A draft places each word by its first point:
+the next word of the same line at the model's own distance from the word's right edge, the first word of the next line
+at the writer's word gap. `--group N` (default 8, at most 16) lines are decoded in lockstep, each as it would be alone;
+per-line random numbers come from the seed, the draft's number and the line.
+
+**Streaming** is the same JSON as above with one field more: a `chunk` (a word) that has a next word in its line carries
+`gap`, the model's own space from its `xmax` to the next word's first point; a consumer places the next word there
+(`samples/glassine_hwsamples/genink.py` already does: `cursor = x0 + (xmax - first) + gap`, the `ready` gap otherwise),
+which is where the draft puts it. `ready.gap` is the writer's word gap. Words of a line come one after the other as the
+line is drawn; the lines of a group after the first are held until their turn.
+
+**Kernels.** Per step the gate rows of both LSTMs and the queries are one matrix product each over all lines of the
+group, rows split over the threads; the parts of the inputs that are the letter's (embeddings, measures, input bias)
+go through the input layer and both LSTMs' input weights once per letter, and the input layer's step and plan columns
+are composed into the LSTMs' weights at load (in double); the context attention of the research model only ever sees its
+null token, so its output is a constant folded into layer 2's bias. The attention over all tokens is per line and head
+(a matrix-vector product over the keys, a softmax in fixed order, one over the values). Every sum has a fixed order
+(`genmat.h`), so a line is the same in any group and with any threads. About 5.3 M multiply-adds and 21 MB of weights
+read per step and group: decoding one line is bound by memory bandwidth, and further lines of a group cost little.
+The tokens are encoded 16 at a time, spread over the threads.
+
+**The file (version 2).** A 64-byte header: `GHGN`, then fifteen 32-bit unsigned integers: version (2), header bytes
+(64), architecture (2), `d` (256), `ce` (64), `gh` (128), `h1` (512), `h2` (512), heads (4), mixtures (20), classes `N`
+(the characters + 1; class `N - 1` is "no character"), charset bytes, inner lifts per letter (3), kind (3), text window
+(4). Then the charset (UTF-8, `N - 1` distinct characters, no space), padding to 4 bytes, 16 recipe floats (`bias`,
+`samebias`, `sig_min`, `sig_max`, `cap`, `sc`, `maxch`, `step`, `line_chars`, `minpool`, `gap`, five reserved) and the
+weights as float32 in the order of `tensor_shapes` in `genline.py` (torch's own layouts: GRU gates r z n, LSTM gates
+i f g o, biases apart). Version 2 must be architecture 2 and architecture 2 version 2; the loader refuses as for version 1,
+plus a recipe out of range. `samebias` (default 0, `--samebias S`) adds S to the attention logits of the drawn
+letter's own tokens. A file of the research model with the real weights is about 30 MB (7.6 M weights; the training-only
+heads are not converted).
+
+**Converting.** `recognizer/tools/ckpt2ghg.py CHECKPOINT OUT.ghg [--bias B] [--samebias S] [--line-chars N] [--gap G]
+[--check]` reads the research checkpoint (`torch.load(weights_only=True)`), refuses one that is not exactly this
+architecture (configuration keys, charset, parameters missing, extra or of another shape) and writes the file with mode
+0600 (`--check`: reads it back and compares every tensor). A trained model is never part of the repository; its weights
+stay where it was trained.
+
+**What it is not.** The quality steps (drafts, rejection, best-of, steady hand, dots, spacing) are architecture 1's:
+with a file of architecture 2 `generate` always writes raw drafts and refuses their options (exit 2), the kit does
+not use it (`kit status` says `no-generator`; kit lines need architecture 1 and its `generator.ghq`), and
+`hw_gen_chunks` / `hw_gen_style_chunks` refuse it. It is for the Write page's Generator option (`generate --own
+--stream|--serve`): the app only needs the file where the generator is looked for.
+
+**Tests.** `tests/test-gen2.c` against `tests/data/generator2-tiny.json` (recorded from `genline.py` on the random-weight
+model of `tests/mkgen2.py` and the made-up ink of `tests/mkrefs.py` by `tests/gen-gen2-fixtures.py`): the rows, the
+tokens (|Δ| < 1e-4), the plan (exact), the decoder teacher-forced with and without `samebias` (|Δ| < 1e-4), a draft's
+lines with the engine's own noise (pen and letters exact, points |Δ| < 1e-4); file refusals; group, threads and
+draft numbers; the stream against the draft as the app lays it out, with a gap for every word but a line's last;
+stop; `tests/test_generate.py` and `tests/test_kit.py` the command line and `--own`. With a real model,
+`recognizer/tools/compare-gen2.py GENERATOR.ghg REFS.jsonl glassine-handwriting` replays every traced line in torch
+(the rows the engine made, the plan worked out again, the noise the engine drew): the plan the same, pen and letters the
+same, the mixture outputs within 2e-3 and the points within 2e-3 x-heights.
+
+**Parity with the research model** (local, synthetic reference ink of 24 lines from `tests/mkrefs.py`, 409 tokens):
+`genline.py` against the research code it was ported from, same noise: tokens within 1.6e-6, plan identical, every pen
+bit and letter index identical, mixture outputs within 4e-4, points within 1.1e-5 x-heights (five texts, 1200 steps).
+The engine against `genline.py` (`compare-gen2.py`, seeds 1, 2, 4, 9; 1 to 4 threads; groups 1 and 8; `samebias` 0 and 2;
+lines and one word a line): plan identical, pen and letters identical, mixture outputs within 1.8e-3 (outputs up to
+about 10 in size), points within 3.5e-5 x-heights. The tolerance is float32 summation order over 1500-wide products,
+carried through 700 recurrent steps.
+
+**Speed** (host: AMD Ryzen 9 3900X, measured while other jobs kept it loaded, load average ≈ 44 on 24 threads: the
+numbers vary by up to 2× between runs; the better of two runs). The style: 90–140 ms with 3 to 6 threads, 270–390 ms on
+one, for 24 reference lines (10 077 points, 409 tokens); the plan of a line well under 1 ms. Decoding, points per
+second: one line of 36 characters (644 points) 225 on one thread, 510 on 3, 1 220 on 4; three lines (109 characters,
+1 937 points) with `--group 8` (all three in lockstep) 590 on one thread, 950 on 3, 3 340 on 4, against 190 on one
+thread and 1 220 on 4 with `--group 1`; the same text one word a line 380 (one thread) and 1 110 (4 threads). A line
+streams at the rate of the decoder's steps, whatever the group.
 
 ## Quality steps (recipe S; spec 010 FR-004 to FR-007, spec 007 FR-036)
 
