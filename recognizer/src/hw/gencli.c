@@ -295,7 +295,17 @@ int hw_gen_cli(int argc, char **argv)
 	f = NULL;
 have:;
 	double t0 = now_s();
-	if (hw_gen_style(g, ss, ns, &st, err, sizeof err)) { fprintf(stderr, "glassine-handwriting: style: %s\n", err); goto out; }
+	if (hw_gen_style(g, ss, ns, &st, err, sizeof err)) {
+		/* a stream says so too: the consumer reads only its output */
+		if (stream || serve) {
+			printf("{\"t\":\"error\",\"id\":\"0\",\"why\":\"style: ");
+			for (const char *p = err; *p; p++) putchar(*p == '"' || *p == '\\' || (unsigned char)*p < 32 ? ' ' : *p);
+			printf("\"}\n");
+			fflush(stdout);
+		}
+		fprintf(stderr, "glassine-handwriting: style: %s\n", err);
+		goto out;
+	}
 	double t_style = now_s() - t0;
 	if (stream || serve) {
 		o.drafts = 1;
