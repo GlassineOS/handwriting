@@ -2,10 +2,11 @@
 """glassine_handwriting: the pen interface for Python apps, on libglassine-handwriting
 (glassine-handwriting.h, docs/pen-interface.md).
 
-    pen = glassine_handwriting.Pen.for_gdk_window(gdk_window, listener)   # GTK 3 on Wayland
+    pen = glassine_handwriting.Pen.for_gdk_surface(gdk_surface, listener)   # GTK 4 on Wayland
+    pen = glassine_handwriting.Pen.for_gdk_window(gdk_window, listener)    # GTK 3 on Wayland
     pen = glassine_handwriting.Pen(wl_display_ptr, wl_surface_ptr, listener)
 
-Pen() returns None (for_gdk_window too) when there is no pen interface: not Wayland, an
+Pen() returns None (for_gdk_surface and for_gdk_window too) when there is no pen interface: not Wayland, an
 older compositor, or the library isn't installed; the app then draws from its own tablet
 events. The listener is any object with some of these methods (missing ones are skipped):
 
@@ -213,6 +214,24 @@ class Pen:
                 return None
             d = gdk.gdk_wayland_display_get_wl_display(_gpointer(disp))
             s = gdk.gdk_wayland_window_get_wl_surface(_gpointer(top))
+        except (OSError, AttributeError, TypeError, ValueError):
+            return None
+        return cls(d, s, listener)
+
+    @classmethod
+    def for_gdk_surface(cls, surface, listener=None):
+        """the pen interface for a GTK 4 toplevel's Gdk.Surface on Wayland, or None"""
+        try:
+            gdk = ctypes.CDLL("libgtk-4.so.1")
+            gdk.gdk_wayland_surface_get_wl_surface.restype = ctypes.c_void_p
+            gdk.gdk_wayland_surface_get_wl_surface.argtypes = [ctypes.c_void_p]
+            gdk.gdk_wayland_display_get_wl_display.restype = ctypes.c_void_p
+            gdk.gdk_wayland_display_get_wl_display.argtypes = [ctypes.c_void_p]
+            disp = surface.get_display()
+            if disp.__gtype__.name != "GdkWaylandDisplay":
+                return None
+            d = gdk.gdk_wayland_display_get_wl_display(_gpointer(disp))
+            s = gdk.gdk_wayland_surface_get_wl_surface(_gpointer(surface))
         except (OSError, AttributeError, TypeError, ValueError):
             return None
         return cls(d, s, listener)

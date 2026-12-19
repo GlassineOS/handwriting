@@ -17,11 +17,12 @@ jobs:
         run: |
           docker run --rm -v "$PWD":/src -w /src alpine:3.24 sh -euc '
             apk add -q build-base pkgconf json-c-dev python3 py3-numpy \
-              py3-gobject3 py3-cairo gtk+3.0 font-dejavu xvfb dbus git \
+              py3-gobject3 py3-cairo gtk4.0 wayland-libs-client font-dejavu xvfb dbus git \
               py3-fonttools harfbuzz-utils fontconfig wayland-dev py3-jsonschema
-            # the samples app draws with glassine_ui: the commit the packages build
+            # the samples app draws with glassine_ui (and announces its ink areas through it): the branch
+            # gtk4-python of GlassineOS/ui until that is merged, then the commit the packages build
             git clone -q https://github.com/GlassineOS/ui /tmp/ui
-            git -C /tmp/ui checkout -q d08bdd32985f32156b3a421984ea091c91a8f0a8
+            git -C /tmp/ui checkout -q bc79f5e604afb9a61e0fb516a4550e9d535cb308
             make -C recognizer OUT=/tmp check
             # the bases of Autograph: Edu SA Beginner and Playwrite DE Grund as the packages fetch
             # them, their centre lines made and checked, then the font over each valid in all three styles
@@ -50,7 +51,7 @@ jobs:
             # through it); a hang ends in tracebacks (faulthandler on SIGABRT), not in a stuck job
             Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
             for i in $(seq 50); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
-            DISPLAY=:99 PYTHONPATH=/tmp/ui/python GLASSINE_HWSAMPLES_WINDOW_TEST=1 PYTHONUNBUFFERED=1 \
+            DISPLAY=:99 GDK_BACKEND=x11 PYTHONPATH=/tmp/ui/python GLASSINE_HWSAMPLES_WINDOW_TEST=1 PYTHONUNBUFFERED=1 \
               PYTHONFAULTHANDLER=1 HW_TEST_DUMP_AFTER=1000 dbus-run-session -- timeout -s ABRT -k 10 1200 make -C samples check HW_BIN=/tmp/glassine-handwriting'
   generator-train:
     # the generator's exporter and its reference model (train/tests/test_generator.py): needs torch,

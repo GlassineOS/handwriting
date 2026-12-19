@@ -161,10 +161,10 @@ class Data(unittest.TestCase):
 def gtk_area():
     try:
         import gi
-        gi.require_version("Gtk", "3.0")
-        gi.require_version("Gdk", "3.0")
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
         from gi.repository import Gdk, Gtk
-        if not Gtk.init_check()[0] or Gdk.Display.get_default() is None:
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
             raise unittest.SkipTest("no display")
         from glassine_hwsamples import ui as U
     except (ImportError, ValueError) as e:
@@ -207,6 +207,29 @@ class Area(unittest.TestCase):
         self.assertEqual(len(base[0][0]), 30)
         for name, g in got.items():
             self.assertEqual(repr(g), repr(base), "stored strokes or payload differ under %s" % name)
+
+    def test_the_points_merged_between_frames_come_from_the_history_in_order(self):
+        """GTK 4 has no event compression switch: a motion event's history gives the merged points, with the
+        fields of a live point (position in the widget, time, pressure, tilt in degrees), none twice"""
+        U, Gdk = gtk_area()
+        u = U.demo("play.neat")
+        u.page = "write"
+        u.demo = False
+        canvas = U.Canvas(u, lambda: None)
+        axes = lambda x, y, p: [0.0, x, y, 0.0, 0.0, p, 0.5, -0.25, 0, 0, 0, 0]       # indexed by Gdk.AxisUse
+        tc = lambda t, x, y, p: SimpleNamespace(time=t, flags=0b11100110, axes=axes(x, y, p))
+        live = SimpleNamespace(get_axis=lambda a: (True, {Gdk.AxisUse.PRESSURE: 0.9, Gdk.AxisUse.XTILT: 0.5,
+                                                          Gdk.AxisUse.YTILT: -0.25}.get(a, 0.0)),
+                               get_history=lambda: [tc(1004, 114.0, 25.0, 0.4), tc(1008, 118.0, 26.0, 0.5)],
+                               get_position=lambda: (130.0, 40.0), get_device=lambda: None, get_time=lambda: 1012)
+        canvas.cur = [(100.0, 20.0, 1000, 0.3, 0.0, 0.0)]
+        pts = [canvas.point(h) for h in canvas.history(live, 120.0, 30.0)]        # (the widget lies 10, 10 in the surface)
+        self.assertEqual([(p[0], p[1], p[2], p[3]) for p in pts], [(104.0, 15.0, 1004, 0.4), (108.0, 16.0, 1008, 0.5)])
+        self.assertEqual(pts[0][4:], (45.0, -22.5))
+        canvas.cur = [(100.0, 20.0, 1004, 0.3, 0.0, 0.0)]
+        self.assertEqual([h.time for h in canvas.history(live, 120.0, 30.0)], [1008])      # the stored one is not again
+        canvas.cur = None
+        self.assertEqual(canvas.history(live, 120.0, 30.0), [])                            # a hovering pen stores nothing
 
     def test_my_letters_spaces_draw_in_the_pen_and_leave_the_stored_ink_alone(self):
         import random

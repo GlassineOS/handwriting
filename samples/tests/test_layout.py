@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 try:
     import cairo
     import gi
-    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gtk", "4.0")
     from glassine_hwsamples import assist as AS, ui as U, warm as W, prompts as P, deco as DC
 except (ImportError, ValueError) as e:
     raise unittest.SkipTest("no GTK, cairo or glassine_ui: %s" % e)

@@ -152,7 +152,7 @@ class Round(unittest.TestCase):
 def gui():
     try:
         import gi
-        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gtk", "4.0")
         from glassine_hwsamples import home, pages, ui
     except (ImportError, ValueError) as e:
         raise unittest.SkipTest("no GTK or glassine_ui: %s" % e)
@@ -196,7 +196,7 @@ class See(unittest.TestCase):
     def setUp(self):
         self.ui, self.pages, self.home = gui()
         import gi
-        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gtk", "4.0")
         from gi.repository import GLib
         self.GLib = GLib
         os.environ.pop("FAKE_MODE", None)
@@ -244,13 +244,9 @@ class See(unittest.TestCase):
             def get_visible(self):
                 return self.vis
 
-            def hide(self):
-                self.vis = False
-                shown.append("hide")
-
-            def show(self):
-                self.vis = True
-                shown.append("show")
+            def set_visible(self, v):
+                self.vis = v
+                shown.append("show" if v else "hide")
 
             def grab_focus(self):
                 shown.append("focus")
@@ -258,12 +254,12 @@ class See(unittest.TestCase):
             def __getattr__(self, name):
                 return lambda *a, **k: None
 
-        class Alloc:
-            width, height = 702, 884
-
         class Stack:
-            def get_allocation(self):
-                return Alloc()
+            def get_width(self):
+                return 702
+
+            def get_height(self):
+                return 884
 
         win = mock.Mock(ui=u, see_entry=Entry(), stack=Stack(), z=1.0)
         self.ui.Window.place_see(win)

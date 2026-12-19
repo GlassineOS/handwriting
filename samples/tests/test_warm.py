@@ -59,7 +59,7 @@ def gui():
     """the toolkit-using modules, or a skip"""
     try:
         import gi
-        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gtk", "4.0")
         from glassine_hwsamples import home, pages, ui
     except (ImportError, ValueError) as e:
         raise unittest.SkipTest("no GTK or glassine_ui: %s" % e)
@@ -628,7 +628,7 @@ class Warm(unittest.TestCase):
         self.ui, self.pages, self.home = gui()
         self.e = Env()
         import gi
-        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gtk", "4.0")
         from gi.repository import GLib
         self.GLib = GLib
         os.environ["GLASSINE_HANDWRITING_BIN"] = BIN

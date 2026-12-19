@@ -85,7 +85,8 @@ each event. The host tests drive it.
 ## Python: glassine_handwriting
 
 The `glassine_handwriting` module (installed in `/usr/lib/glassine/python`, on
-libglassine-handwriting through ctypes). For GTK 3 on Wayland:
+libglassine-handwriting through ctypes). For GTK 4 on Wayland (`Pen.for_gdk_surface(window.get_surface(), Ink())`;
+GTK 3: `Pen.for_gdk_window(widget.get_window(), Ink())`):
 
 ```python
 import glassine_handwriting
@@ -95,7 +96,7 @@ class Ink:
     def neat(self, k, how, points): ...
     def candidate(self, serial, rank, text, origin, fit, chars): ...
 
-pen = glassine_handwriting.Pen.for_gdk_window(widget.get_window(), Ink())
+pen = glassine_handwriting.Pen.for_gdk_surface(window.get_surface(), Ink())
 if pen:
     pen.set_area(x, y, w, h)        # in the toplevel surface's coordinates
     pen.set_neaten(True, 0.5)

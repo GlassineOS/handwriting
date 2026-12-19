@@ -211,7 +211,7 @@ PAYLOAD = ([stroke()], "device:5", (0, 0, 600, 400, 150.0, 0, 93.0))
 def gui():
     try:
         import gi
-        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gtk", "4.0")
         from glassine_hwsamples import home, ui
     except (ImportError, ValueError) as e:
         raise unittest.SkipTest("no GTK or glassine_ui: %s" % e)
@@ -222,7 +222,7 @@ class Page(unittest.TestCase):
     def setUp(self):
         self.ui, self.home = gui()
         import gi
-        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gtk", "4.0")
         from gi.repository import GLib
         self.GLib = GLib
         os.environ.pop("FAKE_MODE", None)
