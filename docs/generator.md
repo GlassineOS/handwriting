@@ -189,7 +189,9 @@ others; at least 2, else any lift state, else the position-free median, else the
 their most frequent number of strokes for the character (the smallest on a tie) from the narrowest pool of at least 4
 instances (same place in the word and lift state; same place; the character anywhere, at least 1), the points scaled by
 the median points of instances with that count over the median of the pool, the inner lifts after the median share of
-each stroke (at most 3). Medians as numpy's, rounding half to even.
+each stroke (at most 3); a character the writer never wrote has no inner lifts (the research setup can instead take
+the usual stroke shares of the training writers; the engine uses no data but the writer's). Medians as numpy's,
+rounding half to even.
 
 **Decoder.** Per step: 12 step inputs (the last move, pen, y, x from the letter's first point, points so far in the
 letter, word start before and after, last letter) and 12 plan inputs (the letter's points and how many are left, the
@@ -245,7 +247,8 @@ stay where it was trained.
 
 **What it is not.** The quality steps (drafts, rejection, best-of, steady hand, dots, spacing) are architecture 1's:
 with a file of architecture 2 `generate` always writes raw drafts and refuses their options (exit 2), the kit does
-not use it (`kit status` says `no-generator`; kit lines need architecture 1 and its `generator.ghq`), and
+not use it (`kit status` says `generator usable` — the Write page's switch asks that — with `state no-generator`: kit
+lines need architecture 1 and its `generator.ghq`), and
 `hw_gen_chunks` / `hw_gen_style_chunks` refuse it. It is for the Write page's Generator option (`generate --own
 --stream|--serve`): the app only needs the file where the generator is looked for.
 
@@ -267,26 +270,33 @@ lines and one word a line): plan identical, pen and letters identical, mixture o
 about 10 in size), points within 3.5e-5 x-heights. The tolerance is float32 summation order over 1500-wide products,
 carried through 700 recurrent steps.
 
-**Speed, host** (AMD Ryzen 9 3900X; measured while other jobs kept it loaded, load average 42–44 on 24 threads, each
-run pinned with `taskset` to cores of one core complex, best of 5–10 repetitions, two rounds; the spread between rounds is
-up to 25 %, so these are lower bounds). The style for 24 reference lines (10 077 points, 409 tokens): 240–420 ms on one
-thread, 160–260 ms on 3; the plan of a line well under 1 ms. Decoding one line of 36 characters (644 points): 4.9–5.0 ms
-per step on one thread (200 points per second), 2.2–2.7 ms on 3 (370–450 points per second). Three lines (109 characters,
-1 937 points) in one group: 390 points per second on one thread, 750–910 on 3, each line advancing at about a third of
-that. Architecture 1 at its real dimensions (random weights) takes 0.5–0.6 ms per step on one thread: architecture 2 costs
-about 10× per point, more than its 2× more weight bytes per step explain, because its 21 MB do not fit the core complex's
-16 MB L3 and the host's memory bandwidth was shared.
+**Speed, host** (AMD Ryzen 9 3900X: 12 cores in four groups of 3, each group with 16 MB L3; other jobs kept it at a
+load average of 7–11; every run pinned with `taskset`, best of 3–10 repetitions, the better two of three rounds — the
+first round was up to 1.5× slower). Reference ink: 24 synthetic lines, 10 077 points, 409 tokens. Text: three lines
+(109 characters, 1 937 points).
 
-**Speed, tablet (estimate, not measured).** A step reads 21 MB of weights, far more than the tablet's caches (1 MB L2
-for the four fast cores): it is bound by memory bandwidth. With 5–7 GB/s for the fast cluster (LPDDR4X, two 16-bit
-channels at 1866 MHz, 14.9 GB/s peak) a step takes 3–4 ms for one line, 250–330 points per second per line on 3 threads,
-about 150–200 on one; the 5.3 M multiply-adds per step (about 0.6 ms on 3 A73 cores) are not the limit. Further lines of
-a group cost little more. The conservative rule used for the research model (host single-thread time × 7.6 / (cores ×
-0.6)) gives 4.9 ms × 7.6 / 1.8 ≈ 21 ms per step, 50 points per second; it assumes compute-bound work and the host
-number it starts from was itself slowed by memory sharing. The app paces ink at 200 points per second: on the estimate
-the decoder keeps up or nearly so; on the conservative rule ink arrives at a quarter of the pen pace. The style (about
-1.1 G multiply-adds in the GRU for 10 000 reference points) takes 0.3–1.6 s once per session. A run on the tablet
-settles it.
+| threads (CPUs) | style | `--group 1` | `--group 8` (3 lines in lockstep) |
+|---|---|---|---|
+| 1 (0) | 170 ms | 690 points/s (1.45 ms a step) | 1 290 points/s |
+| 3 (0–2, one L3) | 70–85 ms | 1 460 points/s | 3 130 points/s |
+| 4 (0–3, two L3) | 60–70 ms | 4 180 points/s | 6 000 points/s |
+| 4 (0, 3, 6, 9: four L3) | 60–70 ms | | 7 100 points/s |
+
+One line alone (36 characters, 644 points): 700 points/s on one thread, 1 650 on three. The plan of a line takes well
+under 1 ms. The step out of 4 threads is faster than 4× one thread's because the 21 MB of weights fit in two L3s and not
+in one: on the host as on the tablet the decoder is bound by how fast the weights are read, not by arithmetic.
+Architecture 1 at its real dimensions (random weights) takes 0.36 ms a step on one thread: architecture 2 costs about
+4× per point.
+
+**Speed, tablet (estimate, not measured).** A step reads 21 MB of weights and the tablet has no L3 (1 MB L2 for the four
+fast cores), so every step streams them from memory. With 5–7 GB/s for the fast cluster (LPDDR4X, two 16-bit channels
+at 1866 MHz, 14.9 GB/s peak) a step takes 3–4 ms on 3 threads: 250–330 points per second for each line, about 200 on
+one thread; the 5.3 M multiply-adds of a step take about 0.25 ms on three A73-class cores at 1.8 GHz and are not the
+limit. Lines in one group share the weights read, so more lines cost little. The conservative rule used for the
+research model (host one-thread time × 7.6 / (cores × 0.6)) gives 1.45 ms × 7.6 / 1.8 ≈ 6 ms a step on 3 threads,
+165 points per second for each line. The app shows ink at 200 points per second: on the bandwidth estimate the decoder
+keeps ahead; on the conservative rule ink arrives at about 80 % of that pace. The style: about 0.3–0.7 s once per
+session. A run on the tablet (`generate --bench --threads 3`) settles it.
 
 ## Quality steps (recipe S; spec 010 FR-004 to FR-007, spec 007 FR-036)
 

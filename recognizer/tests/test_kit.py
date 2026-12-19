@@ -125,7 +125,8 @@ class Generating(KitCase):
     def test_line_generator_streams_and_writes_no_kit(self):
         """a generator of architecture 2 (tests/mkgen2.py) in the generator's place: --own --stream writes with it (each
         word with the model's own gap to the next in its line), and the kit, which needs architecture 1 and its
-        statistics, says it has no generator instead of using it"""
+        statistics, doesn't use it: the status says the generator is usable (the Write page's Generator switch) and the
+        kit has none"""
         self.samples(60)
         (self.gen / "generator.ghq").unlink()
         subprocess.run([sys.executable, str(HERE / "mkgen2.py"), str(self.gen / "generator.ghg"), "--seed", "3"], check=True)
@@ -136,6 +137,9 @@ class Generating(KitCase):
         chunks = [e for e in ev if e["t"] == "chunk"]
         self.assertEqual([c["chunk"] for c in chunks], list(range(5)))
         self.assertTrue(any("gap" in c for c in chunks))
+        st = dict(ln.split("\t", 1) for ln in self.env.run("kit", "status", "-l", "en").stdout.splitlines())
+        self.assertEqual(st["state"], "no-generator")
+        self.assertTrue(st["generator"].startswith("usable\t"), st["generator"])
         self.assertIn("no-generator", self.run_kit("--max-lines", "2").stdout)
         self.assertFalse((self.env.store / "kit").exists() and self.lines())
 

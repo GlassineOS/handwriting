@@ -28,7 +28,8 @@ int hw_kit_style_ink(const char *lang, struct hw_sample **ss, size_t *nss, char 
 /* ---- what the kit page shows */
 
 struct hw_kit_status {
-	int generator;          /* 1 usable (loads), 0 not installed, -1 installed but unusable */
+	int generator;          /* 1 usable (loads), 2 usable by generate --own only (architecture 2: no kit lines),
+	                         * 0 not installed, -1 installed but unusable */
 	char generator_id[17];  /* its hash, "" when none */
 	int enabled;            /* the switch (setting `generation`, on by default) */
 	int learning;           /* learning is on (spec 001 FR-010) */
