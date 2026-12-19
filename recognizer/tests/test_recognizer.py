@@ -1772,6 +1772,36 @@ class Prompted(unittest.TestCase):
                 self.assertEqual(g[2], round((p[2] - t0) / 1000, 6))
                 self.assertEqual(g[3:6], list(p[3:6]))
 
+    def test_late_dot_goes_to_its_letter(self):
+        """the alignment follows the order of writing, so a dot made after later letters would land on the letter written
+        last before it; the stored spans put it on the letter it lies over (hw_letters_place), whatever the order"""
+        rng = random.Random(3)
+        held = 0
+        for trial in range(12):
+            c = self.client(fit_ok=0)
+            self.assertEqual(c.ask("begin", "s", "en", "normal", "device:7.5:240", "")[2], "ok")
+            self.assertEqual(c.ask("area", "s", "0,0,1404,300,96,0")[2:], ["ok"])
+            t, x0 = 1000, 100 + rng.randrange(0, 400)
+            line = lambda pts: [(x, y, t + 5 * i, 0.5, 0, 0) for i, (x, y) in enumerate(pts)]
+            ink = [line([(x0, 30 + 2 * k) for k in range(18)]),                                # i
+                   line([(x0 + 30 + 2 * k, 64 - 2.5 * k) for k in range(12)]),                 # n, up
+                   line([(x0 + 54 + 2 * k, 34 + 2.5 * k) for k in range(12)]),                 # n, down
+                   line([(x0, 18), (x0 + 1, 18), (x0 + 2, 19)])]                               # the i's dot, last
+            for q in ink:
+                self.assertEqual(c.ask("stroke", "s", " ".join(",".join(repr(v) for v in p) for p in q))[2], "ok")
+            r = c.ask("confirm", "s", "prompted", "in")
+            self.assertEqual(r[2], "ok")
+            smp = json.loads(c.ask("sample", r[3])[2].replace("\\\\", "\\"))
+            c.close()
+            sp = smp["spans"]
+            # the dot is in one span only; when the i holds its stem, that span is the i's
+            self.assertLessEqual(sum(3 in s for s in sp), 1)
+            if 0 in sp[0]:
+                self.assertIn(3, sp[0])
+                self.assertNotIn(3, sp[1])
+                held += 1
+        self.assertGreater(held, 0)
+
     def test_check_and_keep(self):
         """a sample that fails the alignment check is kept only when the person keeps it"""
         c = self.client()
