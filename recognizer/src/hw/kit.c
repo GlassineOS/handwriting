@@ -151,7 +151,8 @@ void hw_kit_generator_dir(char *out, size_t n)
 	snprintf(out, n, "/usr/share/glassine/handwriting-generator");
 }
 
-/* the generator and its statistics, loaded: 1 usable, 0 not installed, -1 unusable */
+/* the generator and its statistics, loaded: 1 usable, 2 architecture 2 (generate --own only: no kit lines; *g
+ * loaded, no statistics), 0 not installed, -1 unusable */
 static int generator_open(struct hw_gen **g, struct hw_genq_pool **pool)
 {
 	char d[4200], p[4400], err[256];
@@ -160,6 +161,8 @@ static int generator_open(struct hw_gen **g, struct hw_genq_pool **pool)
 	snprintf(p, sizeof p, "%s/generator.ghg", d);
 	if (stat(p, &st)) return 0;
 	if (hw_gen_load(g, p, err, sizeof err)) return -1;
+	/* architecture 2 is the app's Generator option only (generate --own): it writes no kit lines */
+	if (hw_gen2_of(*g)) return 2;
 	snprintf(p, sizeof p, "%s/generator.ghq", d);
 	if (hw_genq_pool_load(pool, p, err, sizeof err)) { hw_gen_free(*g); *g = NULL; return -1; }
 	return 1;
@@ -949,7 +952,7 @@ static int worker(const struct hw_kit_opts *o, struct kit *k, struct work *w, co
 		uint64_t cur = (uint64_t)k->cursor++;
 		uint64_t seed = hw_hash(&cur, sizeof cur, w->base_hash ^ 0x9e3779b97f4a7c15ULL);
 		if (slow) { struct timespec ts = { 0, atol(slow) * 1000000L }; nanosleep(&ts, NULL); }
-		struct hw_gen_opts go = { HW_GENQ_DRAFTS, seed, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0 };
+		struct hw_gen_opts go = { HW_GENQ_DRAFTS, seed, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, 0 };
 		struct hw_gen_draft fin;
 		struct hw_genq_report rep;
 		char err[256];
@@ -1091,7 +1094,8 @@ int hw_kit_run(const struct hw_kit_opts *o)
 	memset(&w, 0, sizeof w);
 	struct hw_sample *ss = NULL;
 	size_t nss = 0;
-	if (gs <= 0) {
+	if (gs != 1) {
+		if (g) { hw_gen_free(g); g = NULL; }
 		say(o, "skip\t%s", gs < 0 ? "generator-unusable" : "no-generator");
 		return 2;
 	}

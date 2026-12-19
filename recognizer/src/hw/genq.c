@@ -894,6 +894,7 @@ int hw_genq_ref_build(const struct hw_gen *g, const struct hw_genq_pool *pool, c
 		      struct hw_genq_ref **out, char *err, size_t errlen)
 {
 	*out = NULL;
+	if (hw_gen2_of(g)) { snprintf(err, errlen, "a generator of architecture 2 has no quality steps"); return -1; }
 	struct hw_genq_ref *R = calloc(1, sizeof *R);
 	struct ilist il = { 0 };
 	struct dv gaps = { 0 }, dg = { 0 }, doff = { 0 }, dsz = { 0 };
@@ -1173,6 +1174,7 @@ int hw_genq_write(const struct hw_gen *g, const struct hw_gen_style *style, cons
 		  const char *text, const struct hw_gen_opts *opts, struct hw_gen_draft *out, struct hw_genq_report *rep, FILE *trace, char *err,
 		  size_t errlen)
 {
+	if (hw_gen2_of(g)) { snprintf(err, errlen, "a generator of architecture 2 has no quality steps"); return -1; }
 	struct hw_genq_report rp0;
 	if (!rep) rep = &rp0;
 	memset(rep, 0, sizeof *rep);

@@ -1143,7 +1143,8 @@ finished lines stay. Time used counts per day (`kit.budget`, local date); space 
 ```
 kit status [-l LANG]     tab-separated lines (a layer's language means its base model's):
    state       ready | waiting | done | off | learning-off | no-generator | generator-unusable | no-model | limit-time | limit-space
-   generator   usable|unusable|missing  ID
+   generator   usable|unusable|missing  ID   (a generator of architecture 2 is usable with state no-generator: it
+                                            writes for `generate --own`, not kit lines; docs/generator.md)
    switch      on|off
    samples     REAL  NEED  MORE        real samples a style can be made from, 20, how many more ("Write MORE more prompts")
    lines       N  TARGET  BYTES        this kit

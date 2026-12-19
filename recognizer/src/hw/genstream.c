@@ -3,6 +3,7 @@
 // One draft, the model's own recipe, no choosing among drafts and nothing done to the shapes afterwards. The model is
 // described in Kotani, Tellex and Tompkin, "Generating Handwriting via Decoupled Style Descriptors", ECCV 2020 (own
 // implementation).
+#include <math.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdatomic.h>
@@ -47,7 +48,10 @@ static int emit(void *arg, const struct hw_gen_emit *e)
 		printf("]}\n");
 		o->points += e->n;
 	} else {
-		printf("{\"t\":\"chunk\",\"id\":\"%s\",\"chunk\":%d,\"chunks\":%d,\"ok\":%d,\"xmin\":%.9g,\"xmax\":%.9g}\n", o->id, e->chunk, e->nchunks, e->ok, e->xmin, e->xmax);
+		printf("{\"t\":\"chunk\",\"id\":\"%s\",\"chunk\":%d,\"chunks\":%d,\"ok\":%d,\"xmin\":%.9g,\"xmax\":%.9g", o->id, e->chunk, e->nchunks, e->ok, e->xmin, e->xmax);
+		/* architecture 2: the model's own space to the next word of the line */
+		if (!isnan(e->gap)) printf(",\"gap\":%.9g", e->gap);
+		printf("}\n");
 	}
 	fflush(stdout);
 	return o->cancel && atomic_load(o->cancel);
@@ -85,7 +89,7 @@ static int write_one(const struct hw_gen *g, const struct hw_gen_style *st, cons
 static void header(const struct hw_gen *g, const struct hw_gen_style *st, double xh)
 {
 	printf("{\"t\":\"ready\",\"model\":\"%016llx\",\"xh\":%.9g,\"gap\":%.9g,\"step_ms\":5,\"chars\":\"",
-	       (unsigned long long)hw_gen_hash(g), xh > 0 ? xh : st->xh, hw_gen_recipe(g)->gap);
+	       (unsigned long long)hw_gen_hash(g), xh > 0 ? xh : st->xh, st->gap > 0 ? st->gap : hw_gen_recipe(g)->gap);
 	for (size_t i = 0; i < hw_gen_nchars(g); i++) {
 		uint32_t cp = hw_gen_char(g, i);
 		if (cp < 0x10000) printf("\\u%04x", (unsigned)cp);

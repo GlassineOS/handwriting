@@ -20,85 +20,7 @@
 #define HDR_WORDS 16
 #define MAXNMIX 64
 
-typedef float v4f __attribute__((vector_size(16), aligned(4)));
-#define LD(p) (*(const v4f *)(p))
-
-static int pad16(int n) { return (n + 15) & ~15; }
-
-/* ------------------------------------------------------------------ matrices */
-
-/* rows x K, each row padded with zeros to ld (a multiple of 16) */
-struct mat { int rows, K, ld; float *f; };
-
-static float *zalloc(size_t n)
-{
-	float *p = calloc(n ? n : 1, sizeof *p);
-	return p;
-}
-
-static int mat_make(struct mat *m, const float *src, int rows, int K, int src_ld)
-{
-	m->rows = rows; m->K = K; m->ld = pad16(K);
-	m->f = zalloc((size_t)rows * m->ld);
-	if (!m->f) return -1;
-	for (int r = 0; r < rows; r++) memcpy(m->f + (size_t)r * m->ld, src + (size_t)r * src_ld, (size_t)K * sizeof(float));
-	return 0;
-}
-
-/* Y[b * ldy + r] (+)= dot(row r, X[b * ldx ..]) for rows r0..r1 and b < B. Row r's dot product is
- * four vector accumulators (the weights' 16-float blocks, their four quarters apiece), added
- * (a0 + a1) + (a2 + a3), then across: the same for every B and every thread. X is padded with zeros. */
-static inline __attribute__((always_inline)) void gemv_n(const struct mat *M, int r0, int r1, const float *X, int ldx,
-							 float *Y, int ldy, int acc, const int B)
-{
-	const int ld = M->ld;
-	for (int r = r0; r < r1; r++) {
-		const float *w = M->f + (size_t)r * ld;
-		v4f t[4][B];
-		if (B <= 4) {
-			_Pragma("GCC unroll 4") for (int u = 0; u < 4; u++)
-				_Pragma("GCC unroll 4") for (int b = 0; b < B; b++) t[u][b] = (v4f){ 0, 0, 0, 0 };
-			for (int k = 0; k < ld; k += 16) {
-				_Pragma("GCC unroll 4") for (int u = 0; u < 4; u++) {
-					v4f wv = LD(w + k + 4 * u);
-					_Pragma("GCC unroll 4") for (int b = 0; b < B; b++)
-						t[u][b] += wv * LD(X + (size_t)b * ldx + k + 4 * u);
-				}
-			}
-		} else {
-			_Pragma("GCC unroll 4") for (int u = 0; u < 4; u++) {
-				v4f a[B];
-				_Pragma("GCC unroll 16") for (int b = 0; b < B; b++) a[b] = (v4f){ 0, 0, 0, 0 };
-				for (int k = 4 * u; k < ld; k += 16) {
-					v4f wv = LD(w + k);
-					_Pragma("GCC unroll 16") for (int b = 0; b < B; b++) a[b] += wv * LD(X + (size_t)b * ldx + k);
-				}
-				_Pragma("GCC unroll 16") for (int b = 0; b < B; b++) t[u][b] = a[b];
-			}
-		}
-		_Pragma("GCC unroll 16") for (int b = 0; b < B; b++) {
-			v4f s = (t[0][b] + t[1][b]) + (t[2][b] + t[3][b]);
-			float v = (s[0] + s[1]) + (s[2] + s[3]);
-			float *y = Y + (size_t)b * ldy + r;
-			*y = acc ? *y + v : v;
-		}
-	}
-}
-
-static void gemv(const struct mat *M, int r0, int r1, const float *X, int ldx, float *Y, int ldy, int acc, int B)
-{
-	while (B > 0) {
-		int g = B >= 16 ? 16 : B >= 12 ? 12 : B >= 8 ? 8 : B >= 6 ? 6 : B >= 4 ? 4 : B;
-		switch (g) {
-#define C(n) case n: gemv_n(M, r0, r1, X, ldx, Y, ldy, acc, n); break;
-		C(1) C(2) C(3) C(4) C(6) C(8) C(12) C(16)
-#undef C
-		}
-		X += (size_t)g * ldx; Y += (size_t)g * ldy; B -= g;
-	}
-}
-
-static float sigm(float x) { return 1.f / (1.f + expf(-x)); }
+#include "genmat.h"
 
 /* ------------------------------------------------------------------ the model */
 
@@ -117,7 +39,10 @@ struct hw_gen {
 	struct mat e_in, e_ihf, e_hhf, e_ihb, e_hhb, e_out;
 	float *e_in_b, *e_bf, *e_bb, *e_out_b, *bn_s, *bn_t;
 	float *mem;
+	struct gen2 *l2;                /* architecture 2 (gen2.c); everything above but c, hash, chars, nch unused */
 };
+
+const struct gen2 *hw_gen2_of(const struct hw_gen *g) { return g->l2; }
 
 const struct hw_gen_cfg *hw_gen_cfg(const struct hw_gen *g) { return &g->c; }
 const struct hw_gen_recipe *hw_gen_recipe(const struct hw_gen *g) { return &g->r; }
@@ -135,6 +60,7 @@ void hw_gen_free(struct hw_gen *g)
 {
 	if (!g) return;
 	free(g->chars); free(g->mem);
+	hw_gen2_free(g->l2);
 	free(g->l0s.f); free(g->l0h.f); free(g->l1i.f); free(g->l1h.f); free(g->head.f);
 	free(g->e_in.f); free(g->e_ihf.f); free(g->e_hhf.f); free(g->e_ihb.f); free(g->e_hhb.f); free(g->e_out.f);
 	free(g->l0x); free(g->fl_x); free(g->fll_x);
@@ -184,9 +110,21 @@ int hw_gen_load(struct hw_gen **out, const char *path, char *err, size_t errlen)
 	uint32_t w[HDR_WORDS];
 	memcpy(w, buf, sizeof w);
 	if (memcmp(buf, HW_GEN_MAGIC, 4)) FAILM("not a generator");
-	if (w[1] != HW_GEN_VERSION) FAILM("generator version %u", w[1]);
+	if (w[1] != HW_GEN_VERSION && w[1] != HW_GEN_VERSION_LINE) FAILM("generator version %u", w[1]);
+	if (w[14] != HW_GEN_KIND) FAILM("kind %u", w[14]);
+	/* each architecture is its own file version */
+	if (w[1] == HW_GEN_VERSION_LINE && w[3] != HW_GEN_ARCH_LINE) FAILM("version 2 is architecture 2, not %u", w[3]);
+	if (w[1] == HW_GEN_VERSION && w[3] == HW_GEN_ARCH_LINE) FAILM("architecture 2 is a version 2 file");
 	g = calloc(1, sizeof *g);
 	if (!g) FAILM("out of memory");
+	if (w[1] == HW_GEN_VERSION_LINE) {
+		if (hw_gen2_parse(buf, len, &g->l2, &g->chars, &g->nch, err, errlen)) goto bad;
+		g->c.arch = HW_GEN_ARCH_LINE;
+		g->hash = hw_hash(buf, len, 0);
+		free(buf);
+		*out = g;
+		return 0;
+	}
 	struct hw_gen_cfg *c = &g->c;
 	*c = (struct hw_gen_cfg){ w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[12], w[13] };
 	uint32_t hdr = w[2], csb = w[11], prb = w[15];
@@ -338,19 +276,6 @@ bad:
 /* ------------------------------------------------------------------ the decoder */
 
 struct dec;
-
-struct barrier { atomic_int cnt, sense; int n; };
-
-static void barrier_wait(struct barrier *b, int *ls)
-{
-	if (b->n <= 1) return;
-	*ls = !*ls;
-	if (atomic_fetch_add(&b->cnt, 1) == b->n - 1) { atomic_store(&b->cnt, 0); atomic_store(&b->sense, *ls); }
-	else {
-		int spins = 0;
-		while (atomic_load(&b->sense) != *ls) if (++spins > 20000) { sched_yield(); spins = 0; }
-	}
-}
 
 struct dec {
 	const struct hw_gen *g;
@@ -667,6 +592,7 @@ int hw_gen_decode(const struct hw_gen *g, const struct hw_gen_job *jobs, size_t 
 		  int threads, struct hw_gen_run **out)
 {
 	*out = NULL;
+	if (g->l2) return -1;
 	struct hw_gen_run *runs = calloc(nj ? nj : 1, sizeof *runs);
 	size_t *ord = malloc((nj ? nj : 1) * sizeof *ord);
 	if (!runs || !ord) { free(runs); free(ord); return -1; }
@@ -692,6 +618,7 @@ int hw_gen_decode(const struct hw_gen *g, const struct hw_gen_job *jobs, size_t 
 int hw_gen_teacher(const struct hw_gen *g, const float *w, const float *dsc, const int *cur, const int *prv,
 		   const int *nxt, const float *x, const float *off, const float *pos, long T, float *mdn, float *flag)
 {
+	if (g->l2) return -1;
 	struct dec *d = calloc(1, sizeof *d);
 	const int Hp = g->Hp, G4 = g->G4;
 	if (!d) return -1;
@@ -788,7 +715,7 @@ static int enc_sum(const struct hw_gen *g, const float *x, const int *cid, const
 int hw_gen_encode(const struct hw_gen *g, const float *x, const int *cid, const float *re, long T, float *pooled, float *w)
 {
 	double n;
-	if (T < 1 || enc_sum(g, x, cid, re, T, pooled, &n)) return -1;
+	if (g->l2 || T < 1 || enc_sum(g, x, cid, re, T, pooled, &n)) return -1;
 	for (uint32_t j = 0; j < g->c.wdim; j++) {
 		pooled[j] /= (float)(n > 1 ? n : 1);
 		w[j] = pooled[j] * g->bn_s[j] + g->bn_t[j];
@@ -1051,11 +978,9 @@ static int cacc_add(struct cacc *a, const struct hw_gen_chunk *c)
 
 static void chunk_free1(struct hw_gen_chunk *c) { free(c->x); free(c->y); free(c->end); free(c->k); free(c->cp); free(c->spb); }
 
-/* the sample's points normalized and resampled, then grouped into chunks (hw_gen_chunks) */
-static int sample_chunks(const struct hw_gen *g, struct sline *L, struct cacc *acc)
+int hw_gen_row_points(const struct sline *L, double step, struct rpts *out)
 {
-	const double step = g->r.step;
-	struct rpts rs = { 0 };
+	struct rpts rs = *out;
 	int rc = 0;
 	/* the strokes with a character, in the order of their first character (as the preparation orders them), into the
 	 * frame (x-heights, y up from the baseline, x from the leftmost point) and resampled */
@@ -1108,8 +1033,17 @@ static int sample_chunks(const struct hw_gen *g, struct sline *L, struct cacc *a
 			free(px); free(py); free(pl);
 		}
 		free(beg); free(ord); free(mn);
-		if (rc) { free(rs.x); free(rs.y); free(rs.lab); free(rs.end); return -1; }
 	}
+	*out = rs;
+	return rc;
+}
+
+/* the sample's points normalized and resampled, then grouped into chunks (hw_gen_chunks) */
+static int sample_chunks(const struct hw_gen *g, struct sline *L, struct cacc *acc)
+{
+	struct rpts rs = { 0 };
+	int rc = 0;
+	if (hw_gen_row_points(L, g->r.step, &rs)) { free(rs.x); free(rs.y); free(rs.lab); free(rs.end); return -1; }
 	const int maxc = (int)g->r.ref_chars, maxp = (int)g->r.ref_points;
 	int *cnt = calloc(L->nc, sizeof *cnt), *pos = malloc(L->nc * sizeof *pos);
 	if (!cnt || !pos) { free(cnt); free(pos); rc = -1; goto out; }
@@ -1187,6 +1121,7 @@ long hw_gen_chunks(const struct hw_gen *g, const struct hw_sample *s, size_t ns,
 {
 	*out = NULL;
 	if (xh) *xh = NAN;
+	if (g->l2) { snprintf(err, errlen, "a generator of architecture 2 has no reference chunks"); return -1; }
 	struct sline *L = calloc(ns ? ns : 1, sizeof *L);
 	struct cacc acc = { 0 };
 	struct dv xs = { 0 };
@@ -1308,6 +1243,7 @@ int hw_gen_style_chunks(const struct hw_gen *g, const struct hw_gen_chunk *C, si
 {
 	const int wd = (int)g->c.wdim;
 	memset(out, 0, sizeof *out);
+	if (g->l2) { snprintf(err, errlen, "a generator of architecture 2 has no style vector"); return -1; }
 	if (!nc) { snprintf(err, errlen, "no reference ink"); return -1; }
 	float tot[HW_GEN_MAXW] = { 0 }, sum[HW_GEN_MAXW];
 	double cnt = 0;
@@ -1347,15 +1283,23 @@ int hw_gen_style_chunks(const struct hw_gen *g, const struct hw_gen_chunk *C, si
 	return 0;
 }
 
+void hw_gen_style_free(struct hw_gen_style *st)
+{
+	if (!st) return;
+	hw_gen2_style_free(st->line);
+	st->line = NULL;
+}
+
 int hw_gen_style(const struct hw_gen *g, const struct hw_sample *s, size_t ns, struct hw_gen_style *out, char *err,
 		 size_t errlen)
 {
+	if (g->l2) return hw_gen2_style(g, s, ns, out, err, errlen);
 	struct hw_gen_chunk *c;
 	double xh;
 	long n = hw_gen_chunks(g, s, ns, &c, &xh, err, errlen);
 	if (n < 0) return -1;
 	int rc = hw_gen_style_chunks(g, c, (size_t)n, out, err, errlen);
-	if (!rc) out->xh = xh;
+	if (!rc) { out->xh = xh; out->gap = g->r.gap; }
 	hw_gen_chunks_free(c, (size_t)n);
 	return rc;
 }
@@ -1406,12 +1350,12 @@ static int stream_advance(struct sctx *s, int ngroup, int final)
 				m++;
 			}
 			if (m) {
-				struct hw_gen_emit e = { HW_GEN_EMIT_POINTS, c, s->nchunks, 1, m, s->x, s->y, s->end, s->ch, 0, 0 };
+				struct hw_gen_emit e = { HW_GEN_EMIT_POINTS, c, s->nchunks, 1, m, s->x, s->y, s->end, s->ch, 0, 0, NAN };
 				if (s->o->stream(s->o->stream_arg, &e)) { s->stopped = 1; return 1; }
 			}
 		}
 		if (!fin) return 0;
-		struct hw_gen_emit e = { HW_GEN_EMIT_CHUNK, c, s->nchunks, 0, 0, NULL, NULL, NULL, NULL, 0, 0 };
+		struct hw_gen_emit e = { HW_GEN_EMIT_CHUNK, c, s->nchunks, 0, 0, NULL, NULL, NULL, NULL, 0, 0, NAN };
 		size_t a = 0;
 		while (a < u->n && u->k[a] < s->np) a++;
 		if (u->n - a >= 2) {
@@ -1437,6 +1381,7 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 		const struct hw_gen_opts *opts, struct hw_gen_draft **out, char *err, size_t errlen)
 {
 	*out = NULL;
+	if (g->l2) return hw_gen2_draw(g, style, text, opts, out, err, errlen);
 	const struct hw_gen_recipe *r = &g->r;
 	int nd = opts->drafts;
 	if (nd < 1 || nd > 4096) { snprintf(err, errlen, "drafts: 1 to 4096"); return -1; }
@@ -1574,7 +1519,7 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 			for (size_t c = 0; c < ntc; c++) {
 				const struct hw_gen_job *j = &jobs[(size_t)d * ntc + c];
 				const struct hw_gen_run *u = &runs[(size_t)d * ntc + c];
-				struct hw_gen_trace_job tj = { opts->first + d, (int)c, j->nc, u->steps, j->ids, j->spb, u->u, u->z, u->o, u->fl };
+				struct hw_gen_trace_job tj = { opts->first + d, (int)c, j->nc, u->steps, j->ids, j->spb, u->u, u->z, u->o, u->fl, NULL, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL };
 				opts->trace(opts->trace_arg, &tj);
 			}
 		}

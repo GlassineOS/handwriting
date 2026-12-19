@@ -179,7 +179,7 @@ static void test_stream(const struct hw_gen *g, const struct hw_gen_style *st)
 {
 	char err[256];
 	const char *text = "hello world quick brown fox";
-	struct hw_gen_opts plain = { 1, 9, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0 };
+	struct hw_gen_opts plain = { 1, 9, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, 0 };
 	struct hw_gen_draft *d, *s;
 	CHECK(!hw_gen_draw(g, st, text, &plain, &d, err, sizeof err), "draw: %s", err);
 	static const int cfg[4][2] = { { 1, 1 }, { 3, 4 }, { 1, 16 }, { 2, 2 } };    /* threads, group */
@@ -353,7 +353,7 @@ int main(int argc, char **argv)
 	}
 	/* a draft depends on its number and the seed only */
 	CHECK(!hw_gen_style(g, ss, ns, &st, err, sizeof err), "style from samples: %s", err);
-	struct hw_gen_opts o = { 5, 5, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0 };
+	struct hw_gen_opts o = { 5, 5, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, 0 };
 	const char *text = "hello world quick brown fox";
 	struct hw_gen_draft *a, *b, *s1;
 	CHECK(!hw_gen_draw(g, &st, text, &o, &a, err, sizeof err), "draw: %s", err);
