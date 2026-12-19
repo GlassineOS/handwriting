@@ -774,7 +774,7 @@ def redraw_item(ui, canvas):
     """the redraw switch as a control: filled while on, plain while off, dim and without a tap before the
     alphabet is full (the strip says what opens it)"""
     fn = (lambda: ui.pick_redraw(canvas.payload() if canvas else None))
-    return (W.REDRAW_NAME, fn, ui.hand_on() and not ui.gen_on(), "draw")
+    return (W.REDRAW_NAME, fn, ui.hand_on() and not ui.gen_chosen(), "draw")
 
 
 def gen_item(ui, canvas, named=True):
@@ -782,7 +782,7 @@ def gen_item(ui, canvas, named=True):
     Among the controls (named=False) it is the icon alone, as the keyboard's is when the room is short: the second
     switch must not cost a row there"""
     fn = (lambda: ui.pick_gen(canvas.payload() if canvas else None))
-    return (W.GEN_NAME if named else "", fn, ui.gen_on(), "auto_awesome")
+    return (W.GEN_NAME if named else "", fn, ui.gen_chosen(), "auto_awesome")
 
 
 SWITCH = "switch"                 # marks the two switches among the controls: always one row of their own, whatever the width
@@ -890,7 +890,7 @@ def write_bottom(cr, ui, hits, w, h, canvas):
             status, col = ("Reading…" if hand else "Neatening…"), k.soft
         elif ui.sheet_note:
             status, col = ui.sheet_note, k.soft
-        elif not ui.guest and not ui.hand_ok() and not has_ink:
+        elif not ui.guest and ui.hand_known() and not ui.hand_ok() and not has_ink:
             status, col = HAND_LOCKED, k.soft
         elif hand and not has_ink and not ui.see_text:
             status, col = HAND_HINT, k.soft

@@ -366,10 +366,12 @@ class See(unittest.TestCase):
         self.assertEqual((u.see_text, u.see_base, u.see_ink), ("meet at neon", "meet at neon", ""))
         self.assertIsNone(u.see_round)
 
-    def test_the_font_not_ready_page_is_not_the_pen_page(self):
+    def test_the_font_not_ready_keeps_the_result_area_and_says_why(self):
+        """the area follows the switch alone: a font that cannot draw is said inside the area, it does not hide it"""
         u = self.make()
         u.font = {}
-        self.assertFalse(self.ui.see_writing(u))
+        self.assertTrue(self.ui.see_writing(u))
+        self.assertEqual(u.result_wait(), self.home.HAND_LOCKED)
 
 
 class Sheets(unittest.TestCase):
