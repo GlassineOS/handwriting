@@ -161,10 +161,10 @@ class Data(unittest.TestCase):
 def gtk_area():
     try:
         import gi
-        gi.require_version("Gtk", "3.0")
-        gi.require_version("Gdk", "3.0")
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
         from gi.repository import Gdk, Gtk
-        if not Gtk.init_check()[0] or Gdk.Display.get_default() is None:
+        if not Gtk.init_check() or Gdk.Display.get_default() is None:
             raise unittest.SkipTest("no display")
         from glassine_hwsamples import ui as U
     except (ImportError, ValueError) as e:

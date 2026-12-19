@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The window: one GTK 3 window that draws itself (cairo + Pango in the shell's voices, as the
+"""The window: one GTK 4 window that draws itself (cairo + Pango in the shell's voices, as the
 settings app does): pages instead of scrolling, taps act on release, no animations. The
-writing area is its own widget, so the session's ink protocol gets exactly its box through the
-GTK ink module (GLASSINE_INK_WIDGETS names its type) and ink appears under the pen.
+writing area is its own widget, so the session's ink protocol gets exactly its box (the app
+announces it itself: glassine_ui.ink.Areas) and ink appears under the pen.
 
   glassine-handwriting-samples                 open (or raise) the app
   glassine-handwriting-samples --render OUT.png [--screen S] [--theme T] [--size WxH | --px WxH]
@@ -13,10 +13,10 @@ GTK ink module (GLASSINE_INK_WIDGETS names its type) and ink appears under the p
                                                design px (none: 1, the plain render), --density:
                                                px per mm (the minimums), --text: the text size
 
-The window is drawn in design pixels (shell spec 012): GTK 3 takes whole scales only, so on
-a display of factor F (the session's $XDG_RUNTIME_DIR/glassine/output-scale) it gets
-N = max(1, round(F)) and every part is drawn scaled by F / N; the pages lay out for the
-window's size in design pixels. The text size (~/.config/glassine/text-size) and the
+The window is drawn in design pixels (shell spec 012): GTK 4 reports the display's fractional
+scale N, so on a display of factor F (the session's $XDG_RUNTIME_DIR/glassine/output-scale,
+N = F within the compositor's steps) every part is drawn scaled by F / N (1 where they agree);
+the pages lay out for the window's size in design pixels. The text size (~/.config/glassine/text-size) and the
 minimums are glassine_ui.size's. The ink stays in GTK pixels (the samples' units).
 GDK_DPI_SCALE, the text scale the session gives whole-scale-only GTK apps, is not for this
 app (its text has absolute sizes): it is taken out before GTK starts.
@@ -36,20 +36,16 @@ import sys
 import threading
 import time
 
-# the writing area's type, for the GTK ink module (read when GTK loads its modules)
-CANVAS_TYPE = "GlassineHandwritingCanvas"
-_w = [x for x in os.environ.get("GLASSINE_INK_WIDGETS", "GtkXournal").split(",") if x]
-if CANVAS_TYPE not in _w:
-    os.environ["GLASSINE_INK_WIDGETS"] = ",".join(_w + [CANVAS_TYPE])
-
 os.environ.pop("GDK_DPI_SCALE", None)
 
 import cairo  # noqa: E402
 import gi  # noqa: E402
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
+from glassine_ui import content as CT  # noqa: E402
+from glassine_ui import ink as INK  # noqa: E402
 from glassine_ui import paint as PT  # noqa: E402
 from glassine_ui import size as S  # noqa: E402
 from glassine_ui import voices  # noqa: E402
@@ -58,6 +54,7 @@ from . import APP_ID, assist as AS, client, flow, fontview, gen as GN, genink as
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
 from .inkstyle import InkStyle  # noqa: E402
 
+SCALE_TOL = 0.02                    # the compositor's scale steps (1/120) and the session's rounding
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 THEME_FILE = RUN + "/glassine-shell.theme"
@@ -3480,23 +3477,74 @@ def ui_go(ui, page):
 
 
 def output_factor(gwin, n):
-    """(F, density) of the display the GDK window is on: the factor the session applied
+    """(F, density) of the display the GDK surface is on: the factor the session applied
     (output-scale: the line of the monitor's make and model, or the only line), else (n, 0)"""
     lines = S.read_output_scale()
     disp = Gdk.Display.get_default()
-    mon = disp and gwin and disp.get_monitor_at_window(gwin)
+    mon = disp and gwin and disp.get_monitor_at_surface(gwin)
     if not lines or not mon:
         return float(n), 0.0
     head = "%s %s " % (mon.get_manufacturer() or "Unknown", mon.get_model() or "Unknown")
     hit = [v for k, v in lines.items() if k.startswith(head)]
     if len(hit) != 1:
-        hit = list(lines.values()) if len(lines) == 1 and disp.get_n_monitors() == 1 else []
+        hit = list(lines.values()) if len(lines) == 1 and disp.get_monitors().get_n_items() == 1 else []
     if not hit:
         return float(n), 0.0
     return hit[0][0], hit[0][1]
 
 
-class Panel(Gtk.DrawingArea):
+class Alloc:
+    """a widget's size as GTK 3 gave it: .width, .height"""
+
+    def __init__(self, w, h):
+        self.width, self.height = w, h
+
+
+class Sized:
+    """what the drawing code asks of its widgets: their size (GTK 4 has no allocation to ask for)"""
+
+    def get_allocation(self):
+        return Alloc(self.get_width(), self.get_height())
+
+
+class Ev:
+    """a pointer event as the handlers take it (x, y in the widget, time in ms, button, the pen's axes, the
+    device): what GTK 3 handed over, made from a GTK 4 event"""
+
+    def __init__(self, event, x, y, button=1, kind=None):
+        self.event, self.x, self.y, self.button, self.type = event, x, y, button, kind
+        try:
+            self.time = event.get_time()
+        except Exception:
+            self.time = 0
+
+    def get_axis(self, a):
+        return self.event.get_axis(a)
+
+    def get_source_device(self):
+        return self.event.get_device()
+
+
+class HistoryEv(Ev):
+    """a point of a motion event's history (a Gdk.TimeCoord): the same fields as a live event's"""
+
+    def __init__(self, event, tc, x, y):
+        super().__init__(event, x, y)
+        self.tc = tc
+        self.time = tc.time
+
+    def get_axis(self, a):
+        i = int(a)
+        has = bool(self.tc.flags & (1 << i)) if hasattr(self.tc, "flags") else True
+        return (has, self.tc.axes[i] if has else 0.0)
+
+
+def is_touch(event):
+    d = event.get_device() if event is not None else None
+    return d is not None and d.get_source() == Gdk.InputSource.TOUCHSCREEN
+
+
+class Panel(Sized, Gtk.DrawingArea):
     """a self-drawn part of the window; taps act on release. pre(): the design px per GTK
     px to draw at (it sets the size metrics)"""
 
@@ -3505,12 +3553,12 @@ class Panel(Gtk.DrawingArea):
         self.paint, self.pre, self.z = paint, pre, 1.0
         self.hits = Hits()
         self.down = None
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
-                        Gdk.EventMask.TOUCH_MASK)
-        self.connect("draw", self.on_draw)
-        self.connect("button-press-event", lambda w, e: self.press(e.x, e.y))
-        self.connect("button-release-event", lambda w, e: self.release(e.x, e.y))
-        self.connect("touch-event", self.on_touch)
+        self.set_draw_func(lambda w, cr, W, H: self.on_draw(w, cr))
+        g = Gtk.GestureClick()
+        g.set_button(0)
+        g.connect("pressed", lambda g, n, x, y: self.press(x, y))
+        g.connect("released", lambda g, n, x, y: self.release(x, y))
+        self.add_controller(g)
 
     def on_draw(self, w, cr):
         a = self.get_allocation()
@@ -3543,19 +3591,10 @@ class Panel(Gtk.DrawingArea):
         self.down = None
         return True
 
-    def on_touch(self, w, e):
-        if e.type == Gdk.EventType.TOUCH_BEGIN:
-            return self.press(e.x, e.y)
-        if e.type == Gdk.EventType.TOUCH_END:
-            return self.release(e.x, e.y)
-        return True
 
-
-class Canvas(Gtk.DrawingArea):
+class Canvas(Sized, Gtk.DrawingArea):
     """the writing area: the keyboard's writing paper; every point the pen reports between
     pen down and pen up, nothing while it hovers"""
-
-    __gtype_name__ = CANVAS_TYPE
 
     def __init__(self, ui, on_change):
         super().__init__()
@@ -3565,32 +3604,80 @@ class Canvas(Gtk.DrawingArea):
         self.see_gen = 0                        # the same for See it in my hand's area
         self.cur = None
         self.timer = None
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
-                        Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.TOUCH_MASK)
-        self.connect("realize", lambda w: w.get_window().set_event_compression(False))
-        self.connect("draw", self.on_draw)
-        self.connect("button-press-event", self.on_press)
-        self.connect("motion-notify-event", self.on_motion)
-        self.connect("button-release-event", self.on_release)
-        self.connect("touch-event", self.on_touch)          # fingers don't write (palms rest on it)
-        self.connect("size-allocate", lambda w, a: (self.pen_place(), self.letters_sync()))
+        # GTK 4 has no switch for event compression: the points merged between two frames come with the
+        # motion event as its history (see points_of), and are stored first
+        self.set_draw_func(lambda w, cr, W, H: self.on_draw(w, cr))
+        g = Gtk.GestureClick()
+        g.set_button(0)
+        g.connect("pressed", self.gesture_pressed)
+        g.connect("released", self.gesture_released)
+        self.add_controller(g)
+        m = Gtk.EventControllerMotion()
+        m.connect("motion", self.controller_motion)
+        self.add_controller(m)
+        self.connect("resize", lambda w, W, H: (self.pen_place(), self.letters_sync()))
         self.mm = 0.0                   # millimetres of a design px on this display (Window.place), 0: unknown
         self.letters_timer = None
         self.pen_tried = False
         self.inkstyle = InkStyle()          # the person's pen ink for the finished strokes (display only: inkstyle.py)
         self.z = 1.0                        # design px per GTK px (Window.place): the paper's lines are LINE * z
 
+    # ---- the events: GTK 4's gestures made into the events the handlers below take
+
+    def gesture_pressed(self, g, n, x, y):
+        e = g.get_current_event()
+        if is_touch(e):                 # fingers don't write (palms rest on it)
+            self.on_touch(self, Ev(e, x, y, kind=Gdk.EventType.TOUCH_BEGIN))
+        else:
+            self.on_press(self, Ev(e, x, y, g.get_current_button()))
+
+    def gesture_released(self, g, n, x, y):
+        e = g.get_current_event()
+        if is_touch(e):
+            self.on_touch(self, Ev(e, x, y, kind=Gdk.EventType.TOUCH_END))
+        else:
+            self.on_release(self, Ev(e, x, y, g.get_current_button()))
+
+    def controller_motion(self, c, x, y):
+        e = c.get_current_event()
+        if e is None or is_touch(e):
+            return
+        for h in self.history(e, x, y):     # the points merged between frames, before this one
+            self.on_motion(self, h)
+        self.on_motion(self, Ev(e, x, y))
+
+    def history(self, e, x, y):
+        """the points the toolkit merged into this motion event (its history), as events of their own, in
+        order, and only while a stroke is being written: GTK 3's compression switched off gave every one"""
+        if self.cur is None and not letters_writing(self.ui):
+            return []
+        try:
+            hist = e.get_history() or []
+            sx, sy = e.get_position()[-2:]
+        except Exception:
+            return []
+        out = []
+        last = self.cur[-1][2] if self.cur else -1
+        for h in hist:
+            if h.time <= last:
+                continue                # already stored
+            hx, hy = h.axes[int(Gdk.AxisUse.X)] - (sx - x), h.axes[int(Gdk.AxisUse.Y)] - (sy - y)
+            out.append(HistoryEv(e, h, hx, hy))
+        return out
+
     # ---- Neaten my writing through the pen interface (neat.PenInk), when there is one
 
     def pen_sync(self):
         """the pen interface on while Neaten my writing is open (and the window is a Wayland
         surface whose compositor has it), off on every other page"""
-        want = self.ui.page == "neat" and not self.ui.demo and self.get_window() is not None
+        want = self.ui.page == "neat" and not self.ui.demo and self.get_root() is not None and self.get_root().get_surface() is not None
         pi = self.ui.pen_ink
         if want and pi is None and not self.pen_tried:
             self.pen_tried = True
             mod = N.pen_module()
-            pen = mod.Pen.for_gdk_window(self.get_window()) if mod else None
+            root = self.get_root()
+            gs = root.get_surface() if root else None
+            pen = mod.Pen.for_gdk_surface(gs) if mod and gs and hasattr(mod.Pen, "for_gdk_surface") else None
             if pen is None:
                 return
             pi = N.PenInk(pen, self.inks["neat"], self.pen_changed)
@@ -3612,14 +3699,14 @@ class Canvas(Gtk.DrawingArea):
 
     def pen_place(self):
         pi = self.ui.pen_ink
-        win = self.get_window()
-        if not pi or not win:
+        root = self.get_root()
+        if not pi or not root:
             return
-        x = y = 0
-        while win is not None and win.get_window_type() == Gdk.WindowType.CHILD:
-            px, py = win.get_position()      # the surface: the toplevel's window, shadow and all
-            x, y = x + px, y + py
-            win = win.get_parent()
+        ok, r = self.compute_bounds(root)   # the surface: the toplevel's widgets, shadow and all
+        if not ok:
+            return
+        ox, oy = root.get_surface_transform()
+        x, y = int(r.get_x() + ox), int(r.get_y() + oy)
         a = self.get_allocation()
         pi.place(x, y, a.width, a.height, LINE * self.z, LINE * 0.62 * self.z)
 
@@ -3695,7 +3782,7 @@ class Canvas(Gtk.DrawingArea):
 
     def letters_dirty(self, r):
         if r:
-            self.queue_draw_area(int(r[0]), int(r[1]), int(r[2]) + 1, int(r[3]) + 1)
+            self.queue_draw()
 
     def letters_arm(self):
         """the spaces written are kept after a pause (and when the page is left): the timer restarts with every stroke"""
@@ -3761,8 +3848,7 @@ class Canvas(Gtk.DrawingArea):
         p = self.point(e)
         last = self.cur[-1]
         self.cur.append(p)
-        self.queue_draw_area(int(min(last[0], p[0])) - 4, int(min(last[1], p[1])) - 4,
-                             int(abs(p[0] - last[0])) + 8, int(abs(p[1] - last[1])) + 8)
+        self.queue_draw()
         return True
 
     def on_release(self, w, e):
@@ -3873,9 +3959,13 @@ class Canvas(Gtk.DrawingArea):
 
     def per_mm(self):
         """logical px per mm of the screen the window is on (whatever its rotation)"""
-        win = self.get_window()
+        root = self.get_root()
+        gs = root.get_surface() if root else None
         disp = Gdk.Display.get_default()
-        mon = disp.get_monitor_at_window(win) if win else disp.get_primary_monitor()
+        mon = disp.get_monitor_at_surface(gs) if gs else None
+        if not mon:
+            mons = disp.get_monitors()
+            mon = mons.get_item(0) if mons.get_n_items() else None
         if not mon:
             return 1.0
         g = mon.get_geometry()
@@ -4310,14 +4400,63 @@ def first_size():
     configure wins as soon as it arrives), the design size W0 x H0 only with no monitor known.
     A fixed design size here made the first frame the wrong size on any output not at scale 2."""
     try:
-        d = Gdk.Display.get_default()
-        m = d.get_primary_monitor() or d.get_monitor(0)
-        g = m.get_geometry()
+        mons = Gdk.Display.get_default().get_monitors()
+        g = mons.get_item(0).get_geometry()
         if g.width > 0 and g.height > 0:
             return g.width, g.height
     except Exception:
         pass
     return W0, H0
+
+
+class Place(Gtk.Widget):
+    """the writing page's parts, each at a rectangle given to it (GTK 3's Gtk.Layout): unlike Gtk.Fixed it asks no
+    size of its own, so the window can turn to a smaller one; on_resize(w, h) is told when its size changes"""
+
+    def __init__(self):
+        super().__init__()
+        self.kids, self.rects, self.on_resize, self.size = [], {}, lambda w, h: None, (0, 0)
+
+    def put(self, child, x=0, y=0):
+        child.set_parent(self)
+        self.kids.append(child)
+        self.rects[child] = [x, y, -1, -1]
+
+    def move(self, child, x, y):
+        self.rects[child][:2] = [x, y]
+        self.queue_allocate()
+
+    def set_rect(self, child, x, y, w, h):
+        self.rects[child] = [x, y, w, h]
+        child.set_size_request(w, h)
+        self.queue_allocate()
+
+    def do_measure(self, orientation, for_size):
+        return 0, 0, -1, -1
+
+    def do_size_allocate(self, width, height, baseline):
+        for c in self.kids:
+            x, y, w, h = self.rects[c]
+            if not c.get_visible():
+                continue
+            if w < 0:
+                w, h = c.get_size_request()
+                w, h = max(w, 0), max(h, 0)
+            c.allocate(max(w, 1), max(h, 1), -1, Gsk_translate(x, y))
+        if (width, height) != self.size:
+            self.size = (width, height)
+            self.on_resize(width, height)
+
+    def do_dispose(self):
+        for c in self.kids:
+            c.unparent()
+        self.kids = []
+        Gtk.Widget.do_dispose(self)
+
+
+def Gsk_translate(x, y):
+    from gi.repository import Graphene, Gsk
+    return Gsk.Transform().translate(Graphene.Point().init(x, y))
 
 
 class Window(Gtk.ApplicationWindow):
@@ -4334,20 +4473,20 @@ class Window(Gtk.ApplicationWindow):
         self.set_default_size(*first_size())
         self.stack = Gtk.Stack()
         overlay = Gtk.Overlay()
-        overlay.add(self.stack)
-        self.add(overlay)
+        overlay.set_child(self.stack)
+        self.set_child(overlay)
         # the font's name is typed here, over the field the rename dialog draws (the
         # on-screen keyboard comes up for it)
         self.entry = Gtk.Entry(has_frame=False, max_length=40, halign=Gtk.Align.START, valign=Gtk.Align.START,
-                               no_show_all=True)
+                               visible=False)
         self.entry.connect("activate", lambda e: ui.export_named())
         overlay.add_overlay(self.entry)
         ui.entry_text = self.entry.get_text
         # a writer's name: a private field (spec 002 FR-014, shell spec 006 FR-007). GTK 3 has no
-        # private hint; the password purpose is one (the keyboard suggests and learns nothing,
+        # private hint either; the password purpose is one (the keyboard suggests and learns nothing,
         # and offers no handwriting), with the text shown
         self.name_entry = Gtk.Entry(has_frame=False, max_length=WR.MAX_NAME + 20, halign=Gtk.Align.START,
-                                    valign=Gtk.Align.START, no_show_all=True, visibility=True,
+                                    valign=Gtk.Align.START, visible=False, visibility=True,
                                     input_purpose=Gtk.InputPurpose.PASSWORD,
                                     input_hints=Gtk.InputHints.NO_SPELLCHECK | Gtk.InputHints.NO_EMOJI)
         self.name_entry.connect("activate", lambda e: ui.use_writer_name())
@@ -4355,7 +4494,7 @@ class Window(Gtk.ApplicationWindow):
         overlay.add_overlay(self.name_entry)
         ui.name_text = self.name_entry.get_text
         self.canvas = Canvas(ui, lambda: [self.panels[n].queue_draw() for n in ("bottom", "side")])
-        self.fixed = Gtk.Layout()             # unlike Gtk.Fixed, it asks no size of its own: the window can turn
+        self.fixed = Place()                  # asks no size of its own: the window can turn
         self.panels = {}
         self.z, self.mm, self.at = 1.0, 0.0, None   # design px per GTK px, mm per design px, the display drawn on
         self.text = S.read_text_size()
@@ -4370,12 +4509,14 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(self.fixed, "write")
         self.stack.add_named(self.full, "full")
         self.geom = None
-        self.connect("size-allocate", lambda w, a: GLib.idle_add(self.fit))
+        self.fixed.on_resize = lambda w, h: GLib.idle_add(self.fit)
+        self.stack.connect("notify::visible-child", lambda *a: GLib.idle_add(self.fit))
+        self.full.connect("resize", lambda w, W, H: GLib.idle_add(self.fit))
         ui.on_switch = self.canvas.clear
         ui.payload = self.canvas.payload
         # See it in my hand: the text is typed or pasted into this field, over the box the page draws
         self.see_entry = Gtk.Entry(has_frame=False, max_length=400, halign=Gtk.Align.START, valign=Gtk.Align.START,
-                                   no_show_all=True)
+                                   visible=False)
         self.see_entry.connect("changed", lambda e: ui.see_changed(e.get_text()))
         overlay.add_overlay(self.see_entry)
         ui.text_of = self.see_entry.get_text
@@ -4384,10 +4525,10 @@ class Window(Gtk.ApplicationWindow):
         """(z, mm) for the display the window is on: z = F / N (F: the session's factor for
         it, N: GTK's whole scale; 1 while the two do not belong together), mm: the
         millimetres of a design px (0: unknown); a change lays the page out again"""
-        n = self.get_scale_factor()
-        gw = self.get_window()
+        n = self.scale()
+        gw = self.get_surface()
         f, dens = output_factor(gw, n)
-        if max(1, math.floor(f + 0.5)) != n:
+        if abs(f - n) > SCALE_TOL:          # the session's factor and GTK's scale do not belong together
             f, dens = float(n), 0.0
         z, mm = f / n, S.mm_per_px(f, dens)
         if (z, mm) != (self.z, self.mm):
@@ -4399,13 +4540,20 @@ class Window(Gtk.ApplicationWindow):
             return True
         return False
 
+    def scale(self):
+        """GTK's scale of the window's surface (fractional), 1 before it has one"""
+        gs = self.get_surface()
+        if gs is None:
+            return 1.0
+        return gs.get_scale() if hasattr(gs, "get_scale") else float(gs.get_scale_factor())
+
     def pre(self):
         """before a part draws: the size metrics, and a look whether the window moved to
         another display -> z"""
         S.set_voice_metrics(voices.voice(self.ui.theme.name), self.mm, self.text / 100.0)
-        gw = self.get_window()
+        gw = self.get_surface()
         disp = Gdk.Display.get_default()
-        mon = disp and gw and disp.get_monitor_at_window(gw)
+        mon = disp and gw and disp.get_monitor_at_surface(gw)
         if mon != self.at:
             self.at = mon
             GLib.idle_add(self.replace)
@@ -4433,7 +4581,7 @@ class Window(Gtk.ApplicationWindow):
         """the writing page's parts placed for the window; only while the area is empty (or
         the window turned), so ink never moves under the pen. The page lays out in design
         px; the parts are placed in GTK px"""
-        a = self.stack.get_allocation()
+        a = Alloc(self.stack.get_width(), self.stack.get_height())
         if a.width <= 1 or not writing(self.ui):
             return False
         land = a.width > a.height * 1.1
@@ -4454,14 +4602,12 @@ class Window(Gtk.ApplicationWindow):
         for n, p in self.panels.items():
             if n in lay:
                 x, y, w, h = lay[n]
-                self.fixed.move(p, x, y)
-                p.set_size_request(w, h)
-                p.show()
+                self.fixed.set_rect(p, x, y, w, h)
+                p.set_visible(True)
             else:
-                p.hide()
+                p.set_visible(False)
         x, y, w, h = lay["area"]
-        self.fixed.move(self.canvas, x, y)
-        self.canvas.set_size_request(w, h)
+        self.fixed.set_rect(self.canvas, x, y, w, h)
         return False
 
     def redraw(self):
@@ -4494,10 +4640,10 @@ class Window(Gtk.ApplicationWindow):
         ui = self.ui
         if ui.page != "see" or not ui.loaded or not ui.see_typing or see_writing(ui):
             if self.see_entry.get_visible():     # the keyboard goes with the field
-                self.see_entry.hide()
+                self.see_entry.set_visible(False)
                 self.set_focus(None)
             return
-        a = self.stack.get_allocation()
+        a = Alloc(self.stack.get_width(), self.stack.get_height())
         if a.width <= 1:
             return
         ui.see_rect = None
@@ -4511,7 +4657,7 @@ class Window(Gtk.ApplicationWindow):
         self.see_entry.set_size_request(w - 28, h - 8)
         if not self.see_entry.get_visible():
             self.see_entry.set_text(ui.see_text)
-            self.see_entry.show()
+            self.see_entry.set_visible(True)
             self.see_entry.grab_focus()
 
     def place_entry(self):
@@ -4519,9 +4665,9 @@ class Window(Gtk.ApplicationWindow):
         self.place_see()
         ui = self.ui
         if not ui.exporting:
-            self.entry.hide()
+            self.entry.set_visible(False)
             return
-        a = self.stack.get_allocation()
+        a = Alloc(self.stack.get_width(), self.stack.get_height())
         if a.width <= 1:
             return
         ui.export_rect = None
@@ -4535,7 +4681,7 @@ class Window(Gtk.ApplicationWindow):
         self.entry.set_size_request(w, h)
         if not self.entry.get_visible():
             self.entry.set_text(ui.exporting["text"])
-            self.entry.show()
+            self.entry.set_visible(True)
             self.entry.grab_focus()
 
 
@@ -4544,10 +4690,10 @@ class Window(Gtk.ApplicationWindow):
         ui = self.ui
         if not ui.naming:
             if self.name_entry.get_visible():
-                self.name_entry.hide()
+                self.name_entry.set_visible(False)
                 self.name_entry.set_text("")
             return
-        a = self.stack.get_allocation()
+        a = Alloc(self.stack.get_width(), self.stack.get_height())
         if a.width <= 1:
             return
         ui.name_rect = None
@@ -4561,7 +4707,7 @@ class Window(Gtk.ApplicationWindow):
         self.name_entry.set_size_request(w, h)
         if not self.name_entry.get_visible():
             self.name_entry.set_text(ui.naming["text"])
-            self.name_entry.show()
+            self.name_entry.set_visible(True)
             self.name_entry.grab_focus()
 
 
@@ -4578,9 +4724,12 @@ class App(Gtk.Application):
         if not self.win:
             self.ui = UI(lambda: self.win and self.win.redraw())
             self.win = Window(self, self.ui)
-            self.win.show_all()
+            self.win.present()
             self.win.place()
             self.win.redraw()
+            self.win.areas = INK.Areas(self.win)       # the pen draws on the writing area (spec 013 FR-003)
+            self.win.areas.add(self.win.canvas)
+            self.win.hints = CT.Hints(self.win)        # what a repaint is (FR-004)
             self.watch_theme()
             self.win.watch()
             GLib.timeout_add_seconds(30, self.ui.tick)      # adapting by itself while charging and idle (FR-028)
