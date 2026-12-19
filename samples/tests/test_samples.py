@@ -3698,6 +3698,13 @@ class Sized(unittest.TestCase):
     PANEL = 8.943                         # px per mm of a panel at factor 2 (2.0032, snapped)
 
     def setUp(self):
+        # screens painted twice compare byte for byte: the demos' sample times ("Today, 14:02") come from the clock,
+        # so it stands still in these tests (a slow runner crossed a minute between two paints of guest.samples)
+        from unittest import mock
+        import time as _time
+        clock = mock.patch("time.time", return_value=_time.time())
+        clock.start()
+        self.addCleanup(clock.stop)
         try:
             import gi
             gi.require_version("Gtk", "4.0")
@@ -3794,6 +3801,13 @@ class Split(unittest.TestCase):
     FIXED_FOOT = ("guest.contribute-off", "donate.off")
 
     def setUp(self):
+        # screens painted twice compare byte for byte: the demos' sample times ("Today, 14:02") come from the clock,
+        # so it stands still in these tests (a slow runner crossed a minute between two paints of guest.samples)
+        from unittest import mock
+        import time as _time
+        clock = mock.patch("time.time", return_value=_time.time())
+        clock.start()
+        self.addCleanup(clock.stop)
         try:
             import gi
             gi.require_version("Gtk", "4.0")

@@ -314,6 +314,7 @@ class UI:
         self.see_base = ""              # the part of it that is settled: typed, or taken from the strip
         self.see_ink = ""               # the part the pen's writing in the area reads as
         self.see_round = None           # {"text", "choices": [assist.Choice]}: the strip's choices, for see_text
+        self.see_cut = ""               # the text settled before the area was last cleared: not in the result area
         self.see_nt = None              # the neat.Neat reading the writing area while the page is open
         self.see_gen = 0                # counts the clears of the area: a reading of ink cleared since is dropped
         self.see_seq = 0                # counts the strokes begun: a round made before the last one is stale (spec 008 FR-008)
@@ -1020,6 +1021,7 @@ class UI:
         """typed or edited with the keyboard: the text is the person's now, nothing of the pen's round is left"""
         self.see_text = self.see_base = text
         self.see_ink, self.see_round = "", None
+        self.see_cut = ""
         self.gen_go()
         self.redraw()
 
@@ -1175,7 +1177,8 @@ class UI:
         self.see_hidden = self.see_absorbed = 0
         self.see_lines = []
         self.see_text = self.see_base
-        self.gen_reset()
+        self.see_cut = self.see_base        # the result area is emptied with the writing area
+        self.gen_reset(True)
         if self.see_nt and self.work:
             self.work.do(self.see_nt.done.clear)
         self.redraw()
@@ -1191,6 +1194,7 @@ class UI:
         """the page is left: the pen's round is over, the text stays as it is"""
         self.see_gen += 1
         self.see_base, self.see_ink, self.see_round, self.see_again = self.see_text, "", None, None
+        self.see_cut = ""
         self.see_typing = False
         self.gen_close()
         n, self.see_nt = self.see_nt, None
@@ -1215,11 +1219,43 @@ class UI:
         """the switch as the person left it (kept); it only counts where the redraw can show (hand_on)"""
         return bool(self.warm and self.warm.write_redraw)
 
+    def hand_known(self):
+        """whether hand_ok() is an answer yet: the person's font has been read once (it loads in the background)"""
+        return self.font is not None
+
+    def result_chosen(self):
+        """the person chose a result area (the redraw or the generator): only the switches decide it, never what is
+        still loading, so the area is there from the tap on, and says what it waits for"""
+        return bool(not self.guest and (self.redraw_wanted() or self.gen_wanted()))
+
     def hand_on(self):
-        """the Write page draws what it reads in the person's hand (FR-008)"""
-        return self.page == "neat" and ((self.redraw_wanted() and self.hand_ok()) or self.gen_on())
+        """the Write page has the result area under the writing area (FR-008): the person's choice alone"""
+        return self.page == "neat" and self.result_chosen()
+
+    def result_wait(self):
+        """what the result area says instead of ink: "" when it can draw (the redraw's font, or the generator's
+        needs, are there)"""
+        if self.gen_chosen():
+            gi = self.gen_info
+            if gi is None:
+                return W.GEN_WAIT
+            if not gi.get("ok"):
+                return W.GEN_FAILED if gi.get("why") == "error" else W.GEN_LOCKED
+            return ""
+        if not self.hand_known():
+            return W.HAND_WAIT
+        return "" if self.hand_ok() else HM.HAND_LOCKED
 
     # ---- the Generator switch: the text written by the handwriting generator (genink.py), beside the redraw
+
+    def result_text(self):
+        """what the result area shows (the redraw or the generator): the text, without what was settled before the
+        writing area was last cleared (the two areas are emptied together)"""
+        text = " ".join((self.see_text or "").split())
+        cut = " ".join((self.see_cut or "").split())
+        if cut and text.startswith(cut):
+            text = text[len(cut):].strip()
+        return text
 
     def gen_wanted(self):
         """the switch as the person left it (kept); it only counts where the generator can write (gen_on)"""
@@ -1228,9 +1264,13 @@ class UI:
     def gen_ready(self):
         return bool(not self.guest and self.gen_info and self.gen_info.get("ok"))
 
+    def gen_chosen(self):
+        """the Generator switch is on (the person's choice; gen_on: and it can write)"""
+        return bool(not self.guest and self.gen_wanted())
+
     def gen_on(self):
         """the Write page has the generator write what it reads into the result area"""
-        return self.page == "neat" and self.gen_wanted() and self.gen_ready()
+        return self.page == "neat" and self.gen_chosen() and self.gen_ready()
 
     def gen_check(self):
         """asks what the generator needs (installed, and enough prompts written), once per visit of the page"""
@@ -1250,6 +1290,8 @@ class UI:
                 few = st["samples"][0] < st["samples"][1]
                 self.gen_info = {"ok": not gone and not few,
                                  "why": "missing" if gone else "few" if few else ""}
+            if self.gen_on():
+                self.gen_go()
             self.redraw()
         self.work.do(go, fin)
 
@@ -1268,8 +1310,7 @@ class UI:
         shown at the pace of a pen. Nothing here touches the writing, the samples or what recognition is sent"""
         if not self.gen_on():
             return
-        text = " ".join((self.see_text or "").split())
-        text = GI.clean(text, self.gen_chars())
+        text = GI.clean(self.result_text(), self.gen_chars())
         if self.gen_bad:
             text = " ".join("".join(c for c in w if c not in self.gen_bad) for w in text.split()).strip()
         ink = self.gen_ink
@@ -1359,13 +1400,15 @@ class UI:
         """a tap on the Generator switch: on (the redraw goes off) or off"""
         if self.guest:
             return
-        if not self.gen_ready():
-            self.hand_hint = False
-            self.msg = W.GEN_LOCKED if self.gen_info is not None else ""
-            if self.gen_info is None:
-                self.gen_check()
+        gi = self.gen_info
+        if gi is None or gi.get("why") == "error":
+            self.gen_check()                    # (asked again after an error; the area waits for the answer)
+        elif not gi.get("ok") and not self.gen_wanted():
+            self.hand_hint = False              # a known no: it stays off and says why
+            self.msg = W.GEN_LOCKED
             return self.redraw()
         self.hand_hint = False
+        self.msg = ""
         on = not self.gen_wanted()
         if self.warm:
             self.warm.write_gen = on
@@ -1374,7 +1417,7 @@ class UI:
             self.warm.save()
         if on:
             self.apply_step()
-            if self.see_text:                      # (the redraw was on: its text is written by the generator now)
+            if self.result_text():                 # (the redraw was on: its text is written by the generator now)
                 self.gen_go()
             elif payload and payload[0]:
                 self.see_read(payload)
@@ -1417,8 +1460,8 @@ class UI:
         """a tap on the switch: the redraw on or off, whatever the strength"""
         if self.guest:
             return
-        if not self.hand_ok():
-            self.hand_hint = True               # the strip says what opens it
+        if self.hand_known() and not self.hand_ok() and not self.redraw_wanted():
+            self.hand_hint = True               # a known no: the strip says what opens it
             return self.redraw()
         self.hand_hint = False
         on = not self.redraw_wanted()
@@ -1448,9 +1491,9 @@ class UI:
         if self.page not in ("neat", "see"):
             self.back_to = "home"
             self.start_sheet("neat")
-        if self.hand_ok():
+        if self.hand_ok() or not self.hand_known():
             if self.warm:
-                self.warm.write_redraw = True
+                self.warm.write_redraw, self.warm.write_gen = True, False
                 self.warm.save()
             self.hand_hint = False
             self.apply_step()
@@ -1566,7 +1609,7 @@ class UI:
         w, h = pay[2][2], pay[2][3]
         folder = os.path.join(documents_dir(), PL.SHEETS)
         try:
-            text = " ".join((self.see_text or "").split())
+            text = self.result_text()
             if self.gen_on() and self.gen_ink and self.gen_ink.geom:      # the generator's: the whole of what it wrote
                 ink = self.gen_ink
                 gw, gh, gln, gfirst = ink.geom
@@ -4069,8 +4112,11 @@ def mirror_paint(cr, ui, w, h):
     PT.box(cr, P_, 4, w - 2 * P_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
     f = min(1.0, ui.mirror_k)
     guides(cr, k, P_, 0, w - 2 * P_, h, LINE * f)
-    name = W.GEN_NAME if ui.gen_on() else W.REDRAW_NAME
-    if ui.gen_on():
+    name = W.GEN_NAME if ui.gen_chosen() else W.REDRAW_NAME
+    wait = ui.result_wait()
+    if wait:
+        PT.text(cr, wait, k["sub"], P_ + 16, 12, k.soft)
+    elif ui.gen_chosen():
         gen_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
     else:
         redraw_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
@@ -4106,7 +4152,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
     (FR-008); a text without lines (typed, or after a choice) wraps from the first guide. Nothing leaves the
     area (clipped to the paper)"""
     model = pages.preview_model(ui)
-    text = " ".join((ui.see_text or "").split())
+    text = ui.result_text()
     if not model or not text:
         return
     k, s = ui.theme, ui.redraw_strength()

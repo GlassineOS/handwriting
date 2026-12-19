@@ -401,6 +401,89 @@ class Page(unittest.TestCase):
         u.gen_go()                                                  # the same text read again: written anew (it was stopped)
         self.assertIsNot(u.gen_ink, ink)
 
+    def test_clearing_the_area_empties_the_result_and_the_next_writing_starts_fresh(self):
+        u = self.make()
+        u.warm.write_gen, u.warm.write_redraw = True, False
+        u.redraw_mirror = lambda: None
+        u.see_text = u.see_base = "hello"
+        u.gen_go()
+        self.assertEqual(u.gen_ink.text, "hello")
+        u.see_cleared()                                             # the area's clear control
+        self.assertIsNone(u.gen_ink)                                # the result area is empty with it
+        self.assertEqual(u.see_text, "hello")                       # (the settled text itself stays)
+        u.see_text = "hello world"                                  # "world" is written next
+        u.gen_go()
+        self.assertEqual(u.gen_ink.text, "world")
+        self.assertEqual(u.result_text(), "world")
+        u.see_start_again()                                         # start again: nothing is cut any more
+        u.see_text = u.see_base = "again"
+        self.assertEqual(u.result_text(), "again")
+
+    # ---- the result area follows the switch alone (never what is still loading)
+
+    def test_the_generator_tapped_before_its_needs_are_known_shows_the_area_at_once(self):
+        u = self.make()
+        u.warm.write_gen = u.warm.write_redraw = False
+        u.gen_info = None                                           # (the answer is still on its way)
+        asked = []
+        u.gen_check = lambda: asked.append(1)
+        u.pick_gen()
+        self.assertTrue(u.warm.write_gen)                           # the tap counts
+        self.assertTrue(asked)
+        self.assertTrue(u.hand_on())                                # the area is there at once
+        self.assertTrue(self.ui.see_writing(u))
+        self.assertEqual(u.result_wait(), W.GEN_WAIT)          # and says what it waits for
+        u.see_text = u.see_base = "hello"
+        u.gen_info = {"ok": True, "why": ""}                        # the answer comes: it writes
+        self.assertEqual(u.result_wait(), "")
+        u.gen_go()
+        self.assertEqual(u.gen_ink.text, "hello")
+
+    def test_an_error_asking_the_generator_keeps_the_area_and_says_so(self):
+        u = self.make()
+        u.warm.write_gen, u.warm.write_redraw = True, False
+        u.gen_info = {"ok": False, "why": "error"}
+        self.assertTrue(u.hand_on())
+        self.assertEqual(u.result_wait(), W.GEN_FAILED)
+        asked = []
+        u.gen_check = lambda: asked.append(1)
+        u.pick_gen()                                                # a tap asks again (and turns it off)
+        self.assertTrue(asked)
+
+    def test_a_known_missing_generator_still_stays_off(self):
+        u = self.make(gen=False)
+        u.warm.write_gen = u.warm.write_redraw = False
+        u.pick_gen()
+        self.assertFalse(u.warm.write_gen)
+        self.assertFalse(u.hand_on())
+
+    def test_the_redraw_before_the_font_has_loaded_shows_the_area_at_once(self):
+        u = self.make()
+        u.warm.write_gen = u.warm.write_redraw = False
+        u.font = None                                               # (the person's letters are still loading)
+        u.pick_redraw()
+        self.assertTrue(u.warm.write_redraw)
+        self.assertTrue(u.hand_on())
+        self.assertEqual(u.result_wait(), W.HAND_WAIT)
+
+    def test_every_state_of_the_switches_gives_the_area_exactly_when_one_is_on(self):
+        u = self.make()
+        for font in (None, {"model": {"metrics": {}}}):
+            for info in (None, {"ok": True, "why": ""}, {"ok": False, "why": "missing"}, {"ok": False, "why": "error"}):
+                for rd, gn in ((False, False), (True, False), (False, True)):
+                    u.font, u.gen_info = font, info
+                    u.warm.write_redraw, u.warm.write_gen = rd, gn
+                    self.assertEqual(u.hand_on(), rd or gn, (font, info, rd, gn))
+
+    def test_a_keyboard_edit_shows_the_whole_text_again(self):
+        u = self.make()
+        u.warm.write_gen, u.warm.write_redraw = True, False
+        u.redraw_mirror = lambda: None
+        u.see_text = u.see_base = "hello"
+        u.see_cleared()
+        u.see_changed("hello there")
+        self.assertEqual(u.result_text(), "hello there")
+
     def test_the_same_text_is_not_written_twice(self):
         u = self.make()
         u.warm.write_gen, u.warm.write_redraw = True, False
