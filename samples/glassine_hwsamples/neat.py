@@ -146,19 +146,24 @@ class PenInk:
 
     # the binding's listener
     def stroke(self, k, points):
-        if self.pending:
+        had = bool(self.pending)
+        if had:
             self.pending.pop(0)
         ox, oy = self.offset
         self.index[k] = len(self.page)
         self.page.append([(x - ox, y - oy, t, p, tx, ty) for x, y, t, p, tx, ty in points])
-        self.on_change()
+        # the pen's own drawing of this stroke is on the screen already, in the same ink: nothing to paint again
+        self.on_change(False) if had else self.on_change()
 
     def neat(self, k, how, points):
         i = self.index.get(k)
         if i is None:
             return
         ox, oy = self.offset
-        self.shown[i] = [(x - ox, y - oy) for x, y, *_ in points]
+        new = [(x - ox, y - oy) for x, y, *_ in points]
+        if self.shown.get(i) == new:
+            return                  # sent again unchanged: the page looks the same
+        self.shown[i] = new
         self.on_change()
 
     def capabilities(self, caps):

@@ -110,6 +110,21 @@ struct hw_gen_trace_job {
 	const float *o, *fl;            /* the raw outputs: steps x 6 nmix, steps x 2 (logits) */
 };
 
+/* what a stream is handed: kind HW_GEN_EMIT_POINTS, n points of chunk `chunk` (the primer dropped; x, y as the
+ * decoder gives them, in x-heights from the chunk's start, y up from the baseline; end: the pen lifts after the
+ * point; ch: the code point index of the text the point belongs to), or HW_GEN_EMIT_CHUNK when the chunk is
+ * complete: its x range (xmin, xmax over all its points, which a finished draft places the chunk by) and
+ * ok = 0 when it gave nothing usable */
+enum { HW_GEN_EMIT_POINTS = 1, HW_GEN_EMIT_CHUNK = 2 };
+struct hw_gen_emit {
+	int kind, chunk, nchunks, ok;
+	size_t n;
+	const float *x, *y;
+	const unsigned char *end;
+	const int *ch;
+	float xmin, xmax;
+};
+
 struct hw_gen_opts {
 	int drafts;                     /* how many (at least 1) */
 	uint64_t seed;
@@ -120,6 +135,12 @@ struct hw_gen_opts {
 	const char *primer;             /* NULL: the file's */
 	void (*trace)(void *arg, const struct hw_gen_trace_job *j);
 	void *trace_arg;
+	/* Streaming (one draft only): the chunks are decoded one after the other in text order and handed out while
+	 * they decode, a few points at a time; the draft returned is the same as without. A nonzero return stops
+	 * the decoding (hw_gen_draw then fails with "stopped"). */
+	int (*stream)(void *arg, const struct hw_gen_emit *e);
+	void *stream_arg;
+	int group;                      /* chunks decoded together while streaming (a batch costs little more than one chunk); 0: 8 */
 };
 
 /* One draft: a line of ink in the frame of the style (x-heights, y up from the baseline, from
@@ -163,13 +184,21 @@ struct hw_gen_run {
 	unsigned char *end;
 	int *k;                         /* the character (index in the job's ids) of each point */
 	int steps;
+	int job;                        /* its index in the jobs hw_gen_decode was given */
+	int done;                       /* the decoder reached the job's last character */
 	float *u, *z, *o, *fl;          /* as hw_gen_trace_job, malloc'd */
 };
 
 void hw_gen_runs_free(struct hw_gen_run *r, size_t n);
 /* Decodes jobs with the sampling parameters in p (bias, adv, pen, maxpc), in lockstep batches
  * of at most HW_GEN_MAXB, on `threads` threads; with `trace` set the runs carry u, z, o and fl. */
-struct hw_gen_params { float bias, adv, pen; int maxpc, trace; };
+struct hw_gen_params {
+	float bias, adv, pen;
+	int maxpc, trace;
+	/* called on the decoding thread 0 after each point of any job; nonzero stops the decode */
+	int (*step)(void *arg, const struct hw_gen_run *run);
+	void *step_arg;
+};
 int hw_gen_decode(const struct hw_gen *g, const struct hw_gen_job *jobs, size_t nj, const struct hw_gen_params *p,
 		  int threads, struct hw_gen_run **out);
 /* The decoder given its inputs at every step (teacher forcing, one job): per step the classes of
@@ -181,6 +210,10 @@ int hw_gen_teacher(const struct hw_gen *g, const float *w, const float *dsc, con
  * each character's last point; pooled and w (wdim). */
 int hw_gen_encode(const struct hw_gen *g, const float *x, const int *cid, const float *re, long T, float *pooled,
 		  float *w);
+
+/* generate --stream / --serve (genstream.c): JSON lines as the ink is decoded. 0 done, 1 failed. */
+int hw_gen_stream_once(const struct hw_gen *g, const struct hw_gen_style *st, const char *text, const struct hw_gen_opts *o, double xh);
+int hw_gen_stream_serve(const struct hw_gen *g, const struct hw_gen_style *st, const struct hw_gen_opts *o, double xh);
 
 /* glassine-handwriting generate ... (gencli.c): argv without the command; 0 done, 1 failed, 2 usage */
 int hw_gen_cli(int argc, char **argv);

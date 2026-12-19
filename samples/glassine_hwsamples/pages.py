@@ -1875,13 +1875,15 @@ def styled_stroke(cr, model, var, j, pts, style, nib, xh):
             cr.fill()
 
 
-def draw_hand(cr, k, model, text, x, y, xh, maxw, col=None, style="regular", nib=FV.NIB):
+def draw_hand(cr, k, model, text, x, y, xh, maxw, col=None, style="regular", nib=FV.NIB, pen=None):
     """text in the person's font as it will look (fontview.layout), wrapped at spaces, in one
     of the font's styles (FR-034); a character the font lacks in the system's font. y: the
-    first baseline. -> the last baseline"""
+    first baseline. pen: (painter, px per mm) of the person's pen choice: the plain strokes are then drawn
+    by it, as the writing area draws the person's ink. -> the last baseline"""
     m = model["metrics"]
     lines, line_h = hand_lines(model, text, xh, maxw)
     ink = max(1.5, m.get("ink_width", 0.07) * xh)
+    plain = []                                         # the strokes for the pen's painter (pen)
     cr.save()
     cr.set_line_width(ink)
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -1901,6 +1903,9 @@ def draw_hand(cr, k, model, text, x, y, xh, maxw, col=None, style="regular", nib
                                       nib, xh)
                 cr.set_line_width(ink)
                 continue
+            if pen:
+                plain += [[(x + (cx + px) * xh, by - py * xh) for px, py in st] for st in strokes if st]
+                continue
             for st in strokes:
                 if not st:
                     continue
@@ -1911,6 +1916,20 @@ def draw_hand(cr, k, model, text, x, y, xh, maxw, col=None, style="regular", nib
                     cr.rel_line_to(0.1, 0)
                 cr.stroke()
     cr.restore()
+    if plain and not pen[0].paint(cr, plain, pen[1], PT.color(col or k.pen)):
+        for st in plain:                               # (no pen choice after all: as ever)
+            cr.save()
+            cr.set_source_rgba(*PT.color(col or k.pen))
+            cr.set_line_width(ink)
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            cr.move_to(*st[0])
+            for q in st[1:]:
+                cr.line_to(*q)
+            if len(st) == 1:
+                cr.rel_line_to(0.1, 0)
+            cr.stroke()
+            cr.restore()
     return y + (len(lines) - 1) * line_h
 
 

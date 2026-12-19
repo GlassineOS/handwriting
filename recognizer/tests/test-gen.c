@@ -144,6 +144,89 @@ static void same_draft(const struct hw_gen_draft *a, const struct hw_gen_draft *
 	      !memcmp(a->ch, b->ch, a->n * sizeof(int)), "%s: the drafts differ", what);
 }
 
+
+/* a stream collects what it is handed; the draft returned is the same, and so is a stop */
+struct coll {
+	float *x, *y;
+	unsigned char *end;
+	int *ch;
+	size_t n, cap, batches, chunks;
+	float xmin[64], xmax[64];
+	size_t stop_after;
+};
+
+static int collect(void *arg, const struct hw_gen_emit *e)
+{
+	struct coll *c = arg;
+	if (e->kind == HW_GEN_EMIT_CHUNK) {
+		if (e->chunk < 64) { c->xmin[e->chunk] = e->xmin; c->xmax[e->chunk] = e->xmax; }
+		c->chunks++;
+		return 0;
+	}
+	if (c->n + e->n > c->cap) {
+		c->cap = (c->n + e->n) * 2;
+		c->x = realloc(c->x, c->cap * 4); c->y = realloc(c->y, c->cap * 4);
+		c->end = realloc(c->end, c->cap); c->ch = realloc(c->ch, c->cap * sizeof(int));
+	}
+	memcpy(c->x + c->n, e->x, e->n * 4); memcpy(c->y + c->n, e->y, e->n * 4);
+	memcpy(c->end + c->n, e->end, e->n); memcpy(c->ch + c->n, e->ch, e->n * sizeof(int));
+	c->n += e->n;
+	c->batches++;
+	return c->stop_after && c->batches >= c->stop_after;
+}
+
+static void test_stream(const struct hw_gen *g, const struct hw_gen_style *st)
+{
+	char err[256];
+	const char *text = "hello world quick brown fox";
+	struct hw_gen_opts plain = { 1, 9, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0 };
+	struct hw_gen_draft *d, *s;
+	CHECK(!hw_gen_draw(g, st, text, &plain, &d, err, sizeof err), "draw: %s", err);
+	static const int cfg[4][2] = { { 1, 1 }, { 3, 4 }, { 1, 16 }, { 2, 2 } };    /* threads, group */
+	for (int ci = 0; ci < 4; ci++) {
+		int thr = cfg[ci][0];
+		struct coll c;
+		memset(&c, 0, sizeof c);
+		struct hw_gen_opts so = plain;
+		so.threads = thr;
+		so.group = cfg[ci][1];
+		so.stream = collect;
+		so.stream_arg = &c;
+		CHECK(!hw_gen_draw(g, st, text, &so, &s, err, sizeof err), "stream draw: %s", err);
+		/* the stream is the draft's ink in the same order, each chunk's x range where the draft placed it */
+		CHECK(c.n == d[0].n && c.n == s[0].n, "stream: %zu points, draft %zu", c.n, d[0].n);
+		CHECK(c.batches > 3 && c.chunks == d[0].nchunks, "stream: %zu batches, %zu chunks of %zu", c.batches, c.chunks, d[0].nchunks);
+		CHECK(!memcmp(c.end, d[0].end, c.n) && !memcmp(c.ch, d[0].ch, c.n * sizeof(int)), "stream: pen lifts or characters differ");
+		CHECK(!memcmp(s[0].x, d[0].x, d[0].n * 4) && !memcmp(s[0].y, d[0].y, d[0].n * 4), "stream: the returned draft is not the plain one");
+		/* placed as the draft places each chunk: (x - xmin + cursor); within float rounding (fused multiply-add on
+		 * aarch64 rounds the draft's sum differently from this one) */
+		double cursor = 0;
+		int bad = 0;
+		for (size_t k = 0; k < d[0].nchunks; k++) {
+			for (int i = d[0].cpt[k]; i < d[0].cpt[k + 1]; i++)
+				if (fabs(c.x[i] - c.xmin[k] + cursor - d[0].x[i]) > 1e-5 * (1 + fabs(d[0].x[i])) || c.y[i] != d[0].y[i]) bad++;
+			cursor = c.xmax[k] - c.xmin[k] + cursor + hw_gen_recipe(g)->gap;
+		}
+		CHECK(!bad, "stream: %d points differ from the draft's placement", bad);
+		free(c.x); free(c.y); free(c.end); free(c.ch);
+		hw_gen_drafts_free(s, 1);
+	}
+	/* a stop: no more points are handed out after it, and the draw fails as stopped */
+	struct coll c;
+	memset(&c, 0, sizeof c);
+	c.stop_after = 2;
+	struct hw_gen_opts so = plain;
+	so.stream = collect;
+	so.stream_arg = &c;
+	CHECK(hw_gen_draw(g, st, text, &so, &s, err, sizeof err) && !strcmp(err, "stopped") && c.batches == 2, "stop: '%s', %zu batches", err, c.batches);
+	free(c.x); free(c.y); free(c.end); free(c.ch);
+	struct hw_gen_opts two = plain;
+	two.drafts = 2;
+	two.stream = collect;
+	CHECK(hw_gen_draw(g, st, text, &two, &s, err, sizeof err), "a stream of two drafts was accepted");
+	hw_gen_drafts_free(d, 1);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 4) { fprintf(stderr, "usage: test-gen MODEL.ghg REFS.jsonl generator-tiny.json\n"); return 2; }
@@ -270,7 +353,7 @@ int main(int argc, char **argv)
 	}
 	/* a draft depends on its number and the seed only */
 	CHECK(!hw_gen_style(g, ss, ns, &st, err, sizeof err), "style from samples: %s", err);
-	struct hw_gen_opts o = { 5, 5, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL };
+	struct hw_gen_opts o = { 5, 5, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0 };
 	const char *text = "hello world quick brown fox";
 	struct hw_gen_draft *a, *b, *s1;
 	CHECK(!hw_gen_draw(g, &st, text, &o, &a, err, sizeof err), "draw: %s", err);
@@ -326,6 +409,7 @@ int main(int argc, char **argv)
 		hw_gen_drafts_free(s1, 1);
 		hw_gen_drafts_free(big, 21);
 	}
+	test_stream(g, &st);
 	/* what it refuses */
 	{
 		struct hw_gen_draft *x;

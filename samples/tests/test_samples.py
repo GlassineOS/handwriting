@@ -1787,7 +1787,7 @@ class Pages(PagesBase):
             def __getattr__(s, name):
                 return lambda *a: s.calls.append((name, a))
         page, changes = [], []
-        pi = neat.PenInk(Pen(), page, lambda: changes.append(1))
+        pi = neat.PenInk(Pen(), page, lambda repaint=True: changes.append(repaint))
         pi.place(10, 20, 300, 200, 150, 93)
         self.assertEqual(pi.pen.calls, [("set_area", (10, 20, 300, 200)), ("set_guides", (150, 113))])
         own = [(1, 2, 0, 0.5, 0, 0)]
@@ -1795,7 +1795,10 @@ class Pages(PagesBase):
         self.assertEqual(pi.pending, [own])
         pi.stroke(0, [(11, 22, 5, 0.5, 1, 2), (12, 23, 6, 0.5, 1, 2)])
         self.assertEqual((pi.pending, page), ([], [[(1, 2, 5, 0.5, 1, 2), (2, 3, 6, 0.5, 1, 2)]]))
+        self.assertEqual(changes, [False], "the stroke the pen was drawing arrived: the canvas is not painted again")
         pi.neat(0, "pulled", [(15, 25, 5, 0.5, 1, 2), (16, 26, 6, 0.5, 1, 2)])
+        pi.neat(0, "pulled", [(15, 25, 5, 0.5, 1, 2), (16, 26, 6, 0.5, 1, 2)])
+        self.assertEqual(changes, [False, True], "the same neatened stroke sent again changes nothing on the page")
         self.assertEqual(pi.shown, {0: [(5, 5), (6, 6)]})
         u = self.make()
         u.page, u.pen_ink = "neat", pi

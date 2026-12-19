@@ -390,7 +390,7 @@ def letters_bottom(cr, ui, hits, w, h, canvas=None, foot=True):
     return rh
 
 
-def letters_grid(cr, ui, w, h, z):
+def letters_grid(cr, ui, w, h, z, inkstyle=None, ppm=0.0):
     """the writing pages' area, drawn in the writing area's own px (z design px to the px): each space with its
     character small in its corner, the one dashed baseline, Clear where there is something to clear, and its ink as
     written. Only the spaces inside the clip are drawn, so a stroke draws its own corner of the page, not all of it."""
@@ -457,6 +457,12 @@ def letters_grid(cr, ui, w, h, z):
         cr.restore()
         # the ink as written (in the area's px, unclipped to the space: a stroke belongs to the space most of it lies in)
         cr.save()
+        if inkstyle is not None:            # the person's pen choice (Settings > Pen), display only: the same points
+            cr.translate(sx, sy)
+            if inkstyle.paint(cr, sp.strokes, ppm, PT.color(k.pen), live=wr.cur):
+                cr.restore()
+                continue
+            cr.translate(-sx, -sy)
         cr.set_source_rgba(*PT.color(k.pen))
         cr.set_line_width(max(2.0, INK_W * z))
         cr.set_line_cap(1)
@@ -692,7 +698,8 @@ WRITE_HINT = "Write anything, as fast as you like. When you pause, it shows as s
 HAND_HINT = "Write with the pen. Choices for what you wrote show up here."
 HAND_LOCKED = "Redraw in my hand opens when your alphabet is full."
 REDRAW_W = 270                    # the switch beside the steps
-BESIDE_W = 760                    # a bottom this wide has the switch beside the steps, else among the controls
+GEN_W = 190                       # and the Generator switch next to it (the same row)
+BESIDE_W = 760 + GEN_W + 10       # a bottom this wide has the switches beside the steps, else among the controls
 PROMPT_LINES = 3                  # the prompt's lines in its slot: a longer one is cut (the longest shipped one fits in two)
 LEARN_H = 30                      # the line of what will be learned: one line, always there
 ROW_GAP = 10
@@ -752,7 +759,8 @@ def _left(ui, w, prompting, canvas=None):
     and the keyboard's (only with the redraw on)"""
     items = []
     if not ui.guest and w - 2 * PAD < BESIDE_W:
-        items.append(redraw_item(ui, canvas))
+        items.append(redraw_item(ui, canvas) + (SWITCH,))
+        items.append(gen_item(ui, canvas, False) + (SWITCH,))
     if prompting:
         items += [("Another one", ui.another_prompt, False), ("No prompt", ui.open_sheet, False)]
     else:
@@ -766,18 +774,50 @@ def redraw_item(ui, canvas):
     """the redraw switch as a control: filled while on, plain while off, dim and without a tap before the
     alphabet is full (the strip says what opens it)"""
     fn = (lambda: ui.pick_redraw(canvas.payload() if canvas else None))
-    return (W.REDRAW_NAME, fn, ui.hand_on(), "draw")
+    return (W.REDRAW_NAME, fn, ui.hand_on() and not ui.gen_chosen(), "draw")
+
+
+def gen_item(ui, canvas, named=True):
+    """the Generator switch: the text written by the handwriting generator, in the same result area; one of the two.
+    Among the controls (named=False) it is the icon alone, as the keyboard's is when the room is short: the second
+    switch must not cost a row there"""
+    fn = (lambda: ui.pick_gen(canvas.payload() if canvas else None))
+    return (W.GEN_NAME if named else "", fn, ui.gen_chosen(), "auto_awesome")
+
+
+SWITCH = "switch"                 # marks the two switches among the controls: always one row of their own, whatever the width
+
+
+def _switch_row(cr, k, items, avail):
+    """the two switches as one row: the name of the first is cut (fit) before the row would need a second one, so
+    the pair never costs more than one row at any width"""
+    ws = [btn_w(cr, k, it[0], it[3]) for it in items]
+    over = sum(ws) + ROW_GAP * (len(ws) - 1) - avail
+    if over > 0:
+        ws[0] = max(btn_w(cr, k, "", items[0][3]), ws[0] - over)
+    return [(it, bw) for it, bw in zip(items, ws)]
 
 
 def _pack(cr, k, items, avail):
+    """the controls in rows from the left; the two switches (SWITCH) are one unit that is never split over two rows"""
     rows, x = [[]], 0
-    for it in items:
-        bw = min(btn_w(cr, k, it[0], it[3] if len(it) > 3 else None), avail)
-        if rows[-1] and x + bw > avail:
+    i = 0
+    while i < len(items):
+        if SWITCH in items[i][4:]:
+            j = i
+            while j < len(items) and SWITCH in items[j][4:]:
+                j += 1
+            unit = _switch_row(cr, k, items[i:j], avail)
+            i = j
+        else:
+            unit = [(items[i], min(btn_w(cr, k, items[i][0], items[i][3] if len(items[i]) > 3 else None), avail))]
+            i += 1
+        uw = sum(bw for _, bw in unit) + ROW_GAP * (len(unit) - 1)
+        if rows[-1] and x + uw > avail:
             rows.append([])
             x = 0
-        rows[-1].append((it, bw))
-        x += bw + ROW_GAP
+        rows[-1].extend(unit)
+        x += uw + ROW_GAP
     return rows
 
 
@@ -800,7 +840,8 @@ def control_rows_n(cr, ui, w):
         left = [("Another one", None, False), ("No prompt", None, False)] if prompting else [("Give me something to write", None, False, "edit")]
         if not ui.guest:
             if w - 2 * PAD < BESIDE_W:
-                left.insert(0, (W.REDRAW_NAME, None, False, "draw"))
+                left.insert(0, ("", None, False, "auto_awesome", SWITCH))
+                left.insert(0, (W.REDRAW_NAME, None, False, "draw", SWITCH))
             left.append(("Keyboard" if w >= ICON_KEY_W else "", None, False, "keyboard"))
         rows, share = _control_rows(cr, ui, w, left, keep)
         worst = max(worst, len(rows) + (0 if share else 1))
@@ -849,7 +890,7 @@ def write_bottom(cr, ui, hits, w, h, canvas):
             status, col = ("Reading…" if hand else "Neatening…"), k.soft
         elif ui.sheet_note:
             status, col = ui.sheet_note, k.soft
-        elif not ui.guest and not ui.hand_ok() and not has_ink:
+        elif not ui.guest and ui.hand_known() and not ui.hand_ok() and not has_ink:
             status, col = HAND_LOCKED, k.soft
         elif hand and not has_ink and not ui.see_text:
             status, col = HAND_HINT, k.soft
@@ -865,13 +906,15 @@ def write_bottom(cr, ui, hits, w, h, canvas):
              for s in W.WRITE_STEPS]
     per = len(steps) if step_rows(ui, w) == 1 else (len(steps) + 1) // 2
     sh = BTN_H if w >= NARROW_COL else BTN_H - 6        # (a column's two rows are a little lower)
-    beside = not ui.guest and w - 2 * PAD >= BESIDE_W   # the redraw switch at the end of the one row of steps
+    beside = not ui.guest and w - 2 * PAD >= BESIDE_W   # the two switches at the end of the one row of steps
     for i in range(0, len(steps), per):
-        sw_w = w - 2 * PAD - (REDRAW_W + ROW_GAP if beside else 0)
+        sw_w = w - 2 * PAD - (REDRAW_W + GEN_W + 2 * ROW_GAP if beside else 0)
         PGS.segs(cr, k, hits, PAD, y, sw_w, steps[i:i + per], ui.write_step(), h=sh)
         if beside:
             it = redraw_item(ui, canvas)
-            btn(cr, k, hits, w - PAD - REDRAW_W, y + (sh - BTN_H) / 2, it[0], it[1], pri=it[2], icon_name=it[3], w=REDRAW_W, fit=True)
+            btn(cr, k, hits, w - PAD - GEN_W - ROW_GAP - REDRAW_W, y + (sh - BTN_H) / 2, it[0], it[1], pri=it[2], icon_name=it[3], w=REDRAW_W, fit=True)
+            it = gen_item(ui, canvas)
+            btn(cr, k, hits, w - PAD - GEN_W, y + (sh - BTN_H) / 2, it[0], it[1], pri=it[2], icon_name=it[3], w=GEN_W, fit=True)
         y += sh + (8 if w >= NARROW_COL else 4)
     y += 4
     keep = [("Discard", ui.let_go if has_ink else None, False),

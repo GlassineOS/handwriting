@@ -65,8 +65,10 @@ three strengths and at the neatest. Beside the strength sits one switch, "Redraw
 and 007): turned on, the writing area shrinks in one repaint to make room for a second area, the mirror,
 under it, where the writing is read and drawn fresh in the person's own hand, in the style they picked;
 the writing area keeps showing their ink, neatened at the chosen strength as before, and the same strength
-applies to the mirror's drawing, so the two combine. The page remembers both choices. They are soft controls, not
-a settings page.
+applies to the mirror's drawing, so the two combine. Next to it sits a second switch, "Generator": the same
+mirror, but the text is written by the handwriting generator in the person's hand, and the ink appears while
+it is written, like someone writing. Only one of the two is on at a time. The page remembers both choices. They
+are soft controls, not a settings page.
 
 **Given** the writing was read, **When** the recognizer was unsure of some words, **Then** a strip
 under the area offers the other readings with one tap each, and the person puts a word right or leaves
@@ -277,6 +279,23 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   switch needs a full alphabet (FR-032), is not shown to a guest, and opens no on-screen keyboard: that is
   only its own control, shown only while the switch is on, for typing or editing the text the mirror shows,
   and closing it brings the pen back. The style row belongs to the workshop's font page.
+- **FR-008b**: "Generator" sits beside "Redraw in my hand", looks the same, and has a short plain name. Only
+  one of the two is on at a time; turning one on turns the other off, and both use the same mirror, which takes
+  the same room from the writing area. With "Generator" on, after the pause the text that was read is written
+  by the handwriting generator (spec 007) in the person's own style (their samples, as spec 010 chooses them)
+  into the mirror. The ink shows while it is made: a new stroke appears as soon as it exists, never only
+  after the whole line is done, at the speed of a pen when the generator is faster than that and at its own
+  speed when it is slower. Words are set one after the other along the lines, each where it begins and never
+  moved afterwards. The model's own result is shown as it comes: one try, nothing chosen among tries and nothing
+  corrected afterwards. A new reading, a choice taken on the strip, or the pen touching the area stops what
+  is being written at once, and nothing of the stopped text shows after a new one begins. While it writes, the
+  pen never lags or flickers because of it: only the mirror is repainted, a few times a second, and the
+  generator runs with less priority than the pen and the display. What the generator writes is only a picture
+  on the screen: it is not a sample, is not stored, is not sent to recognition and is never learned from
+  (spec 010 FR-010); what the area stores and what is sent to read it are the same with the switch on or off.
+  The switch needs the generator installed and enough written prompts for a style (spec 010 FR-003), is not
+  shown to a guest, and says what is missing when it is not yet open. "Save redrawn" saves the picture the
+  mirror shows.
 - **FR-008a**: The page's **suggestion strip** is always where the unsure words (FR-020) are put right;
   a tap on one of their other readings corrects the reading. With the redraw on it also uses spec 008 as an
   app that shows the person's writing as text: the recognizer's readings of the writing (spec 001, the

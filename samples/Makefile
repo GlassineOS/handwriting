@@ -19,6 +19,8 @@ check:
 	$(PY) tests/test_see.py
 	$(PY) tests/test_layout.py
 	$(PY) tests/test_write.py
+	$(PY) tests/test_genstream.py
+	$(PY) tests/test_inkstyle.py
 
 install:
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(LIB)/glassine_hwsamples

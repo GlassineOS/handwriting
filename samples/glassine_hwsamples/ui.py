@@ -54,8 +54,9 @@ from glassine_ui import paint as PT  # noqa: E402
 from glassine_ui import size as S  # noqa: E402
 from glassine_ui import voices  # noqa: E402
 
-from . import APP_ID, assist as AS, client, flow, fontview, gen as GN, home as HM, letters as LT, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
+from . import APP_ID, assist as AS, client, flow, fontview, gen as GN, genink as GI, home as HM, letters as LT, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
+from .inkstyle import InkStyle  # noqa: E402
 
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
@@ -316,6 +317,7 @@ class UI:
         self.see_base = ""              # the part of it that is settled: typed, or taken from the strip
         self.see_ink = ""               # the part the pen's writing in the area reads as
         self.see_round = None           # {"text", "choices": [assist.Choice]}: the strip's choices, for see_text
+        self.see_cut = ""               # the text settled before the area was last cleared: not in the result area
         self.see_nt = None              # the neat.Neat reading the writing area while the page is open
         self.see_gen = 0                # counts the clears of the area: a reading of ink cleared since is dropped
         self.see_seq = 0                # counts the strokes begun: a round made before the last one is stale (spec 008 FR-008)
@@ -324,6 +326,13 @@ class UI:
         self.see_sig = None             # what the last reading was of (see_read): the same ink is not read twice
         self.neat_report = []           # play.line_report() of the page as last read: what settle would keep from
         self.hand_hint = False          # the redraw switch was tapped before the alphabet was full: the strip says what opens it
+        self.gen_info = None            # the Generator switch's needs: None not asked yet, else {"ok", "why"}
+        self.gen_proc = None            # genink.Process, started with the first text it writes
+        self.gen_ink = None             # genink.Ink: the text being written by the generator (display only, never a sample)
+        self.gen_timer = None
+        self.gen_shown = 0
+        self.gen_bad = set()            # characters the generator has no letter for
+        self.redraw_mirror = None       # the window's: repaints the result area alone
         self.see_typing = False         # the on-screen keyboard's field is open (only its own control opens it)
         self.assistant = None           # assist.Assistant, started when the strip first asks
         self.assist_work = Worker() if not demo else None
@@ -1015,6 +1024,8 @@ class UI:
         """typed or edited with the keyboard: the text is the person's now, nothing of the pen's round is left"""
         self.see_text = self.see_base = text
         self.see_ink, self.see_round = "", None
+        self.see_cut = ""
+        self.gen_go()
         self.redraw()
 
     def see_open_keyboard(self):
@@ -1040,6 +1051,7 @@ class UI:
     def see_stroke(self):
         """a stroke begins in the area: the round is over, its choices go (spec 008 FR-008)"""
         self.see_seq += 1
+        self.gen_cancel()
         if self.see_round is not None:
             self.see_round = None
             self.redraw()
@@ -1109,6 +1121,8 @@ class UI:
             again, self.see_again = self.see_again, None
             if again and gen == self.see_gen and nt is self.see_nt:
                 self.see_read(again)
+            elif not err and gen == self.see_gen and nt is self.see_nt:
+                self.gen_go()
             self.redraw_results()
         self.work.do(go, fin)
 
@@ -1156,6 +1170,7 @@ class UI:
         self.see_absorbed = self.see_hidden
         self.see_lines = []
         self.see_ink, self.see_text = "", self.see_base
+        self.gen_go()
         self.redraw()
 
     def see_cleared(self):
@@ -1165,6 +1180,8 @@ class UI:
         self.see_hidden = self.see_absorbed = 0
         self.see_lines = []
         self.see_text = self.see_base
+        self.see_cut = self.see_base        # the result area is emptied with the writing area
+        self.gen_reset(True)
         if self.see_nt and self.work:
             self.work.do(self.see_nt.done.clear)
         self.redraw()
@@ -1180,7 +1197,9 @@ class UI:
         """the page is left: the pen's round is over, the text stays as it is"""
         self.see_gen += 1
         self.see_base, self.see_ink, self.see_round, self.see_again = self.see_text, "", None, None
+        self.see_cut = ""
         self.see_typing = False
+        self.gen_close()
         n, self.see_nt = self.see_nt, None
         if n and self.work:
             self.work.do(n.close)
@@ -1203,9 +1222,217 @@ class UI:
         """the switch as the person left it (kept); it only counts where the redraw can show (hand_on)"""
         return bool(self.warm and self.warm.write_redraw)
 
+    def hand_known(self):
+        """whether hand_ok() is an answer yet: the person's font has been read once (it loads in the background)"""
+        return self.font is not None
+
+    def result_chosen(self):
+        """the person chose a result area (the redraw or the generator): only the switches decide it, never what is
+        still loading, so the area is there from the tap on, and says what it waits for"""
+        return bool(not self.guest and (self.redraw_wanted() or self.gen_wanted()))
+
     def hand_on(self):
-        """the Write page draws what it reads in the person's hand (FR-008)"""
-        return self.page == "neat" and self.redraw_wanted() and self.hand_ok()
+        """the Write page has the result area under the writing area (FR-008): the person's choice alone"""
+        return self.page == "neat" and self.result_chosen()
+
+    def result_wait(self):
+        """what the result area says instead of ink: "" when it can draw (the redraw's font, or the generator's
+        needs, are there)"""
+        if self.gen_chosen():
+            gi = self.gen_info
+            if gi is None:
+                return W.GEN_WAIT
+            if not gi.get("ok"):
+                return W.GEN_FAILED if gi.get("why") == "error" else W.GEN_LOCKED
+            return ""
+        if not self.hand_known():
+            return W.HAND_WAIT
+        return "" if self.hand_ok() else HM.HAND_LOCKED
+
+    # ---- the Generator switch: the text written by the handwriting generator (genink.py), beside the redraw
+
+    def result_text(self):
+        """what the result area shows (the redraw or the generator): the text, without what was settled before the
+        writing area was last cleared (the two areas are emptied together)"""
+        text = " ".join((self.see_text or "").split())
+        cut = " ".join((self.see_cut or "").split())
+        if cut and text.startswith(cut):
+            text = text[len(cut):].strip()
+        return text
+
+    def gen_wanted(self):
+        """the switch as the person left it (kept); it only counts where the generator can write (gen_on)"""
+        return bool(self.warm and self.warm.write_gen)
+
+    def gen_ready(self):
+        return bool(not self.guest and self.gen_info and self.gen_info.get("ok"))
+
+    def gen_chosen(self):
+        """the Generator switch is on (the person's choice; gen_on: and it can write)"""
+        return bool(not self.guest and self.gen_wanted())
+
+    def gen_on(self):
+        """the Write page has the generator write what it reads into the result area"""
+        return self.page == "neat" and self.gen_chosen() and self.gen_ready()
+
+    def gen_check(self):
+        """asks what the generator needs (installed, and enough prompts written), once per visit of the page"""
+        if self.guest or self.work is None:
+            return
+        lang = "en" if self.unread() else self.state.lang
+        cli = self.cli
+
+        def go():
+            return cli.kit_status(lang)
+
+        def fin(st, err):
+            if err:
+                self.gen_info = {"ok": False, "why": "error"}
+            else:
+                gone = st["generator"][0] != "usable"
+                few = st["samples"][0] < st["samples"][1]
+                self.gen_info = {"ok": not gone and not few,
+                                 "why": "missing" if gone else "few" if few else ""}
+            if self.gen_on():
+                self.gen_go()
+            self.redraw()
+        self.work.do(go, fin)
+
+    def gen_command(self):
+        lang = "en" if self.unread() else self.state.lang
+        return self.cli.argv("generate", "--own", "--serve", "--lang", lang, "--threads", str(GI.threads()),
+                             "--seed", str(GI.SEED), "--group", "8")
+
+    def gen_chars(self):
+        info = self.gen_proc.info if self.gen_proc else None
+        chars = info.get("chars") if info else None
+        return None if not chars else "".join(c for c in chars if c not in self.gen_bad) + " "
+
+    def gen_go(self, force=False):
+        """the text read is written by the generator into the result area: the ink arrives while it is decoded and is
+        shown at the pace of a pen. Nothing here touches the writing, the samples or what recognition is sent"""
+        if not self.gen_on():
+            return
+        text = GI.clean(self.result_text(), self.gen_chars())
+        if self.gen_bad:
+            text = " ".join("".join(c for c in w if c not in self.gen_bad) for w in text.split()).strip()
+        ink = self.gen_ink
+        if not text:
+            return self.gen_reset(True)
+        if (not force and ink and ink.text == text and not ink.error and not ink.cancelled
+                and not (self.gen_proc and self.gen_proc.dead)):
+            return
+        if self.gen_proc is None:
+            self.gen_proc = GI.Process(self.gen_command(), self.cli.env, GI.fast_cores())
+        self.gen_ink = ink = GI.Ink(text)
+        if self.gen_proc.write(text) is None:
+            ink.error = "gone"
+            self.msg = "The generator couldn’t be started."
+        self.gen_shown = 0
+        if self.gen_timer is None:
+            self.gen_timer = GLib.timeout_add(GI.TICK_MS, self.gen_tick)
+        self.paint_mirror()
+
+    def gen_cancel(self):
+        """the pen touches the area: the generator stops writing at once (the pen has all the time there is); what it
+        wrote stays until the next reading replaces it"""
+        if self.gen_proc and self.gen_ink and not self.gen_ink.complete and not self.gen_ink.error:
+            self.gen_ink.cancelled = True
+            self.gen_proc.cancel()
+
+    def gen_reset(self, repaint=False):
+        """nothing is written any more (the page is left or cleared, or there is no text): the result area is empty"""
+        if self.gen_proc:
+            self.gen_proc.cancel()
+        had = self.gen_ink is not None
+        self.gen_ink = None
+        if repaint and had:
+            self.paint_mirror()
+
+    def gen_close(self):
+        if self.gen_timer is not None:
+            GLib.source_remove(self.gen_timer)
+            self.gen_timer = None
+        p, self.gen_proc = self.gen_proc, None
+        self.gen_ink = None
+        if p:
+            p.close()
+
+    def gen_tick(self):
+        """every TICK_MS while the generator writes or ink waits for its time: what came is taken, the result area is
+        painted when something more is due. Never the writing area"""
+        ink = self.gen_ink
+        if ink is None or self.gen_proc is None:
+            self.gen_timer = None
+            return False
+        again = False
+        for e in self.gen_proc.drain():
+            if e.get("t") == "error" and "U+" in (e.get("why") or ""):
+                try:
+                    self.gen_bad.add(chr(int(e["why"].split("U+")[1][:6].strip(), 16)))
+                    again = True
+                except ValueError:
+                    pass
+                continue
+            ink.feed(e)
+        if again and len(self.gen_bad) < 12:
+            self.gen_timer = None
+            self.gen_go(True)
+            return False
+        now = ink.clock()
+        n = sum(1 for w in ink.words for p in w.pts if p[3] <= now)
+        if n != self.gen_shown or ink.complete or ink.error:
+            changed = n != self.gen_shown or not ink.settled
+            self.gen_shown = n
+            ink.settled = ink.complete or bool(ink.error)
+            if changed:
+                self.paint_mirror()
+        if not ink.pending(now):
+            self.gen_timer = None
+            return False
+        return True
+
+    def paint_mirror(self):
+        """the result area repainted alone (the pen's area and the other parts are not)"""
+        if self.redraw_mirror:
+            self.redraw_mirror()
+        else:
+            self.redraw_results()
+
+    def pick_gen(self, payload=None):
+        """a tap on the Generator switch: on (the redraw goes off) or off"""
+        if self.guest:
+            return
+        gi = self.gen_info
+        if gi is None or gi.get("why") == "error":
+            self.gen_check()                    # (asked again after an error; the area waits for the answer)
+        elif not gi.get("ok") and not self.gen_wanted():
+            self.hand_hint = False              # a known no: it stays off and says why
+            self.msg = W.GEN_LOCKED
+            return self.redraw()
+        self.hand_hint = False
+        self.msg = ""
+        on = not self.gen_wanted()
+        if self.warm:
+            self.warm.write_gen = on
+            if on:
+                self.warm.write_redraw = False
+            self.warm.save()
+        if on:
+            self.apply_step()
+            if self.result_text():                 # (the redraw was on: its text is written by the generator now)
+                self.gen_go()
+            elif payload and payload[0]:
+                self.see_read(payload)
+        else:
+            self.gen_reset()
+            self.close_see()
+            self.see_base = self.see_text = ""
+            self.see_hidden = self.see_absorbed = 0
+            self.apply_step()
+            if payload and payload[0] and not self.neat_report:
+                self.neaten(payload)
+        self.redraw()
 
     def redraw_strength(self):
         """how tidy the redrawn lines are: the step's strength, 0 for Original"""
@@ -1236,15 +1463,18 @@ class UI:
         """a tap on the switch: the redraw on or off, whatever the strength"""
         if self.guest:
             return
-        if not self.hand_ok():
-            self.hand_hint = True               # the strip says what opens it
+        if self.hand_known() and not self.hand_ok() and not self.redraw_wanted():
+            self.hand_hint = True               # a known no: the strip says what opens it
             return self.redraw()
         self.hand_hint = False
         on = not self.redraw_wanted()
         if self.warm:
             self.warm.write_redraw = on
+            if on:
+                self.warm.write_gen = False
             self.warm.save()
         if on:
+            self.gen_reset()
             self.apply_step()
             if payload and payload[0]:
                 self.see_read(payload)
@@ -1264,9 +1494,9 @@ class UI:
         if self.page not in ("neat", "see"):
             self.back_to = "home"
             self.start_sheet("neat")
-        if self.hand_ok():
+        if self.hand_ok() or not self.hand_known():
             if self.warm:
-                self.warm.write_redraw = True
+                self.warm.write_redraw, self.warm.write_gen = True, False
                 self.warm.save()
             self.hand_hint = False
             self.apply_step()
@@ -1289,6 +1519,8 @@ class UI:
             self.letters_leave()
         # the neatening reads the writing to place its letters: in a language no recognizer reads, in English
         self.neat = N.Neat(self.rec, "en" if self.unread() else self.state.lang)
+        self.gen_close()
+        self.gen_check()
         self.neat_shown, self.neat_text, self.neat_orig = {}, "", False
         self.neat_unsure, self.neat_choices, self.neat_report = [], {}, []
         self.see_gen += 1
@@ -1380,8 +1612,17 @@ class UI:
         w, h = pay[2][2], pay[2][3]
         folder = os.path.join(documents_dir(), PL.SHEETS)
         try:
-            text = " ".join((self.see_text or "").split())
-            if self.hand_on() and text:                  # the redraw is on: what the mirror shows is the picture
+            text = self.result_text()
+            if self.gen_on() and self.gen_ink and self.gen_ink.geom:      # the generator's: the whole of what it wrote
+                ink = self.gen_ink
+                gw, gh, gln, gfirst = ink.geom
+
+                def draw(cr):
+                    cr.set_source_rgb(1, 1, 1)
+                    cr.paint()
+                    ink.paint(cr, gfirst, gln, gh, (0, 0, 0, 1), everything=True)
+                PL.keep_picture(folder, draw, int(gw), int(gh))
+            elif self.hand_on() and text:                # the redraw is on: what the mirror shows is the picture
                 mh = max(1, int(h * self.mirror_k))
                 k = mirror_scale(self, w, h, mh)
 
@@ -3379,6 +3620,7 @@ class Canvas(Gtk.DrawingArea):
         self.mm = 0.0                   # millimetres of a design px on this display (Window.place), 0: unknown
         self.letters_timer = None
         self.pen_tried = False
+        self.inkstyle = InkStyle()          # the person's pen ink for the finished strokes (display only: inkstyle.py)
         self.z = 1.0                        # design px per GTK px (Window.place): the paper's lines are LINE * z
 
     # ---- Neaten my writing through the pen interface (neat.PenInk), when there is one
@@ -3424,7 +3666,9 @@ class Canvas(Gtk.DrawingArea):
         a = self.get_allocation()
         pi.place(x, y, a.width, a.height, LINE * self.z, LINE * 0.62 * self.z)
 
-    def pen_changed(self):
+    def pen_changed(self, repaint=True):
+        """the compositor's strokes or the service's answers changed the page; repaint=False: not what the canvas shows
+        (the stroke it was already drawing arrived), only what the panels beside it count"""
         pi = self.ui.pen_ink
         if pi and not pi.neatens:         # the service left: the direct path from here on
             pi.settle()
@@ -3440,7 +3684,8 @@ class Canvas(Gtk.DrawingArea):
             self.timer = GLib.timeout_add(SEE_PAUSE_MS if see_writing(self.ui) else NEAT_PAUSE_MS, self.paused)
         if self.ui.pen_ink and self.ui.neat_strength < 1:
             self.ui.neat_text = self.ui.pen_ink.text
-        self.queue_draw()
+        if repaint:
+            self.queue_draw()
         self.on_change()
 
     def slot(self):
@@ -3580,6 +3825,7 @@ class Canvas(Gtk.DrawingArea):
         self.cur.append(self.point(e))
         log("release", len(self.cur), "points,", len(self.strokes), "strokes")
         cur, self.cur = self.cur, None
+        self.queue_draw()                   # lifted: the stroke is drawn once more, its end tapered (the one frame after the preview)
         self.on_change()
         if self.ui.pen_ink and self.ui.page == "neat":
             pi = self.ui.pen_ink
@@ -3701,7 +3947,7 @@ class Canvas(Gtk.DrawingArea):
         if letters_writing(self.ui):
             if not self.ui.lb["w"].grid:    # opened with the area's size unchanged: no size-allocate lays it out
                 self.letters_sync()
-            HM.letters_grid(cr, self.ui, a.width, a.height, z)
+            HM.letters_grid(cr, self.ui, a.width, a.height, z, self.inkstyle, self.per_mm())
             return True
         PT.fill(cr, 0, 0, a.width, a.height, t.paper)
         if z != 1:                          # the paper in design px, the ink in GTK px as written
@@ -3716,7 +3962,10 @@ class Canvas(Gtk.DrawingArea):
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_line_join(cairo.LINE_JOIN_ROUND)
         pending = self.ui.pen_ink.pending if self.ui.pen_ink and self.ui.page == "neat" else []
-        for s in neat_view(self.ui, self.strokes) + pending:
+        view = neat_view(self.ui, self.strokes) + pending
+        if self.inkstyle.paint(cr, view, self.per_mm(), PT.color(t.pen), live=self.cur, raw=self.strokes):
+            return True                     # the person's pen choice (Settings > Pen), display only
+        for s in view:
             cr.move_to(s[0][0], s[0][1])
             for p in s[1:]:
                 cr.line_to(p[0], p[1])
@@ -3773,9 +4022,38 @@ def mirror_paint(cr, ui, w, h):
     PT.box(cr, P_, 4, w - 2 * P_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
     f = min(1.0, ui.mirror_k)
     guides(cr, k, P_, 0, w - 2 * P_, h, LINE * f)
-    redraw_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
-    tw = PT.measure(cr, W.REDRAW_NAME, k["sub"])[0]
-    PT.text(cr, W.REDRAW_NAME, k["sub"], w - P_ - tw - 16, 12, k.soft)
+    name = W.GEN_NAME if ui.gen_chosen() else W.REDRAW_NAME
+    wait = ui.result_wait()
+    if wait:
+        PT.text(cr, wait, k["sub"], P_ + 16, 12, k.soft)
+    elif ui.gen_chosen():
+        gen_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
+    else:
+        redraw_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
+    tw = PT.measure(cr, name, k["sub"])[0]
+    PT.text(cr, name, k["sub"], w - P_ - tw - 16, 12, k.soft)
+
+
+def result_pen(ui):
+    """(the painter of the person's pen choice, design px per millimetre) for the result area: its strokes are drawn as
+    the writing area draws the person's own (inkstyle.py; display only), or None without a pen choice"""
+    ip = getattr(ui, "result_inkstyle", None)
+    if ip is None:
+        ip = ui.result_inkstyle = InkStyle()
+    return (ip, getattr(ui, "design_ppm", 0.0)) if ip.active() else None
+
+
+def gen_paint(ui, cr, w, h, ln, first):
+    """the generator's ink in the result area, as far as it is due (genink.Ink): placed word after word, never moved"""
+    ink = ui.gen_ink
+    if ink is None:
+        return
+    placed = ui.see_lines                                       # where the person's own writing stood: the text begins there
+    left0, line0 = (placed[0][1], placed[0][0]) if placed else (None, 0)
+    if not ink.setup(w, h, ln, first, pages.PAD + 22, REDRAW_XH, left0, line0):
+        GLib.idle_add(lambda: (ui.gen_go(True), False)[1])      # the area is another size now: written again for it
+        return
+    ink.paint(cr, first, ln, h, PT.color(ui.theme.pen), pen=result_pen(ui))
 
 
 def redraw_paint(ui, cr, w, h, ln, first):
@@ -3784,7 +4062,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
     (FR-008); a text without lines (typed, or after a choice) wraps from the first guide. Nothing leaves the
     area (clipped to the paper)"""
     model = pages.preview_model(ui)
-    text = " ".join((ui.see_text or "").split())
+    text = ui.result_text()
     if not model or not text:
         return
     k, s = ui.theme, ui.redraw_strength()
@@ -3793,7 +4071,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
     cr.save()
     cr.rectangle(pages.PAD + 3, 6, w - 2 * pages.PAD - 6, h - 12)
     cr.clip()
-    style, nib = ui.font_style, ui.nib_value()
+    style, nib, pen = ui.font_style, ui.nib_value(), result_pen(ui)
 
     def width(t, xh):
         lay = fontview.layout(model, t.rstrip())
@@ -3806,7 +4084,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
             x = left + max(0, min(x0 - left, right - left - 40)) * (1 - s)
             while xh > 6 and width(t, xh) > right - x:
                 xh *= 0.92
-            pages.draw_hand(cr, k, model, t, x, first + kk * ln + dy * (ln / LINE) * (1 - s), xh, 10 ** 6, style=style, nib=nib)
+            pages.draw_hand(cr, k, model, t, x, first + kk * ln + dy * (ln / LINE) * (1 - s), xh, 10 ** 6, style=style, nib=nib, pen=pen)
     else:
         xh = REDRAW_XH * ln
         while True:
@@ -3815,7 +4093,7 @@ def redraw_paint(ui, cr, w, h, ln, first):
                 break
             xh *= 0.9
         for i, t in enumerate(lines):
-            pages.draw_hand(cr, k, model, t.rstrip(), left, first + i * ln, xh, 10 ** 6, style=style, nib=nib)
+            pages.draw_hand(cr, k, model, t.rstrip(), left, first + i * ln, xh, 10 ** 6, style=style, nib=nib, pen=pen)
     cr.restore()
 
 
@@ -3992,18 +4270,17 @@ def mirror_scale(ui, w, ah, mh):
 
 
 def with_mirror(ui, lay, H):
-    """the region the writing area has, shared with the mirror while the redraw is on: the area keeps its
-    least (and most of the share), the mirror the rest, below it, in one repaint (FR-008)"""
+    """the region the writing area has, shared with the result area (the redraw or the generator is on): two equal
+    halves, the writing area above and the result below, each the size of the other, in one repaint (FR-008)"""
     if not see_writing(ui):
         ui.mirror_k = 1.0
         return lay
     x, y, w, h = lay["area"]
-    ah = max(area_min(H), int(round(h * MIRROR_SHARE)))
-    ah = max(1, min(ah, h - mirror_min(H)))
+    ah = max(1, h // 2)
     lay = dict(lay)
     lay["area"] = (x, y, w, ah)
     lay["mirror"] = (x, y + ah, w, h - ah)
-    ui.mirror_k = (h - ah) / float(ah)
+    ui.mirror_k = 1.0                   # (the lines of the result are the writing area's own)
     return lay
 
 
@@ -4027,7 +4304,7 @@ def _layout(ui, W, H, canvas=None):
         return out
     pages.LAND[0] = False
     th, bh = top_height(ui, W), bottom_height(ui, W, canvas)
-    room = H - area_min(H) - (mirror_min(H) if see_writing(ui) else 0)
+    room = H - (2 * mirror_min(H) if see_writing(ui) else area_min(H))      # (with the result area: two halves, each at least a mirror's least)
     if th + bh > room:                  # the writing area keeps its least at any size: the parts are split (pages.paged)
         th, bh = part_heights(ui, W, th, bh, room, canvas)
     return {"top": (0, 0, W, th), "area": (0, th, W, H - th - bh), "bottom": (0, H - bh, W, bh)}
@@ -4099,6 +4376,7 @@ class Window(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Handwriting")
         self.ui = ui
         ui.redraw_parts = self.redraw_parts
+        ui.redraw_mirror = self.redraw_mirror
         self.set_default_size(*first_size())
         self.stack = Gtk.Stack()
         overlay = Gtk.Overlay()
@@ -4160,6 +4438,8 @@ class Window(Gtk.ApplicationWindow):
         z, mm = f / n, S.mm_per_px(f, dens)
         if (z, mm) != (self.z, self.mm):
             self.z, self.mm, self.geom = z, mm, None
+            ui = self.ui
+            ui.design_ppm = (1.0 / mm) if mm else 0.0      # (the result area is drawn in design px)
             self.canvas.z, self.canvas.mm = z, mm
             self.canvas.letters_sync()
             return True
@@ -4248,6 +4528,13 @@ class Window(Gtk.ApplicationWindow):
         for p in self.panels.values():
             p.queue_draw()
         self.place_entry()
+
+    def redraw_mirror(self):
+        """the result area alone (the generator's ink arriving): not the pen's area, not the other parts"""
+        p = self.panels.get("mirror")
+        if p is None or not writing(self.ui) or self.stack.get_visible_child_name() != "write":
+            return self.redraw()
+        p.queue_draw()
 
     def place_see(self):
         ui = self.ui
@@ -4350,6 +4637,7 @@ class App(Gtk.Application):
             self.ui.letters_leave()         # the spaces of My letters are kept before the app ends
             if self.ui.work and not self.ui.work.drain(60):
                 print("glassine-handwriting-samples: exit before the last samples were kept", file=sys.stderr, flush=True)
+            self.ui.gen_close()
             self.ui.rec.close()
             self.ui.owner.rec.close()
         Gtk.Application.do_shutdown(self)
@@ -4396,7 +4684,7 @@ SCREENS += ("models.none", "models.installed", "models.refused")
 SCREENS += ("home.need", "workshop.entry", "play.unsure")
 WARM_SCREENS = ("home.first", "home.quiet", "home.need", "home.note-recognizer", "home.note-letters", "home.guest",
                 "workshop.entry", "letters.write", "letters.write-some", "letters.again", "letters.all-some",
-                "letters.all", "letters.all-some.german", "letters.write-some.german", "see.hand", "play.neat", "play.unsure",
+                "letters.all", "letters.all-some.german", "letters.write-some.german", "see.hand", "see.gen", "play.neat", "play.unsure",
                 "play.something", "play.verse")
 # a guest's screens are the owner's pages in that writer's session (made-up names, no one's)
 GUEST_SCREENS = {"hello": "wizard.hello", "try": "wizard.try", "share": "wizard.donate", "age": "wizard.age",
@@ -4684,7 +4972,11 @@ def demo_warm(ui, sec, sub, now):
         wm.write_step, wm.write_redraw = ("light" if sub == "light" else "medium"), True
         ui.see_hidden = 3
         ui.see_text = ui.see_base = "Meet me at the garden gate at ten, and bring the quiet zebra."
-        if sub == "typing":
+        if sub == "gen":
+            wm.write_redraw, wm.write_gen = False, True
+            ui.gen_info = {"ok": True, "why": ""}
+            ui.gen_ink = GI.demo_ink(ui.see_text)
+        elif sub == "typing":
             ui.page, ui.see_typing = "see", True
         elif sub == "strip":
             ui.see_base = ""
@@ -5046,7 +5338,7 @@ def render(argv):
                             int(opt("--text", "100")) / 100.0)
     surf, cr = surface(W, H, fac)
     paint(cr, ui, W, H, demo_ink("quiet", 5)[0] if screen in ("write.ink", "wizard.try", "guest.try") else
-          demo_ink("Call back about", 5)[0] if screen.startswith(("neat.", "play.", "see.strip", "see.hand")) else
+          demo_ink("Call back about", 5)[0] if screen.startswith(("neat.", "play.", "see.strip", "see.hand", "see.gen")) else
           demo_ink("water", 5)[0] if screen == "char.redo" else None)
     if opt("--render") != "-":
         surf.write_to_png(opt("--render"))

@@ -949,7 +949,7 @@ static int worker(const struct hw_kit_opts *o, struct kit *k, struct work *w, co
 		uint64_t cur = (uint64_t)k->cursor++;
 		uint64_t seed = hw_hash(&cur, sizeof cur, w->base_hash ^ 0x9e3779b97f4a7c15ULL);
 		if (slow) { struct timespec ts = { 0, atol(slow) * 1000000L }; nanosleep(&ts, NULL); }
-		struct hw_gen_opts go = { HW_GENQ_DRAFTS, seed, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL };
+		struct hw_gen_opts go = { HW_GENQ_DRAFTS, seed, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0 };
 		struct hw_gen_draft fin;
 		struct hw_genq_report rep;
 		char err[256];
@@ -1002,6 +1002,73 @@ static const char *reason_of(int code)
 	}
 }
 
+/* The samples a style is worked out from: real prompted samples that aren't held back, at most HW_KIT_MAX_STYLE,
+ * the longest texts first (running writing; single letters, digits and symbols say little about a hand and a
+ * text without small letters gives the generator no baseline), then by id: the same samples, the same style.
+ * 0, or -1 when out of memory; *ss holds *nss samples (free them with hw_sample_free) and origin their ids. */
+static int style_pick(const struct plan *p, struct hw_sample **ssp, size_t *nssp, char (**originp)[17], size_t *noriginp)
+{
+	struct hw_sample *ss = calloc(HW_KIT_MAX_STYLE + 1, sizeof *ss);
+	char (*origin)[17] = calloc(HW_KIT_MAX_STYLE + 1, sizeof *origin);
+	size_t *ord = malloc((p->n + 1) * sizeof *ord), no = 0, nss = 0, norigin = 0;
+	size_t *tlen = malloc((p->n + 1) * sizeof *tlen);
+	if (!ss || !origin || !ord || !tlen) { free(ss); free(origin); free(ord); free(tlen); return -1; }
+	for (size_t i = 0; i < p->n; i++) {
+		if (!p->ref[i] || !strpbrk(p->ix[i].text, "acemnorsuvwxz")) continue;
+		unsigned cp[HW_MAX_LABELS];
+		tlen[i] = hw_utf8_decode(p->ix[i].text, cp, HW_MAX_LABELS);
+		ord[no++] = i;
+	}
+	for (size_t a = 1; a < no; a++) {
+		size_t v = ord[a], b = a;
+		while (b && (tlen[ord[b - 1]] < tlen[v] ||
+		             (tlen[ord[b - 1]] == tlen[v] && strcmp(p->ix[ord[b - 1]].meta.id, p->ix[v].meta.id) > 0))) {
+			ord[b] = ord[b - 1]; b--;
+		}
+		ord[b] = v;
+	}
+	free(tlen);
+	for (size_t a = 0; a < no && nss < HW_KIT_MAX_STYLE; a++) {
+		int err = 0;
+		char *js = hw_samples_line(p->ix[ord[a]].meta.id, NULL, &err);
+		if (!js) continue;
+		char e2[128];
+		int okp = !hw_sample_parse(js, &ss[nss], e2, sizeof e2);
+		free(js);
+		if (!okp) continue;
+		if (strcmp(ss[nss].source, "prompted") || !ss[nss].nspans) { hw_sample_free(&ss[nss]); continue; }
+		strcpy(origin[norigin++], p->ix[ord[a]].meta.id);
+		nss++;
+	}
+	free(ord);
+	*ssp = ss; *nssp = nss; *originp = origin; *noriginp = norigin;
+	return 0;
+}
+
+/* The person's own style ink for `lang` (the kit's choice of samples), for `generate --own`: 0 with *ss, *nss
+ * (free each with hw_sample_free, then the array), or 1 with the reason in why (few-samples, no-model, error). */
+int hw_kit_style_ink(const char *lang, struct hw_sample **ss, size_t *nss, char *why, size_t n)
+{
+	char base[36];
+	base_of(lang, base, sizeof base);
+	struct plan p;
+	*ss = NULL; *nss = 0;
+	if (plan_make(base, &p)) { plan_free(&p); snprintf(why, n, "error"); return 1; }
+	char (*origin)[17] = NULL;
+	size_t norigin = 0;
+	int r = style_pick(&p, ss, nss, &origin, &norigin);
+	plan_free(&p);
+	free(origin);
+	if (r) { snprintf(why, n, "error"); return 1; }
+	if (*nss < HW_KIT_MIN_SAMPLES) {
+		for (size_t i = 0; i < *nss; i++) hw_sample_free(&(*ss)[i]);
+		free(*ss); *ss = NULL; *nss = 0;
+		snprintf(why, n, "few-samples");
+		return 1;
+	}
+	return 0;
+}
+
 int hw_kit_run(const struct hw_kit_opts *o)
 {
 	char base[36], rel[200];
@@ -1041,49 +1108,12 @@ int hw_kit_run(const struct hw_kit_opts *o)
 	w.base_hash = l->model.hash;
 	w.g = g; w.pool = pool;
 
-	/* the style: from real prompted samples that aren't held back, at most HW_KIT_MAX_STYLE, the longest
-	 * texts first (running writing; single letters, digits and symbols say little about a hand and a
-	 * text without small letters gives the generator no baseline), then by id: the same samples, the
-	 * same style */
-	size_t *ord = malloc((p.n + 1) * sizeof *ord), no = 0;
-	size_t *tlen = malloc((p.n + 1) * sizeof *tlen);
-	if (!ord || !tlen) { free(ord); free(tlen); goto out; }
-	for (size_t i = 0; i < p.n; i++) {
-		if (!p.ref[i] || !strpbrk(p.ix[i].text, "acemnorsuvwxz")) continue;
-		unsigned cp[HW_MAX_LABELS];
-		tlen[i] = hw_utf8_decode(p.ix[i].text, cp, HW_MAX_LABELS);
-		ord[no++] = i;
-	}
-	for (size_t a = 1; a < no; a++) {
-		size_t v = ord[a], b = a;
-		while (b && (tlen[ord[b - 1]] < tlen[v] ||
-		             (tlen[ord[b - 1]] == tlen[v] && strcmp(p.ix[ord[b - 1]].meta.id, p.ix[v].meta.id) > 0))) {
-			ord[b] = ord[b - 1]; b--;
-		}
-		ord[b] = v;
-	}
-	free(tlen);
-	ss = calloc(HW_KIT_MAX_STYLE + 1, sizeof *ss);
-	w.origin = calloc(HW_KIT_MAX_STYLE + 1, sizeof *w.origin);
-	if (!ss || !w.origin) { free(ord); goto out; }
-	for (size_t a = 0; a < no && nss < HW_KIT_MAX_STYLE; a++) {
-		int err = 0;
-		char *js = hw_samples_line(p.ix[ord[a]].meta.id, NULL, &err);
-		if (!js) continue;
-		char e2[128];
-		int okp = !hw_sample_parse(js, &ss[nss], e2, sizeof e2);
-		free(js);
-		if (!okp) continue;
-		if (strcmp(ss[nss].source, "prompted") || !ss[nss].nspans) { hw_sample_free(&ss[nss]); continue; }
-		strcpy(w.origin[w.norigin++], p.ix[ord[a]].meta.id);
-		nss++;
-	}
+	/* the style's samples (style_pick) */
+	if (style_pick(&p, &ss, &nss, &w.origin, &w.norigin)) goto out;
 	if (nss < HW_KIT_MIN_SAMPLES) {
-		free(ord);
 		say(o, "skip\tfew-samples\t%zu\t%d", nss, HW_KIT_MIN_SAMPLES);
 		ret = 2; goto out;
 	}
-	free(ord);
 	size_t idl = w.norigin * 17 + 1;
 	w.style_ids = malloc(idl);
 	if (!w.style_ids) goto out;

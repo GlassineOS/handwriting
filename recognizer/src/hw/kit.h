@@ -20,6 +20,11 @@
  * /usr/share/glassine/handwriting-generator */
 void hw_kit_generator_dir(char *out, size_t n);
 
+struct hw_sample;
+/* The person's own style ink for `lang`, the kit's choice of samples (generate --own): 0 with *ss, *nss (free
+ * each with hw_sample_free, then the array), or 1 with the reason in why (few-samples, error). */
+int hw_kit_style_ink(const char *lang, struct hw_sample **ss, size_t *nss, char *why, size_t n);
+
 /* ---- what the kit page shows */
 
 struct hw_kit_status {

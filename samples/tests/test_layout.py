@@ -311,10 +311,9 @@ class RedrawInArea(unittest.TestCase):
                         # the two together are the region the area had alone (one repaint, nothing else moves)
                         self.assertEqual((ax, ay, aw, ah + mh), lf["area"], (sc, how, size))
                     self.assertEqual((mx, my, mw), (ax, ay + ah, aw))
-                    self.assertGreaterEqual(ah, U.area_min(size[1]) if size[1] > 500 else 1, (sc, how, size))
+                    # the two are equal halves (ResultArea), each at least a mirror's least
+                    self.assertGreaterEqual(ah, U.mirror_min(size[1]) if size[1] > 500 else 1, (sc, how, size))
                     self.assertGreaterEqual(mh, U.mirror_min(size[1]) if size[1] > 500 else 1, (sc, how, size))
-                    if size[0] <= size[1] * 1.1 and size[1] > 500:
-                        self.assertGreaterEqual(ah, size[1] / 3.0, (sc, how, size))
 
     def test_the_page_with_the_mirror_fits_and_has_no_other_view(self):
         from unittest import mock
@@ -374,7 +373,9 @@ class WritingArea(unittest.TestCase):
                     if size[0] > size[1] * 1.1:
                         self.assertGreaterEqual(w, size[0] * 0.5, (sc, how, size))
                         mirror = U.see_writing(u)                  # (the mirror takes its share of the height)
-                        self.assertGreaterEqual(h, size[1] * (0.4 if mirror else 0.5), (sc, how, size))
+                        self.assertGreaterEqual(h, size[1] * (0.3 if mirror else 0.5), (sc, how, size))
+                    elif U.see_writing(u):                     # (equal halves with the result area: each at least a mirror's least)
+                        self.assertGreaterEqual(h, U.mirror_min(size[1]) if size[1] > 500 else 1, (sc, how, size, h))
                     else:
                         self.assertGreaterEqual(h, size[1] / 3.0, (sc, how, size, h))
 
@@ -404,6 +405,116 @@ class WritingArea(unittest.TestCase):
                 if "top" in lay:
                     self.assertEqual(lay["top"][3], U.top_height(u, 702), (sc, how))
                     self.assertEqual(lay["bottom"][3], U.bottom_height(u, 702, U.Drawn(None)), (sc, how))
+
+
+class ResultArea(unittest.TestCase):
+    """the result area of the Generator and of Redraw in my hand: as large as the writing area, the text placed like the
+    person's writing and always inside, drawn in the person's pen"""
+
+    ONE = "Meet me at the garden gate"
+    MANY = "\n".join("line number %d of the very long text" % i for i in range(30)).replace("\n", " ")
+
+    def gen(self, text, size=(702, 884), how=None):
+        from glassine_hwsamples import genink as GI
+        u = state("see.gen", "white", how)
+        u.see_text = u.see_base = text
+        u.gen_ink = GI.demo_ink(text)
+        return u, U.layout(u, *size, U.Drawn(None))
+
+    def test_the_result_area_and_the_writing_area_are_two_equal_halves(self):
+        for sc in ("see.gen", "see.hand", "see.strip"):
+            for size in SIZES:
+                for how in (None, "choices", "long", "msg"):
+                    u = state(sc, "white", how)
+                    lay = U.layout(u, *size, U.Drawn(None))
+                    ax, ay, aw, ah = lay["area"]
+                    mx, my, mw, mh = lay["mirror"]
+                    self.assertEqual((mx, my, mw), (ax, ay + ah, aw), (sc, size, how))
+                    self.assertLessEqual(abs(mh - ah), 1, (sc, size, how, ah, mh))
+                    self.assertEqual(u.mirror_k, 1.0)
+
+    def inside(self, ink, w, h, ln, first):
+        strokes, s = ink.strokes_px(first, ln, h, everything=True)
+        pts = [p for st in strokes for p in st]
+        self.assertTrue(pts)
+        self.assertGreaterEqual(min(p[0] for p in pts), ink.left - 1e-6)
+        self.assertLessEqual(max(p[0] for p in pts), ink.right + 1e-6)
+        self.assertGreaterEqual(min(p[1] for p in pts), 8 - 1e-6)
+        self.assertLessEqual(max(p[1] for p in pts), h - 8 + 1e-6)
+        return s
+
+    def test_the_generated_text_stays_inside_the_area_on_long_text_and_many_lines(self):
+        from glassine_hwsamples import genink as GI
+        for text in (self.ONE, LONG, self.MANY, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bb"):
+            for w, h in ((702, 300), (702, 196), (936, 120), (400, 200)):
+                ink = GI.demo_ink(text)
+                ln = 150.0
+                self.assertTrue(ink.setup(w, h, ln, ln * 0.62, 52, 0.30, left0=200, line0=3))
+                ink.feed({"t": "noop"})
+                self.inside(ink, w, h, ln, ln * 0.62)
+
+    def test_the_text_begins_where_the_persons_writing_began_when_it_fits(self):
+        from glassine_hwsamples import genink as GI
+        ink = GI.demo_ink("one two")
+        ink.setup(702, 600, 100.0, 62.0, 52, 0.30, left0=120, line0=2)
+        self.assertEqual((ink.left, ink.line0), (120, 2))
+        strokes, s = ink.strokes_px(62.0, 100.0, 600, everything=True)
+        self.assertEqual(s, 1.0)
+        self.assertAlmostEqual(min(p[0] for st in strokes for p in st), 120, delta=40)
+        low = GI.demo_ink(LONG)                      # more lines than are left below: it starts higher up
+        low.setup(702, 600, 100.0, 62.0, 52, 0.30, left0=120, line0=5)
+        self.assertLess(low.line0, 5)
+
+    def test_the_page_paints_the_result_inside_its_area(self):
+        for text in (self.ONE, LONG, self.MANY):
+            for size in SIZES:
+                u, lay = self.gen(text, size)
+                mx, my, mw, mh = lay["mirror"]
+                rec = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+                U.mirror_paint(cairo.Context(rec), u, mw, mh)
+                x, y, w, h = rec.ink_extents()
+                self.assertGreaterEqual(x, -TOL)
+                self.assertGreaterEqual(y, -TOL)
+                self.assertLessEqual(x + w, mw + TOL, (size, text[:20]))
+                self.assertLessEqual(y + h, mh + TOL, (size, text[:20]))
+
+    def test_both_results_are_drawn_by_the_pen_painter_of_the_writing_area(self):
+        from glassine_hwsamples import inkstyle as IS
+        calls = []
+
+        class Rec(IS.InkStyle):
+            def __init__(self):
+                super().__init__(loader=lambda: object())
+
+            def paint(self, cr, strokes, ppm, color, live=None, raw=None):
+                calls.append(([list(s) for s in strokes], ppm))
+                return True
+
+        for mode in ("gen", "redraw"):
+            u = state("see.gen" if mode == "gen" else "see.hand", "white")
+            u.result_inkstyle = Rec()
+            u.design_ppm = 5.0
+            u.see_text = u.see_base = self.ONE
+            u.see_lines = []
+            if mode == "gen":
+                from glassine_hwsamples import genink as GI
+                u.gen_ink = GI.demo_ink(self.ONE)
+            lay = U.layout(u, 702, 884, U.Drawn(None))
+            del calls[:]
+            U.mirror_paint(cairo.Context(cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)), u, lay["mirror"][2], lay["mirror"][3])
+            self.assertTrue(calls, mode)
+            self.assertTrue(sum(len(c[0]) for c in calls) > 3, mode)
+            self.assertEqual({c[1] for c in calls}, {5.0}, mode)
+            if mode == "gen":
+                self.assertEqual(len(calls), 1)                  # one painter call for the whole result, as the area does
+
+    def test_without_a_pen_choice_the_result_is_drawn_as_before(self):
+        from glassine_hwsamples import inkstyle as IS
+        u, lay = self.gen(self.ONE)
+        u.result_inkstyle = IS.InkStyle(loader=lambda: None)
+        rec = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+        U.mirror_paint(cairo.Context(rec), u, lay["mirror"][2], lay["mirror"][3])
+        self.assertGreater(rec.ink_extents()[2], 50)
 
 
 class Slots(unittest.TestCase):

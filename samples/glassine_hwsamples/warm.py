@@ -111,6 +111,11 @@ WRITE_STEPS = ("original", "light", "medium", "strong", "neatest")
 WRITE_STEP_NAMES = {"original": "Original", "light": "Light", "medium": "Medium", "strong": "Strong",
                     "neatest": "Neatest"}
 REDRAW_NAME = "Redraw in my hand"               # the switch beside the steps
+GEN_NAME = "Generator"                          # the second switch: the text written by the handwriting generator
+GEN_LOCKED = "The generator opens when it is installed and you have written enough prompts."
+GEN_WAIT = "Starting the generator…"                   # the result area while the generator's needs are asked
+GEN_FAILED = "The generator couldn’t be checked. Tap Generator to try again."
+HAND_WAIT = "Loading your letters…"                     # the result area while the person's font loads
 WRITE_STRENGTH = {"light": 0.25, "medium": 0.5, "strong": 0.75, "neatest": 1.0}
 
 # the doors, in order (FR-004): id, name, the short human phrase behind it, what it will hold
@@ -215,6 +220,7 @@ class WarmState:
         self.told = []                  # "learn", "nolearn": said once
         self.write_step = "medium"      # the Write page's last strength step (FR-006)
         self.write_redraw = False       # and whether the writing is drawn in the person's hand (FR-008)
+        self.write_gen = False          # or written by the generator (never both)
         if path:
             self._load()
 
@@ -243,6 +249,7 @@ class WarmState:
             ws = d.get("write_step")
             self.write_step = ws if ws in WRITE_STEPS else "medium"
             self.write_redraw = bool(d.get("write_redraw", ws == "hand"))     # (the old sixth step is the switch)
+            self.write_gen = bool(d.get("write_gen", False)) and not self.write_redraw
         except (TypeError, ValueError, KeyError, AttributeError):
             path, self.path = self.path, None
             self.__init__(None)
@@ -255,7 +262,7 @@ class WarmState:
              "seen_adapt": self.seen_adapt, "font_sigs": self.font_sigs, "notes": [n.as_json() for n in self.notes],
              "log": self.log[:LOG_KEEP], "needs": self.needs, "needs_on": self.needs_on,
              "auto_adapt": self.auto_adapt, "last_auto": self.last_auto, "told": self.told,
-             "write_step": self.write_step, "write_redraw": self.write_redraw}
+             "write_step": self.write_step, "write_redraw": self.write_redraw, "write_gen": self.write_gen}
         os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
         tmp = self.path + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

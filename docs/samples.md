@@ -178,3 +178,12 @@ without duplicates, in group order.
   old ones stay. A failed lone-character check keeps the sample without asking (spec 003 FR-007).
 - Nothing is stored while learning is off; the page says so once.
 - A guest gets the same pages on their own store; the owner's letters are never shown to them.
+
+## The person's pen ink (spec 012)
+
+The writing areas draw the strokes they hold in the pen the person chose in Settings > Pen
+(`/etc/glassine/eink.conf`, `@pen=...`): `samples/glassine_hwsamples/inkstyle.py` paints with
+`glassine_ui.penstyle`, so the finished stroke keeps the look of the panel daemon's preview (a brush's taper,
+charcoal's grain, a nib). It is display only: the strokes the page holds, the payload sent to the recognizer and
+the samples stored are the same with every choice (`samples/tests/test_inkstyle.py`). Without a choice, or
+with a `glassine_ui` that lacks the painter, the page draws a line of one width as before.

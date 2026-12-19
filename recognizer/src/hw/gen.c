@@ -367,7 +367,7 @@ struct dec {
 	uint64_t rng[HW_GEN_MAXB];
 	long live[HW_GEN_MAXB];
 	struct hw_gen_params prm;
-	int t, stop, limit, tf;
+	int t, stop, limit, tf, cancel;
 	/* teacher forcing: this step's inputs and outputs */
 	const float *tdd, *tpos;
 	float *tmdn, *tflag;
@@ -552,9 +552,10 @@ static void dec_step(struct dec *d, int tid, int *ls)
 				memcpy(run->o + n * NOUT, o, NOUT * sizeof(float));
 				run->fl[2 * n] = lf[0]; run->fl[2 * n + 1] = lf[1];
 			}
+			if (d->prm.step && d->prm.step(d->prm.step_arg, run)) d->cancel = 1;
 			d->p[b][0] = pnx; d->p[b][1] = pny;
 			d->dprev[b][0] = dd[0]; d->dprev[b][1] = dd[1]; d->penprev[b] = (float)pen;
-			if (adv && last) d->done[b] = 1;
+			if (adv && last) { d->done[b] = 1; run->done = 1; }
 			else if (adv) { d->k[b]++; d->steps[b] = 0; d->cx[b] = d->p[b][0]; }
 			int k = d->k[b];
 			float *x = d->x[b];
@@ -567,7 +568,7 @@ static void dec_step(struct dec *d, int tid, int *ls)
 		}
 		d->t++;
 		for (int b = 0; b < B; b++) if (!d->done[b]) alldone = 0;
-		d->stop = alldone || d->t >= d->limit;
+		d->stop = alldone || d->t >= d->limit || d->cancel;
 	}
 	barrier_wait(&d->bar, ls);
 }
@@ -673,6 +674,7 @@ int hw_gen_decode(const struct hw_gen *g, const struct hw_gen_job *jobs, size_t 
 		ord[i] = i;
 		if (jobs[i].nc < 1 || jobs[i].nc > HW_GEN_MAXNC) { free(runs); free(ord); return -1; }
 	}
+	for (size_t i = 0; i < nj; i++) runs[i].job = (int)i;
 	qsort_r(ord, nj, sizeof *ord, cmp_len, (void *)jobs);
 	if (threads < 1) threads = 1;
 	for (size_t a = 0; a < nj; a += HW_GEN_MAXB) {
@@ -1368,6 +1370,68 @@ void hw_gen_drafts_free(struct hw_gen_draft *d, size_t n)
 }
 
 struct tchunk { int first, n; int c[HW_GEN_MAXNC]; int spb[HW_GEN_MAXNC]; };   /* text indices, classes in c */
+#define STREAM_BATCH 8
+
+/* ---- streaming: the chunks decode in groups of consecutive words (a batch decodes the same as each word alone, and
+ * costs little more than one, as the weights are read once for all of them); the points are handed out in text
+ * order, a few at a time: the first unfinished chunk's as they come, the later ones' held until their turn */
+
+struct sctx {
+	const struct hw_gen_opts *o;
+	const struct tchunk *tc;
+	int np, nchunks, ngroup;
+	int base;                       /* the group's first chunk */
+	int cur;                        /* the chunk being handed out, in the group */
+	size_t sent;                    /* points of its run handed out or dropped (the primer's) */
+	const struct hw_gen_run *r[HW_GEN_MAXB];
+	int stopped;
+	float x[STREAM_BATCH], y[STREAM_BATCH];
+	unsigned char end[STREAM_BATCH];
+	int ch[STREAM_BATCH];
+};
+
+/* hands out what can go: stops (1) when the consumer says so; `final`: the decoding is over, every run is complete */
+static int stream_advance(struct sctx *s, int ngroup, int final)
+{
+	while (s->cur < ngroup && s->r[s->cur]) {
+		const struct hw_gen_run *u = s->r[s->cur];
+		int c = s->base + s->cur, fin = final || u->done;
+		while (s->sent < u->n && (fin || u->n - s->sent >= STREAM_BATCH)) {
+			size_t m = 0;
+			while (m < STREAM_BATCH && s->sent < u->n) {
+				size_t i = s->sent++;
+				if (u->k[i] < s->np) continue;
+				s->x[m] = u->x[i]; s->y[m] = u->y[i]; s->end[m] = u->end[i];
+				s->ch[m] = s->tc[c].c[u->k[i] - s->np];
+				m++;
+			}
+			if (m) {
+				struct hw_gen_emit e = { HW_GEN_EMIT_POINTS, c, s->nchunks, 1, m, s->x, s->y, s->end, s->ch, 0, 0 };
+				if (s->o->stream(s->o->stream_arg, &e)) { s->stopped = 1; return 1; }
+			}
+		}
+		if (!fin) return 0;
+		struct hw_gen_emit e = { HW_GEN_EMIT_CHUNK, c, s->nchunks, 0, 0, NULL, NULL, NULL, NULL, 0, 0 };
+		size_t a = 0;
+		while (a < u->n && u->k[a] < s->np) a++;
+		if (u->n - a >= 2) {
+			float xmin = INFINITY, xmax = -INFINITY;
+			for (size_t i = a; i < u->n; i++) { if (u->x[i] < xmin) xmin = u->x[i]; if (u->x[i] > xmax) xmax = u->x[i]; }
+			e.ok = 1; e.xmin = xmin; e.xmax = xmax;
+		}
+		if (s->o->stream(s->o->stream_arg, &e)) { s->stopped = 1; return 1; }
+		s->cur++;
+		s->sent = 0;
+	}
+	return 0;
+}
+
+static int stream_step(void *arg, const struct hw_gen_run *u)
+{
+	struct sctx *s = arg;
+	s->r[u->job] = u;
+	return stream_advance(s, s->ngroup, 0);
+}
 
 int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const char *text,
 		const struct hw_gen_opts *opts, struct hw_gen_draft **out, char *err, size_t errlen)
@@ -1448,8 +1512,30 @@ int hw_gen_draw(const struct hw_gen *g, const struct hw_gen_style *style, const 
 		}
 	struct hw_gen_params p = { opts->bias >= 0 ? opts->bias : r->bias, opts->adv >= 0 ? opts->adv : r->adv,
 				   opts->pen >= 0 ? opts->pen : r->pen, opts->maxpc > 0 ? opts->maxpc : (int)r->maxpc,
-				   opts->trace != NULL };
-	if (hw_gen_decode(g, jobs, nj, &p, opts->threads, &runs)) { snprintf(err, errlen, "out of memory"); goto done; }
+				   opts->trace != NULL, NULL, NULL };
+	if (opts->stream) {
+		/* streamed: groups of consecutive chunks, handed out in text order while they decode; what is returned is
+		 * what was handed out */
+		if (nd != 1) { snprintf(err, errlen, "a stream is one draft"); goto done; }
+		runs = calloc(nj, sizeof *runs);
+		if (!runs) { snprintf(err, errlen, "out of memory"); goto done; }
+		int grp = opts->group < 1 ? 8 : opts->group > HW_GEN_MAXB ? HW_GEN_MAXB : opts->group;
+		struct sctx sc;
+		memset(&sc, 0, sizeof sc);
+		sc.o = opts; sc.tc = tc; sc.np = np; sc.nchunks = (int)ntc;
+		p.step = stream_step; p.step_arg = &sc;
+		for (size_t c0 = 0; c0 < ntc; c0 += (size_t)grp) {
+			size_t n = ntc - c0 < (size_t)grp ? ntc - c0 : (size_t)grp;
+			struct hw_gen_run *grun = NULL;
+			sc.base = (int)c0; sc.cur = 0; sc.sent = 0; sc.ngroup = (int)n;
+			memset(sc.r, 0, sizeof sc.r);
+			if (hw_gen_decode(g, &jobs[c0], n, &p, opts->threads, &grun)) { snprintf(err, errlen, "out of memory"); goto done; }
+			memcpy(&runs[c0], grun, n * sizeof *grun);
+			free(grun);
+			for (size_t i = 0; i < n; i++) sc.r[i] = &runs[c0 + i];
+			if (sc.stopped || stream_advance(&sc, (int)n, 1)) { snprintf(err, errlen, "stopped"); goto done; }
+		}
+	} else if (hw_gen_decode(g, jobs, nj, &p, opts->threads, &runs)) { snprintf(err, errlen, "out of memory"); goto done; }
 	for (int d = 0; d < nd; d++) {
 		struct hw_gen_draft *o = &dr[d];
 		o->nchars = nch;

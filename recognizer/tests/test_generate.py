@@ -150,6 +150,91 @@ class Generate(unittest.TestCase):
         empty.write_text("")
         self.assertEqual(run("--model", str(self.model), "--style", str(empty), "--text", "a", ok=False).returncode, 1)
 
+
+    def stream(self, *extra, text="hello world", ok=True):
+        p = subprocess.run([BIN, "generate", "--model", str(self.model), "--style", str(self.refs), "--text", text, "--stream",
+                            "--seed", "5", *extra], capture_output=True, text=True)
+        if ok:
+            self.assertEqual(p.returncode, 0, p.stderr)
+        return p, [json.loads(l) for l in p.stdout.splitlines()]
+
+    def test_stream_is_the_raw_draft_as_it_decodes(self):
+        """--stream: JSON lines (ready, pts, chunk, done); the points are the --raw --drafts 1 line's, chunk by chunk"""
+        p, ev = self.stream()
+        self.assertEqual([e["t"] for e in ev][:1] + [ev[-1]["t"]], ["ready", "done"])
+        ready = ev[0]
+        self.assertGreater(ready["xh"], 0)
+        self.assertEqual(ready["step_ms"], 5)
+        chunks = [e for e in ev if e["t"] == "chunk"]
+        self.assertEqual([c["chunk"] for c in chunks], [0, 1])
+        self.assertTrue(len([e for e in ev if e["t"] == "pts"]) >= 2)
+        # ink arrives before the end: a points line comes before the last chunk's end record
+        self.assertEqual(ev.index(chunks[0]) > 1, True)
+        line = json.loads(self.gen(drafts=1, seed=5).stdout.splitlines()[0])
+        n = sum(len(e["x"]) for e in ev if e["t"] == "pts")
+        self.assertEqual(ev[-1]["points"], n)
+        npts = sum(len(s) for s in line["strokes"])
+        self.assertEqual(n, npts)
+        # the same points, the same pen lifts: em x = (x - xmin + cursor) * xh, y = 1 - y * xh
+        xh, gap = ready["xh"], ready["gap"]
+        flat = [p for s in line["strokes"] for p in s]
+        i, cursor = 0, 0.0
+        ends = []
+        for c in chunks:
+            pts = [e for e in ev if e["t"] == "pts" and e["chunk"] == c["chunk"]]
+            for e in pts:
+                for x, y, en in zip(e["x"], e["y"], e["end"]):
+                    self.assertAlmostEqual(flat[i][0], (x - c["xmin"] + cursor) * xh, places=4)
+                    self.assertAlmostEqual(flat[i][1], 1.0 - y * xh, places=4)
+                    ends.append(en)
+                    i += 1
+            cursor += c["xmax"] - c["xmin"] + gap
+        self.assertEqual(sum(ends), len(line["strokes"]))
+        # any thread count gives the same ink
+        _, ev4 = self.stream("--threads", "4")
+        key = lambda evs: [(e["x"], e["y"], e["end"]) for e in evs if e["t"] == "pts"]
+        flat1 = [v for e in key(ev) for v in zip(*e)]
+        flat4 = [v for e in key(ev4) for v in zip(*e)]
+        self.assertEqual(flat1, flat4)
+
+    def test_stream_refusals(self):
+        p, ev = self.stream(text="caf\u00e9", ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(ev[-1]["t"], "error")
+        self.assertIn("U+00E9", ev[-1]["why"])
+        for extra in (["--bench"], ["--drafts", "2"]):
+            self.assertEqual(self.stream(*extra, ok=False)[0].returncode, 2)
+
+    def test_serve_a_new_request_stops_the_running_one(self):
+        """--serve: one process, the style worked out once; `write` starts, a later `write` or `cancel` stops it"""
+        p = subprocess.Popen([BIN, "generate", "--model", str(self.model), "--style", str(self.refs), "--serve", "--seed", "5"],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.addCleanup(lambda: (p.kill(), p.wait(), p.stdout.close()))
+        self.assertEqual(json.loads(p.stdout.readline())["t"], "ready")
+        long = "hello world " * 150
+        p.stdin.write("write\ta1\t%s\n" % long.strip())
+        p.stdin.flush()
+        first = json.loads(p.stdout.readline())
+        self.assertEqual((first["t"], first["id"]), ("pts", "a1"))
+        p.stdin.write("write\ta2\tgood day\n")
+        p.stdin.flush()
+        seen = []
+        for line in p.stdout:
+            e = json.loads(line)
+            seen.append((e["t"], e["id"]))
+            if e["t"] == "done" and e["id"] == "a2":
+                break
+        self.assertIn(("stopped", "a1"), seen)
+        a1_after = seen[seen.index(("stopped", "a1")) + 1:]
+        self.assertTrue(all(i == "a2" for _, i in a1_after))     # nothing of the old text after it stopped
+        p.stdin.write("write\ta3\t%s\n" % long.strip())
+        p.stdin.write("cancel\n")
+        p.stdin.flush()
+        p.stdin.close()
+        rest = [json.loads(l) for l in p.stdout]
+        self.assertTrue(all(e["id"] == "a3" for e in rest))
+        self.assertEqual(p.wait(timeout=20), 0)
+
     def test_not_a_recognizer(self):
         p = subprocess.run([BIN, "model", "check", str(self.model)], capture_output=True, text=True)
         self.assertEqual(p.returncode, 1)

@@ -12,6 +12,7 @@
 #include "genal.h"
 #include "genq.h"
 #include "genread.h"
+#include "kit.h"
 #include "model.h"
 #include "store.h"
 
@@ -27,7 +28,8 @@ static void usage(void)
 	fputs("usage: glassine-handwriting generate --model DIR|FILE --style REFS.jsonl --text TEXT\n"
 	      "           [--drafts N] [--seed S] [--first N] [--threads N] [--lang LANG] [--xh EM] [--baseline EM]\n"
 	      "           [--bias B] [--adv P] [--pen P] [--stats FILE]\n"
-	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--drop-rejected] [--score-cut X] [--steady PULL] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n", stderr);
+	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--drop-rejected] [--score-cut X] [--steady PULL] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n"
+	      "       glassine-handwriting generate [--model DIR|FILE] --own [--lang LANG] (--stream --text TEXT | --serve) [--group N] [--threads N] [--seed S]\n", stderr);
 }
 
 /* the draft as a sample line (docs/samples.md): em units, the model's unit the x-height xh em, the baseline `base` em down */
@@ -132,8 +134,8 @@ static char *model_path(const char *m)
 int hw_gen_cli(int argc, char **argv)
 {
 	const char *model = NULL, *refs = NULL, *text = NULL, *lang = "en", *tracef = NULL, *qtracef = NULL, *statsf = NULL;
-	int raw = 0, drafts_set = 0;
-	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL };
+	int raw = 0, drafts_set = 0, stream = 0, serve = 0, own = 0, group = 0;
+	struct hw_gen_opts o = { 1, 0, 0, 1, -1, -1, -1, 0, NULL, NULL, NULL, NULL, NULL, 0 };
 	double xh = 0, base = 1.0;      /* xh 0: the writer's own, measured on the reference ink */
 	int bench = 0, reps = 3;
 	const char *recf = NULL;
@@ -151,6 +153,10 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--stats") && v) statsf = argv[++i];
 		else if (!strcmp(a, "--qtrace") && v) qtracef = argv[++i];
 		else if (!strcmp(a, "--raw")) raw = 1;
+		else if (!strcmp(a, "--stream")) stream = 1;
+		else if (!strcmp(a, "--serve")) serve = 1;
+		else if (!strcmp(a, "--own")) own = 1;
+		else if (!strcmp(a, "--group") && v) group = atoi(argv[++i]);
 		else if (!strcmp(a, "--seed") && v) o.seed = strtoull(argv[++i], NULL, 10);
 		else if (!strcmp(a, "--first") && v) o.first = atoi(argv[++i]);
 		else if (!strcmp(a, "--threads") && v) o.threads = atoi(argv[++i]);
@@ -174,8 +180,12 @@ int hw_gen_cli(int argc, char **argv)
 		}
 		else { usage(); return 2; }
 	}
+	if (stream || serve) raw = 1;
+	char gdir[4200];
+	if (own && !model) { hw_kit_generator_dir(gdir, sizeof gdir); model = gdir; }
 	if (!raw && !drafts_set) o.drafts = HW_GENQ_DRAFTS;
-	if (!model || !refs || !text || o.drafts < 1 || o.drafts > 4096 || o.first < 0 || xh < 0 || reps < 1 || strlen(lang) > 30) {
+	if (!model || (!refs && !own) || (refs && own) || (!text && !serve) || (stream && serve) || ((stream || serve) && (bench || o.drafts != 1)) ||
+	    (own && !(stream || serve)) || o.drafts < 1 || o.drafts > 4096 || o.first < 0 || xh < 0 || reps < 1 || strlen(lang) > 30) {
 		usage();
 		return 2;
 	}
@@ -206,13 +216,25 @@ int hw_gen_cli(int argc, char **argv)
 		return 1;
 	}
 	free(mp);
-	FILE *f = strcmp(refs, "-") ? fopen(refs, "re") : stdin;
-	if (!f) { fprintf(stderr, "glassine-handwriting: %s: %s\n", refs, strerror(errno)); hw_gen_free(g); return 1; }
+	FILE *f = NULL;
 	struct hw_sample *ss = NULL;
 	size_t ns = 0, cap = 0, lineno = 0;
 	char *line = NULL;
 	size_t lcap = 0;
 	int rc = 1;
+	if (own) {
+		/* the person's own samples, as the kit chooses them (the app's Generator option): never written anywhere */
+		char why[64];
+		if (hw_kit_style_ink(lang, &ss, &ns, why, sizeof why)) {
+			if (serve || stream) printf("{\"t\":\"error\",\"id\":\"0\",\"why\":\"%s\"}\n", why);
+			fprintf(stderr, "glassine-handwriting: the style: %s\n", why);
+			hw_gen_free(g);
+			return 1;
+		}
+		goto have;
+	}
+	f = strcmp(refs, "-") ? fopen(refs, "re") : stdin;
+	if (!f) { fprintf(stderr, "glassine-handwriting: %s: %s\n", refs, strerror(errno)); hw_gen_free(g); return 1; }
 	while (getline(&line, &lcap, f) > 0) {
 		lineno++;
 		if (!line[strspn(line, " \t\r\n")]) continue;
@@ -233,10 +255,17 @@ int hw_gen_cli(int argc, char **argv)
 	}
 	if (f != stdin) fclose(f);
 	f = NULL;
+have:;
 	double t0 = now_s();
 	struct hw_gen_style st;
 	if (hw_gen_style(g, ss, ns, &st, err, sizeof err)) { fprintf(stderr, "glassine-handwriting: style: %s\n", err); goto out; }
 	double t_style = now_s() - t0;
+	if (stream || serve) {
+		o.drafts = 1;
+		o.group = group;
+		rc = stream ? hw_gen_stream_once(g, &st, text, &o, xh) : hw_gen_stream_serve(g, &st, &o, xh);
+		goto out;
+	}
 	struct tr tr = { NULL };
 	if (tracef) {
 		tr.f = fopen(tracef, "we");
