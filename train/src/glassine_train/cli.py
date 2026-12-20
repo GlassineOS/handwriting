@@ -604,7 +604,7 @@ def cmd_brushset(a):
 def cmd_personset(a):
     """A person's split as ink sets for training (realink.py), private."""
     from .realink import write_person
-    r = write_person(Path(a.split), Path(a.out), a.copies, a.seed)
+    r = write_person(Path(a.split), Path(a.out), a.copies, a.seed, spans_file=Path(a.spans_file) if a.spans_file else None)
     print(json.dumps({p: {k: r[p][k] for k in ("lines", "points", "samples")} for p in r}, indent=1))
 
 
@@ -1214,6 +1214,7 @@ def main(argv=None):
     ps.add_argument("--out", required=True, help="a PRIVATE directory (made 0700)")
     ps.add_argument("--copies", type=int, default=6, help="copies per sample, new drawings after the first")
     ps.add_argument("--seed", type=int, default=5)
+    ps.add_argument("--spans-file", help="jsonl of {key, spans}: the letters' strokes found by where the ink lies; replaces the stored spans")
     re_ = sub.add_parser("realeval", help="real held-back ink through the recognizer program")
     re_.add_argument("--run", default="")
     re_.add_argument("--ckpt", default="best.pt")
