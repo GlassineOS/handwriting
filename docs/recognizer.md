@@ -907,7 +907,12 @@ lock (`flock`, exclusive) every writer holds; files are replaced through `NAME.t
 Nothing in it leaves the device except by export or a donation the person writes out.
 
 - `samples.jsonl`: one sample per line, sample format v1. The recognizer stores `spans` from its
-  own alignment (`spans_source` `inferred`) and times starting at 0. Samples are appended; a
+  own alignment (`spans_source` `inferred`) and times starting at 0. The alignment follows the
+  order of writing, so a dot or a bar made after later letters would sit with the letter written
+  last before it; before a sample is stored its spans are put right by where the ink lies, by
+  the letter model's rules (The letter model and the font: a late short stroke to the character
+  it lies across or over, a neighbour's stroke out of a mark's span), so they don't depend on
+  the order the person wrote in. Samples are appended; a
   deleted one is cut off the end of the file or, when other samples follow it, overwritten with
   spaces where it is (a line of spaces is no sample), and the file is written anew without those
   once they are a quarter of it. A line that is not a whole JSON object (zero bytes or a line cut

@@ -1038,6 +1038,12 @@ static char *make_sample(struct hw_lang *l, const struct session *s, const char 
 	smp.spans = calloc((size_t)nc + 1, sizeof *smp.spans);
 	smp.nspans = (size_t)nc;
 	for (long k = 0; smp.spans && k < nc; k++) smp.spans[k] = cp[k] == ' ' ? NULL : hw_span_strokes(&r, cs, (size_t)nc, (size_t)k);
+	/* the alignment follows the order of writing, so a dot or a bar made after later letters
+	 * lands on the letter written last before it; put it where its ink lies (the letter
+	 * model's rules, hw_letters_place), so the stored spans don't depend on the order */
+	int whole = smp.spans != NULL;
+	for (long k = 0; whole && k < nc; k++) if (cp[k] != ' ' && !smp.spans[k]) whole = 0;
+	if (whole) hw_letters_place(s->ink, s->n, s->area.set ? s->area.line : 0, cp, (size_t)nc, smp.spans);
 	line = sample_line(&smp, s);
 	for (long k = 0; smp.spans && k < nc; k++) free(smp.spans[k]);
 	free(smp.spans);
