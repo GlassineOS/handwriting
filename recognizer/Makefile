@@ -33,6 +33,9 @@ $(OUT)/glassine-handwriting: src/glassine-handwriting.c $(OBJ) $(HDR)
 $(OUT)/test-engine: tests/test-engine.c $(OBJ) $(HDR)
 	$(CC) $(CFLAGS) $(XCFLAGS) -o $@ tests/test-engine.c $(OBJ) $(LIBS)
 
+$(OUT)/test-place: tests/test-place.c $(OBJ) $(HDR)
+	$(CC) $(CFLAGS) $(XCFLAGS) -o $@ tests/test-place.c $(OBJ) $(LIBS)
+
 $(OUT)/test-genal: tests/test-genal.c $(OBJ) $(HDR)
 	$(CC) $(CFLAGS) $(XCFLAGS) -o $@ tests/test-genal.c $(OBJ) $(LIBS)
 
@@ -46,7 +49,8 @@ $(OUT)/test-gen2: tests/test-gen2.c $(OBJ) $(HDR)
 	$(CC) $(CFLAGS) $(XCFLAGS) -o $@ tests/test-gen2.c $(OBJ) $(LIBS)
 
 # unit tests, the trainer's features and characters as they are now, the contract
-check: $(OUT)/test-engine $(OUT)/test-gen $(OUT)/test-gen2 $(OUT)/test-genq $(OUT)/test-genal $(OUT)/glassine-handwriting
+check: $(OUT)/test-place $(OUT)/test-engine $(OUT)/test-gen $(OUT)/test-gen2 $(OUT)/test-genq $(OUT)/test-genal $(OUT)/glassine-handwriting
+	$(OUT)/test-place
 	$(OUT)/test-engine tests/data
 	$(PY) tests/mkgen.py $(OUT)/gen-tiny.ghg --seed 7 --scale 2.0
 	$(PY) tests/mkrefs.py $(OUT)/gen-refs.jsonl --lines 4 --seed 2

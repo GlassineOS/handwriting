@@ -1832,7 +1832,8 @@ static int has_above(unsigned c)
  * late dot often is */
 static int dotted(unsigned c) { return c == 'i' || c == 'j' || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7); }
 
-static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps, int *cnt)
+/* a stroke up to this long is a mark (a dot, a short bar) */
+static double small_of(const struct hw_sample *s)
 {
 	double small;
 	if (s->area.set && s->area.line > 0) small = 0.4 * s->area.line;
@@ -1842,6 +1843,12 @@ static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps,
 		small = 0.5 * median(ls.v, ls.n, 0);
 		free(ls.v);
 	}
+	return small;
+}
+
+static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps, int *cnt)
+{
+	double small = small_of(s);
 	if (small <= 0) return;
 	double line = s->area.set && s->area.line > 0 ? s->area.line : 0;
 	for (size_t j = 0; j < s->nstrokes; j++) {
@@ -1911,6 +1918,156 @@ static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps,
 	}
 }
 
+/* Strokes by the region they lie in. The alignment gives each character a stretch of the ink
+ * in the order of writing and cuts between two characters where it saw the change, so a letter
+ * written with several strokes can be cut short (a "#" whose two bars were written after its
+ * stems: the bars go to the character that follows), whatever the size of the strokes. Of two
+ * neighbouring characters whose strokes are each one character's alone (joined writing, a stroke
+ * across both, stays as it is), the strokes that overlap along the line form blobs. When a blob
+ * holds strokes of both, or the blobs of the right character lie left of those of the left one,
+ * the alignment contradicts where the ink is: the blobs go to the two characters left to right,
+ * cut where the fewest strokes change character. Nothing moves when the ink is as the alignment
+ * has it, when the two have fewer than two blobs (letters written into each other), or when a
+ * character would keep less than half of its strokes. */
+static int blob_of(const double *lo, const double *hi, size_t ns, int *root)
+{
+	int *uf = malloc(ns * sizeof *uf);
+	if (!uf) return -1;
+	for (size_t a = 0; a < ns; a++) uf[a] = (int)a;
+	for (size_t a = 0; a < ns; a++)
+		for (size_t b = a + 1; b < ns; b++) {
+			double ov = fmin(hi[a], hi[b]) - fmax(lo[a], lo[b]), nar = fmin(hi[a] - lo[a], hi[b] - lo[b]);
+			if (ov < 0 || ov < 0.5 * nar) continue;
+			int ra = (int)a, rb = (int)b;
+			while (uf[ra] != ra) ra = uf[ra];
+			while (uf[rb] != rb) rb = uf[rb];
+			if (ra != rb) uf[rb > ra ? rb : ra] = rb > ra ? ra : rb;
+		}
+	for (size_t a = 0; a < ns; a++) {
+		int r = (int)a;
+		while (uf[r] != r) r = uf[r];
+		root[a] = r;
+	}
+	free(uf);
+	return 0;
+}
+
+static void regional_pair(struct hw_sample *s, int *sa, int *sb, const int *cnt, double small)
+{
+	size_t na = 0, nb = 0, ns, ma = 0, mb = 0;
+	while (sa[na] >= 0) na++;
+	while (sb[nb] >= 0) nb++;
+	if (!na || !nb) return;
+	/* dots (a stroke under 0.1 of a line) are put by delayed_strokes: left out here, and left where they are */
+	int *mk = malloc((na + nb + 1) * sizeof *mk);
+	if (!mk) return;
+	for (size_t a = 0; a < na + nb; a++) {
+		int j = a < na ? sa[a] : sb[a - na];
+		if ((size_t)j < s->nstrokes && s->strokes[j].n && stroke_len(&s->strokes[j]) <= small) mk[a] = 1;
+		else mk[a] = 0;
+		if (mk[a]) { if (a < na) ma++; else mb++; }
+	}
+	ns = na + nb - ma - mb;
+	int *st = malloc((ns + 1) * sizeof *st), *side = malloc((ns + 1) * sizeof *side), *root = malloc((ns + 1) * sizeof *root);
+	double *lo = malloc((ns + 1) * sizeof *lo), *hi = malloc((ns + 1) * sizeof *hi);
+	if (!st || !side || !root || !lo || !hi) goto out;
+	if (ns - 0 < 2 || na - ma < 1 || nb - mb < 1) goto out;
+	size_t q = 0;
+	for (size_t a0 = 0; a0 < na + nb; a0++) {
+		if (mk[a0]) continue;
+		size_t a = q++;
+		int j = a0 < na ? sa[a0] : sb[a0 - na];
+		if ((size_t)j >= s->nstrokes || cnt[j] != 1 || !s->strokes[j].n) goto out;
+		double b[4] = { INFINITY, INFINITY, -INFINITY, -INFINITY };
+		ink_box(&s->strokes[j], b);
+		st[a] = j; side[a] = a0 < na ? 0 : 1; lo[a] = b[0]; hi[a] = b[2];
+	}
+	if (blob_of(lo, hi, ns, root)) goto out;
+	/* the blobs by their centre, left to right */
+	int *ord = malloc(ns * sizeof *ord);
+	double *bx = malloc(ns * sizeof *bx);
+	if (!ord || !bx) { free(ord); free(bx); goto out; }
+	size_t m = 0;
+	for (size_t a = 0; a < ns; a++) {
+		if (root[a] != (int)a) continue;
+		double a0 = INFINITY, a1 = -INFINITY;
+		for (size_t c = 0; c < ns; c++) if (root[c] == (int)a) { a0 = fmin(a0, lo[c]); a1 = fmax(a1, hi[c]); }
+		size_t w = m++;
+		while (w > 0 && bx[w - 1] > (a0 + a1) / 2) { bx[w] = bx[w - 1]; ord[w] = ord[w - 1]; w--; }
+		bx[w] = (a0 + a1) / 2; ord[w] = (int)a;
+	}
+	if (m >= 2) {
+		/* is the alignment as the ink lies: every blob one character's, the first character's blobs first */
+		int valid = 1, seen_b = 0;
+		for (size_t u = 0; u < m && valid; u++) {
+			int has0 = 0, has1 = 0;
+			for (size_t a = 0; a < ns; a++) if (root[a] == ord[u]) { if (side[a]) has1 = 1; else has0 = 1; }
+			if (has0 && has1) valid = 0;
+			else if (has1) seen_b = 1;
+			else if (seen_b) valid = 0;
+		}
+		if (!valid) {
+			size_t bt = 0;
+			double bc = INFINITY;
+			for (size_t t = 1; t < m; t++) {      /* the first t blobs to the first character */
+				double c = 0;
+				for (size_t a = 0; a < ns; a++) {
+					size_t u = 0;
+					while (ord[u] != root[a]) u++;
+					c += (u < t ? 0 : 1) != side[a];
+				}
+				if (c < bc - 1e-9) { bc = c; bt = t; }
+			}
+			int keep0 = 0, keep1 = 0;
+			for (size_t a = 0; a < ns; a++) {
+				size_t u = 0;
+				while (ord[u] != root[a]) u++;
+				int to = u < bt ? 0 : 1;
+				if (to == side[a]) { if (to) keep1++; else keep0++; }
+			}
+			if (bt && 2 * keep0 >= (int)(na - ma) && 2 * keep1 >= (int)(nb - mb) && keep0 && keep1) {
+				int *x0 = malloc((na + nb + 1) * sizeof *x0), *x1 = malloc((na + nb + 1) * sizeof *x1);
+				if (x0 && x1) {
+					size_t n0 = 0, n1 = 0;
+					for (size_t a0 = 0; a0 < na + nb; a0++)      /* the marks stay where they are */
+						if (mk[a0]) { if (a0 < na) x0[n0++] = sa[a0]; else x1[n1++] = sb[a0 - na]; }
+					for (size_t a = 0; a < ns; a++) {
+						size_t u = 0;
+						while (ord[u] != root[a]) u++;
+						if (u < bt) x0[n0++] = st[a]; else x1[n1++] = st[a];
+					}
+					qsort(x0, n0, sizeof *x0, cmp_uint);
+					qsort(x1, n1, sizeof *x1, cmp_uint);
+					memcpy(sa, x0, n0 * sizeof *x0); sa[n0] = -1;
+					memcpy(sb, x1, n1 * sizeof *x1); sb[n1] = -1;
+				}
+				free(x0); free(x1);
+			}
+		}
+	}
+	free(ord); free(bx);
+out:
+	free(st); free(side); free(root); free(lo); free(hi); free(mk);
+}
+
+static void regional_strokes(struct hw_sample *s, size_t nc, const unsigned *cps, const int *cnt)
+{
+	double small = 0.25 * small_of(s);
+	for (size_t k = 0; k + 1 < nc && k + 1 < s->nspans; k++) {
+		if (cps[k] == ' ' || cps[k + 1] == ' ' || !s->spans[k] || !s->spans[k + 1]) continue;
+		size_t na = 0, nb = 0;
+		while (s->spans[k][na] >= 0) na++;
+		while (s->spans[k + 1][nb] >= 0) nb++;
+		/* room for the strokes of both in each */
+		int *a = realloc(s->spans[k], (na + nb + 1) * sizeof *a);
+		if (!a) continue;
+		s->spans[k] = a;
+		int *b = realloc(s->spans[k + 1], (na + nb + 1) * sizeof *b);
+		if (!b) continue;
+		s->spans[k + 1] = b;
+		regional_pair(s, a, b, cnt, small);
+	}
+}
 
 int hw_letters_place(const struct hw_ink *ink, size_t n, double line, const unsigned *cps, size_t nc, int **spans)
 {
@@ -1928,6 +2085,7 @@ int hw_letters_place(const struct hw_ink *ink, size_t n, double line, const unsi
 		for (int *p = spans[k]; p && *p >= 0; p++) if ((size_t)*p < n) cnt[*p]++;
 	spilled_strokes(&s, nc, cps, cnt);
 	delayed_strokes(&s, nc, cps, cnt);
+	regional_strokes(&s, nc, cps, cnt);
 	free(cnt);
 	return 0;
 }
