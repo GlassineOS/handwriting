@@ -429,6 +429,28 @@ uv run glassine-train writerseval BRUSH --split PRIVATE/brush5/split.json --part
   the writing box, log-uniform: the letters' size against the line varies as the
   generator's does) and pauses (lognormal around 0.11 s: the dataset has no times); dev and
   test at the box's own line, as `writerseval` reads them.
+- **BRUSH's stroke order** (`brushset --order humanized`, `reorder.py`). The dataset lost the
+  order its writers drew in (its paper's appendix B: a stroke lying wholly left of another
+  is put first), and with it the pen's return to an earlier letter: under 1 % of its
+  detached marks come after a later letter, where real order has about half of the i and j
+  dots and a third of the bars made after later letters of the word (UNIPEN's words, by
+  donor). Measured with one label-free rule on lower-case words (a stroke is late when its
+  centre lies 0.5 x-heights or more left of the ink drawn before it): dots late UNIPEN 48 %,
+  BRUSH as stored 14 %, humanized 48 %; of the late dots at the word's end 91 / 33 / 88 %;
+  bars late at the word's end 26 / 9 / 25 %; other strokes late 2.0 / 2.2 / 2.3 %; late
+  strokes at a word's end left to right 15 / 93 / 23 %. The order inside a letter (a t's
+  bar before or after its stem) was not lost and is kept: first strokes flat in BRUSH are
+  between UJIpenchars2's and UNIPEN's isolated letters. `humanized` takes a detached mark
+  of a letter that is not in its word's last run and, by the writer's habit, defers it to
+  the word's end (else after the next run), several at one place mostly right to left;
+  joined runs and everything else keep their place, no point moves, the pen's travel
+  follows the new order. A writer's habit is drawn once per `--order-seed` from
+  distributions fitted to UNIPEN's donors (aggregate numbers only, in `reorder.PROFILE`), so
+  writers differ and each is consistent; every training copy of a line is ordered anew.
+  Read as it is stored and humanized, the BRUSH dev writers cost model 8 1.2 points of
+  character error (95 % interval 0.8 to 1.5) once their marks are deferred, while UNIPEN's
+  and a person's real-order ink read worse, not better, in BRUSH's order: the models read
+  real order but never saw it in BRUSH's hands.
 - **The person's samples** (`personset`): the split's training sessions (its test session
   never; `real` keeps the earlier test ids), prompted, in `CHARS4`, with their writing area;
   copies after the first are new drawings (`real.ink_augment`). A guest writer's store is

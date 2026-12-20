@@ -198,8 +198,11 @@ def brush_split(path: Path, seed: int, test_writers: float, dev_writers: float, 
 
 def write_brush(path: Path, out: Path, seed: int = 5, copies: int = 4, line_scale: tuple = (0.7, 2.5),
                 pause: float = brush.PAUSE, pause_sigma: float = 0.35, test_writers: float = 0.2,
-                dev_writers: float = 0.05, held_texts: float = 0.2, alphabet: str | None = None) -> dict:
-    """out/train (copies per line), out/dev (one copy, line_scale 1) and out/split.json."""
+                dev_writers: float = 0.05, held_texts: float = 0.2, alphabet: str | None = None,
+                order: str = "stored", order_seed: int = 0) -> dict:
+    """out/train (copies per line), out/dev (one copy, line_scale 1) and out/split.json.
+    order: "stored" (the dataset's own, which lost the writers' order) or "humanized" (reorder.py:
+    marks deferred by a habit drawn per writer and order_seed; every copy of a line drawn anew)."""
     from .lines import CHARS4
     alphabet = alphabet or CHARS4
     private_dir(out)
@@ -208,13 +211,30 @@ def write_brush(path: Path, out: Path, seed: int = 5, copies: int = 4, line_scal
     os.chmod(out / "split.json", 0o600)
     rng = np.random.default_rng(seed)
     meta_common = {"source": "brush", "alphabet": alphabet, "seed": seed, "line_scale": list(line_scale),
-                   "pause": pause, "pause_sigma": pause_sigma}
+                   "pause": pause, "pause_sigma": pause_sigma, "order": order}
+    if order not in ("stored", "humanized"):
+        raise ValueError(f"order {order!r}: stored or humanized")
+    if order == "humanized":
+        from . import reorder
+        meta_common.update(order_seed=order_seed, order_profile=reorder.PROFILE)
+        order_stats: dict = {}
     res = {"counts": rec["counts"]}
     for part, n_copies in (("train", copies), ("dev", 1)):
         lines = by[part]
         samples = []
+        if order == "humanized":
+            # the writer's x-height in the dataset's pixels (the order needs it to tell a dot); the
+            # stored order serves, as the measure reads the letters' spans, not their order
+            per: dict = {}
+            for ln in lines:
+                per.setdefault(ln.writer, []).append(brush_ink(ln, 1.0, pause))
+            xh_px = {w: _median_xh(v) * brush.BOX_H for w, v in per.items()}
+            habits = {w: reorder.habit(f"brush:{w}", order_seed) for w in per}
         for c in range(n_copies):
             for ln in lines:
+                if order == "humanized" and xh_px.get(ln.writer, 0) > 0:
+                    r = np.random.default_rng([order_seed, c, int(ln.writer), int(ln.drawing)])
+                    ln = reorder.humanize(ln, xh_px[ln.writer], habits[ln.writer], r, order_stats)
                 if part == "train":
                     sc = float(np.exp(rng.uniform(np.log(line_scale[0]), np.log(line_scale[1]))))
                     pz = float(pause * rng.lognormal(0, pause_sigma))
@@ -234,6 +254,8 @@ def write_brush(path: Path, out: Path, seed: int = 5, copies: int = 4, line_scal
             s["xh"] = xh.get(s["writer"]) or fallback
             w.add(s, "brush", seed * 1_000_003 + i)
         res[part] = w.close({**meta_common, "copies": n_copies, "writers": len(xh)})
+    if order == "humanized":
+        res["order_stats"] = order_stats
     return res
 
 
