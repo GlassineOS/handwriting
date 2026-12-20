@@ -259,8 +259,16 @@ def write_brush(path: Path, out: Path, seed: int = 5, copies: int = 4, line_scal
     return res
 
 
-def write_person(split: Path, out: Path, copies: int = 6, seed: int = 5, alphabet: str | None = None) -> dict:
-    """out/train (copies per sample) and out/dev from a person's split (module docstring)."""
+def sample_key(s: dict) -> str:
+    """The key of a sample in a spans file: its id, else text|strokes|first x."""
+    return s.get("id") or f'{s["text"]}|{len(s["strokes"])}|{s["strokes"][0][0][0]}'
+
+
+def write_person(split: Path, out: Path, copies: int = 6, seed: int = 5, alphabet: str | None = None,
+                 spans_file: Path | None = None) -> dict:
+    """out/train (copies per sample) and out/dev from a person's split (module docstring).
+    spans_file: lines of {"key": sample_key, "spans": [...]}, the letters' strokes by where the ink
+    lies (not by the order it was written in); every sample used must be in it, and its spans replace the stored ones."""
     from .lines import CHARS4
     from .real import ink_augment, load_split, reference, strokes_of
     alphabet = alphabet or CHARS4
@@ -270,6 +278,13 @@ def write_person(split: Path, out: Path, copies: int = 6, seed: int = 5, alphabe
         raise SystemExit(f"{split}: not a split of the person's own store (a guest's samples are "
                          "evaluation only; the split must record its store, glassine-train real)")
     sp = load_split(split)
+    geo = None
+    if spans_file is not None:
+        geo = {}
+        for ln in Path(spans_file).read_text().splitlines():
+            if ln:
+                o = json.loads(ln)
+                geo[o["key"]] = o["spans"]
     private_dir(out)
     rng = np.random.default_rng(seed)
     res = {}
@@ -285,7 +300,12 @@ def write_person(split: Path, out: Path, copies: int = 6, seed: int = 5, alphabe
                 continue
             k = 1.0 / ar["line"]
             ref = reference(s, None)
-            base.append({"text": s["text"], "spans": s["spans"], "writer": "person", "line": 1.0,
+            spans = s["spans"]
+            if geo is not None:
+                spans = geo.get(sample_key(s))
+                if spans is None or len(spans) != len(s["text"]):
+                    raise SystemExit(f"{split}: a sample of the {part} part has no usable entry in the spans file")
+            base.append({"text": s["text"], "spans": spans, "writer": "person", "line": 1.0,
                          "base": ref["base"] * k, "strokes": [np.c_[q[:, :2] * k, q[:, 2]] for q in st]})
         xh = _median_xh(base) or 0.2
         w = Writer(private_dir(out / part))

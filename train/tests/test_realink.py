@@ -90,3 +90,28 @@ def test_person_set_from_the_persons_split_only(tmp_path):
     prepare(guest, tmp_path / "gsplit")
     with pytest.raises(SystemExit):
         realink.write_person(tmp_path / "gsplit", tmp_path / "gout")
+
+
+def test_person_set_with_a_spans_file(tmp_path):
+    store = tmp_path / "handwriting"
+    store.mkdir()
+    times = [i * 10 for i in range(100)] + [5000 + i * 10 for i in range(20)]
+    _store(store, times, ["word%d" % i for i in range(120)])
+    prepare(store, tmp_path / "split")
+    base = realink.write_person(tmp_path / "split", tmp_path / "out0", copies=1)
+    st0 = InkStore(tmp_path / "out0" / "train")
+    # a spans file that gives every sample the same spans, reversed in the first letter: the set takes them
+    from glassine_train.real import load_split
+    lines = []
+    for s in load_split(tmp_path / "split")["train"] + load_split(tmp_path / "split")["dev"]:
+        sp = [list(x) for x in s["spans"]]
+        sp[0] = sp[-1]
+        lines.append(json.dumps({"key": realink.sample_key(s), "spans": sp}))
+    f = tmp_path / "spans.jsonl"
+    f.write_text("\n".join(lines) + "\n")
+    realink.write_person(tmp_path / "split", tmp_path / "out1", copies=1, spans_file=f)
+    st1 = InkStore(tmp_path / "out1" / "train")
+    assert len(st1) == len(st0) and st1.rows[0]["spans"][0] == st0.rows[0]["spans"][-1]
+    f.write_text("")  # a sample without an entry is an error
+    with pytest.raises(SystemExit):
+        realink.write_person(tmp_path / "split", tmp_path / "out2", copies=1, spans_file=f)
