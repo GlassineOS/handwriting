@@ -1850,6 +1850,14 @@ static int typical_strokes(unsigned cp)
 	return 1;
 }
 
+/* The most strokes a character plausibly has (a receiver never goes past it): two more than the usual count for a
+ * multi-stroke character, one more for a single-stroke one (a joined letter with a lifted pen). */
+static int max_strokes(unsigned cp)
+{
+	int t = typical_strokes(cp);
+	return t >= 2 ? t + 2 : t + 1;
+}
+
 /* a character whose bar crosses or touches its own stem or body: that bar belongs to it */
 static int bar_char(unsigned cp)
 {
@@ -1969,7 +1977,7 @@ static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps,
 			if (nown == 1 && cnt[j] == 1) {
 				while (s->spans[best] && s->spans[best][nrecv] >= 0) nrecv++;
 				while (s->spans[own_k][ndon] >= 0) ndon++;
-				if (nrecv >= typical_strokes(cps[best]) || ndon <= typical_strokes(cps[own_k])) blocked = 1;
+				if (nrecv >= max_strokes(cps[best]) || ndon <= typical_strokes(cps[own_k])) blocked = 1;
 			}
 			if (blocked) continue;
 		}
@@ -2110,13 +2118,13 @@ static void regional_pair(struct hw_sample *s, int *sa, int *sb, const int *cnt,
 					 * has, from one that has more, and never a bar or diagonal stroke of the letter itself */
 					int line_ok = s->area.set && s->area.line > 0;
 					double line = line_ok ? s->area.line : 10 * small;
-					int c0 = (int)na, c1 = (int)nb, ta = typical_strokes(cpa), tb = typical_strokes(cpb);
+					int c0 = (int)na, c1 = (int)nb, ta = typical_strokes(cpa), tb = typical_strokes(cpb), ma = max_strokes(cpa), mb = max_strokes(cpb);
 					for (size_t a = 0; a < ns; a++) {
 						size_t u = 0;
 						while (ord[u] != root[a]) u++;
 						int to = u < bt ? 0 : 1;
 						if (to != side[a]) {
-							int ok = to ? (c1 < tb && c0 > ta) : (c0 < ta && c1 > tb);
+							int ok = to ? (c1 < mb && c0 > ta) : (c0 < ma && c1 > tb);
 							if (ok) ok = side[a] ? may_leave(s, cpb, sb, nb, st[a], line) : may_leave(s, cpa, sa, na, st[a], line);
 							if (ok) { if (to) { c1++; c0--; } else { c0++; c1--; } }
 							else to = side[a];
