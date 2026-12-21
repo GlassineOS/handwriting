@@ -102,6 +102,67 @@ int main(void)
 	hw_letters_place(J.s, 7, 40, ahf, 3, sp3);
 	CHECK(count(sp3, 0) == 1 && has(sp3, 0, 0), "the a stays");
 	CHECK(count(sp3, 1) == 4 && count(sp3, 2) == 2, "# 4 strokes, 4 two: %d %d", count(sp3, 1), count(sp3, 2));
+	/* a bar that reaches over the neighbour stays with the letter it crosses (not a late stroke of the next one):
+	 * "th", the t's bar written to the right so that its tip lies over the h */
+	struct ink TH = { .n = 0 };
+	add(&TH, 2, (double[]){ 6, 10, 6, 50 });                       /* t stem */
+	add(&TH, 2, (double[]){ -2, 26, 14, 26 });                     /* t bar, short, tip beside the h */
+	add(&TH, 2, (double[]){ 18, 10, 18, 50 });                     /* h stem */
+	add(&TH, 4, (double[]){ 18, 30, 26, 26, 34, 32, 34, 50 });     /* h arch */
+	const unsigned th[2] = { 't', 'h' };
+	int **sth = mkspans(2, (int[]){ 0, 1, -1, 2, 3, -1 });
+	hw_letters_place(TH.s, 4, 40, th, 2, sth);
+	CHECK(count(sth, 0) == 2 && has(sth, 0, 1) && count(sth, 1) == 2, "th: the t keeps its bar: %d %d", count(sth, 0), count(sth, 1));
+	/* the same, the alignment having cut the bar to the h (the t is short, the h has more than one): it goes back */
+	int **sth2 = mkspans(2, (int[]){ 0, -1, 1, 2, 3, -1 });
+	hw_letters_place(TH.s, 4, 40, th, 2, sth2);
+	CHECK(has(sth2, 0, 1) && count(sth2, 0) == 2 && count(sth2, 1) == 2, "th: the bar goes back to the t: %d %d", count(sth2, 0), count(sth2, 1));
+	/* "ft": the f's bar reaches over the t's stem; the f has stem and bar, the t two strokes: nothing moves */
+	struct ink FT = { .n = 0 };
+	add(&FT, 4, (double[]){ 16, 50, 14, 20, 20, 10, 26, 12 });    /* f stem with hook */
+	add(&FT, 2, (double[]){ 6, 26, 26, 26 });                      /* f bar, tip over the t's stem */
+	add(&FT, 2, (double[]){ 28, 14, 28, 50 });                     /* t stem */
+	add(&FT, 2, (double[]){ 22, 28, 40, 28 });                     /* t bar */
+	const unsigned ft[2] = { 'f', 't' };
+	int **sft = mkspans(2, (int[]){ 0, 1, -1, 2, 3, -1 });
+	hw_letters_place(FT.s, 4, 40, ft, 2, sft);
+	CHECK(count(sft, 0) == 2 && has(sft, 0, 1) && count(sft, 1) == 2 && has(sft, 1, 3), "ft: nothing moves: %d %d", count(sft, 0), count(sft, 1));
+	/* "ft" with the f's bar cut to the t (the f short, the t with three): the bar crosses the f's own stem and is not
+	 * the t's, so it goes back to the f */
+	int **sft2 = mkspans(2, (int[]){ 0, -1, 1, 2, 3, -1 });
+	hw_letters_place(FT.s, 4, 40, ft, 2, sft2);
+	CHECK(has(sft2, 0, 1) && count(sft2, 0) == 2 && count(sft2, 1) == 2, "ft: the f-bar goes back: %d %d", count(sft2, 0), count(sft2, 1));
+	/* "tt" with one long bar across both stems: the bar stays with the t the alignment gave it (here the second:
+	 * a bar that crosses a stem of its own letter is never taken by the other, and a neighbour that already has
+	 * its usual two strokes takes none) */
+	struct ink TT = { .n = 0 };
+	add(&TT, 2, (double[]){ 8, 10, 8, 50 });
+	add(&TT, 2, (double[]){ 24, 10, 24, 50 });
+	add(&TT, 2, (double[]){ 0, 26, 32, 26 });
+	const unsigned tt[2] = { 't', 't' };
+	int **stt = mkspans(2, (int[]){ 0, -1, 1, 2, -1 });
+	hw_letters_place(TT.s, 3, 40, tt, 2, stt);
+	CHECK(count(stt, 0) == 1 && count(stt, 1) == 2 && has(stt, 1, 2), "tt: the long bar stays where it was: %d %d", count(stt, 0), count(stt, 1));
+	int **stt2 = mkspans(2, (int[]){ 0, 2, -1, 1, -1 });
+	hw_letters_place(TT.s, 3, 40, tt, 2, stt2);
+	CHECK(count(stt2, 0) == 2 && count(stt2, 1) == 1 && has(stt2, 0, 2), "tt: the long bar stays with the first t: %d %d", count(stt2, 0), count(stt2, 1));
+	/* "ti" with the i's dot not yet set: the t's bar lies wholly above the i's stem like a late dot, but it crosses the
+	 * t's own stem, so it stays (a bar of the letter itself is not a dot); the same for "fi" */
+	struct ink TI = { .n = 0 };
+	add(&TI, 2, (double[]){ 6, 10, 6, 50 });
+	add(&TI, 2, (double[]){ 0, 20, 12, 20 });
+	add(&TI, 2, (double[]){ 20, 34, 20, 50 });
+	const unsigned ti[2] = { 't', 'i' };
+	int **sti = mkspans(2, (int[]){ 0, 1, -1, 2, -1 });
+	hw_letters_place(TI.s, 3, 40, ti, 2, sti);
+	CHECK(count(sti, 0) == 2 && has(sti, 0, 1) && count(sti, 1) == 1, "ti: the t keeps its bar: %d %d", count(sti, 0), count(sti, 1));
+	/* but a third stroke of the t that is a dot over the i goes to the i */
+	struct ink TD = { .n = 0 };
+	for (int i = 0; i < 3; i++) TD.s[TD.n++] = TI.s[i];
+	add(&TD, 2, (double[]){ 20, 22, 21, 24 });
+	int **std = mkspans(2, (int[]){ 0, 1, 3, -1, 2, -1 });
+	hw_letters_place(TD.s, 4, 40, ti, 2, std);
+	CHECK(count(std, 0) == 2 && has(std, 0, 1) && has(std, 1, 3) && count(std, 1) == 2, "ti: the dot goes to the i: %d %d", count(std, 0), count(std, 1));
 	/* a late dot: "in", the dot written last and put with the n by the alignment */
 	struct ink D = { .n = 0 };
 	add(&D, 2, (double[]){ 10, 24, 10, 50 });

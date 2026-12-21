@@ -1832,6 +1832,61 @@ static int has_above(unsigned c)
  * late dot often is */
 static int dotted(unsigned c) { return c == 'i' || c == 'j' || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7); }
 
+/* How many strokes a character usually has: the commonest count in the hand-labelled BRUSH set (85 characters with
+ * 30 or more instances; any other character counts as one stroke, so it never takes a stroke from a neighbour). */
+static int typical_strokes(unsigned cp)
+{
+	static const struct { unsigned cp; int n; } tab[] = {
+	{33,2}, {34,2}, {35,4}, {36,2}, {37,3}, {38,1}, {39,1}, {40,1}, {41,1}, {42,4}, {43,2}, {44,1},
+	{45,1}, {46,1}, {47,1}, {48,1}, {49,1}, {50,1}, {51,1}, {52,2}, {53,1}, {54,1}, {55,1}, {56,1},
+	{57,1}, {58,2}, {59,2}, {60,1}, {61,2}, {62,1}, {63,2}, {65,2}, {66,2}, {67,1}, {68,2}, {69,3},
+	{70,3}, {71,1}, {72,3}, {73,3}, {74,2}, {75,2}, {76,1}, {77,1}, {78,1}, {79,1}, {80,2}, {81,2},
+	{82,1}, {83,1}, {84,2}, {85,1}, {86,1}, {87,1}, {88,2}, {89,2}, {90,1}, {91,1}, {93,1}, {97,1},
+	{98,1}, {99,1}, {100,1}, {101,1}, {102,2}, {103,1}, {104,1}, {105,2}, {106,2}, {107,2}, {108,1},
+	{109,1}, {110,1}, {111,1}, {112,1}, {113,1}, {114,1}, {115,1}, {116,2}, {117,1}, {118,1}, {119,1},
+	{120,2}, {121,1}, {122,1},
+	};
+	for (size_t i = 0; i < sizeof tab / sizeof *tab; i++) if (tab[i].cp == cp) return tab[i].n;
+	return 1;
+}
+
+/* a character whose bar crosses or touches its own stem or body: that bar belongs to it */
+static int bar_char(unsigned cp)
+{
+	return cp && strchr("tfFEATHzJ=+5#", (int)cp) != NULL;
+}
+
+/* the second and later strokes of these are parts of the letter itself, never taken by a neighbour */
+static int diagonal_char(unsigned cp)
+{
+	return cp && strchr("kxyKXY", (int)cp) != NULL;
+}
+
+/* may stroke j (one of the donor's, spans list sd of nd strokes) go to the neighbour? Not when the donor is a
+ * diagonal character and j is not its first stroke, nor when the donor is a bar character, j is a flat or
+ * near-flat bar (height under 0.4 of its width) and its box crosses or touches the box of one of the donor's
+ * other strokes: that is the t-bar over its own stem, the bars across a "#"'s stems. */
+static int may_leave(const struct hw_sample *s, unsigned cp, const int *sd, size_t nd, int j, double line)
+{
+	if (diagonal_char(cp)) {
+		for (size_t a = 0; a < nd; a++) if (sd[a] < j) return 0;
+		return 1;
+	}
+	if (!bar_char(cp)) return 1;
+	double b[4] = { INFINITY, INFINITY, -INFINITY, -INFINITY };
+	ink_box(&s->strokes[j], b);
+	double w = b[2] - b[0], h = b[3] - b[1];
+	if (w <= 0 || h > 0.4 * w) return 1;
+	double m = 0.03 * line;
+	for (size_t a = 0; a < nd; a++) {
+		if (sd[a] == j || (size_t)sd[a] >= s->nstrokes || !s->strokes[sd[a]].n) continue;
+		double c[4] = { INFINITY, INFINITY, -INFINITY, -INFINITY };
+		ink_box(&s->strokes[sd[a]], c);
+		if (c[0] <= b[2] + m && c[2] >= b[0] - m && c[1] <= b[3] + m && c[3] >= b[1] - m) return 0;
+	}
+	return 1;
+}
+
 /* a stroke up to this long is a mark (a dot, a short bar) */
 static double small_of(const struct hw_sample *s)
 {
@@ -1898,6 +1953,26 @@ static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps,
 		int stay = best >= 0 && cnt[j] == 1 && span_has(s->spans[best], (int)j);
 		if (dot >= 0 && !(stay && has_above(cps[best]))) best = dot;
 		if (alone || best < 0 || (cnt[j] == 1 && span_has(s->spans[best], (int)j))) continue;
+		/* a stroke that is with one character (or the shared ones) leaves it only for a neighbour that has fewer
+		 * strokes than its character usually has, from one that has more; a bar or diagonal stroke of the
+		 * letter itself never leaves it (a late dot going to the i it lies over is held to this as well) */
+		{
+			int blocked = 0, nown = 0, own_k = -1, nrecv = 0, ndon = 0;
+			double lne = line > 0 ? line : 10 * small;
+			for (size_t k = 0; k < s->nspans && k < nc; k++) {
+				if (!s->spans[k] || !span_has(s->spans[k], (int)j) || (int)k == best) continue;
+				nown++; own_k = (int)k;
+				size_t nk = 0;
+				while (s->spans[k][nk] >= 0) nk++;
+				if (!may_leave(s, cps[k], s->spans[k], nk, (int)j, lne)) blocked = 1;
+			}
+			if (nown == 1 && cnt[j] == 1) {
+				while (s->spans[best] && s->spans[best][nrecv] >= 0) nrecv++;
+				while (s->spans[own_k][ndon] >= 0) ndon++;
+				if (nrecv >= typical_strokes(cps[best]) || ndon <= typical_strokes(cps[own_k])) blocked = 1;
+			}
+			if (blocked) continue;
+		}
 		/* it goes to that one, and only to that one */
 		for (size_t k = 0; k < s->nspans && k < nc; k++) {
 			int *p = s->spans[k];
@@ -1952,7 +2027,7 @@ static int blob_of(const double *lo, const double *hi, size_t ns, int *root)
 	return 0;
 }
 
-static void regional_pair(struct hw_sample *s, int *sa, int *sb, const int *cnt, double small)
+static void regional_pair(struct hw_sample *s, int *sa, int *sb, const int *cnt, double small, unsigned cpa, unsigned cpb)
 {
 	size_t na = 0, nb = 0, ns, ma = 0, mb = 0;
 	while (sa[na] >= 0) na++;
@@ -2031,10 +2106,22 @@ static void regional_pair(struct hw_sample *s, int *sa, int *sb, const int *cnt,
 					size_t n0 = 0, n1 = 0;
 					for (size_t a0 = 0; a0 < na + nb; a0++)      /* the marks stay where they are */
 						if (mk[a0]) { if (a0 < na) x0[n0++] = sa[a0]; else x1[n1++] = sb[a0 - na]; }
+					/* a stroke changes character only to one that has fewer strokes than its character usually
+					 * has, from one that has more, and never a bar or diagonal stroke of the letter itself */
+					int line_ok = s->area.set && s->area.line > 0;
+					double line = line_ok ? s->area.line : 10 * small;
+					int c0 = (int)na, c1 = (int)nb, ta = typical_strokes(cpa), tb = typical_strokes(cpb);
 					for (size_t a = 0; a < ns; a++) {
 						size_t u = 0;
 						while (ord[u] != root[a]) u++;
-						if (u < bt) x0[n0++] = st[a]; else x1[n1++] = st[a];
+						int to = u < bt ? 0 : 1;
+						if (to != side[a]) {
+							int ok = to ? (c1 < tb && c0 > ta) : (c0 < ta && c1 > tb);
+							if (ok) ok = side[a] ? may_leave(s, cpb, sb, nb, st[a], line) : may_leave(s, cpa, sa, na, st[a], line);
+							if (ok) { if (to) { c1++; c0--; } else { c0++; c1--; } }
+							else to = side[a];
+						}
+						if (!to) x0[n0++] = st[a]; else x1[n1++] = st[a];
 					}
 					qsort(x0, n0, sizeof *x0, cmp_uint);
 					qsort(x1, n1, sizeof *x1, cmp_uint);
@@ -2065,7 +2152,7 @@ static void regional_strokes(struct hw_sample *s, size_t nc, const unsigned *cps
 		int *b = realloc(s->spans[k + 1], (na + nb + 1) * sizeof *b);
 		if (!b) continue;
 		s->spans[k + 1] = b;
-		regional_pair(s, a, b, cnt, small);
+		regional_pair(s, a, b, cnt, small, cps[k], cps[k + 1]);
 	}
 }
 

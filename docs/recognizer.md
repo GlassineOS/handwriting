@@ -914,7 +914,10 @@ Nothing in it leaves the device except by export or a donation the person writes
   it lies across or over, a neighbour's stroke out of a mark's span, and, of two neighbouring
   characters whose strokes are each one character's alone, the strokes that lie over each other
   along the line to the same character, so a "#" cut after its stems keeps its bars; strokes
-  across two characters, joined writing, stay as they are), so they don't depend on
+  across two characters, joined writing, stay as they are; a stroke changes character only to
+  one that has fewer strokes than its character usually has, from one that has more, and the
+  bar of a t, f, F, E, A, T, H, z, J, =, +, 5 or # that touches that letter's own ink, and the
+  second stroke of a k, x or y, never leave it), so they don't depend on
   the order the person wrote in. Samples are appended; a
   deleted one is cut off the end of the file or, when other samples follow it, overwritten with
   spaces where it is (a line of spaces is no sample), and the file is written anew without those
