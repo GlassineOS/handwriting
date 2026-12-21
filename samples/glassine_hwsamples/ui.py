@@ -3569,17 +3569,101 @@ class Ev:
 
 
 class HistoryEv(Ev):
-    """a point of a motion event's history (a Gdk.TimeCoord): the same fields as a live event's"""
+    """a point of a motion event's history: the same fields as a live event's. `tc` is a plain copy
+    (time, flags, axes), never a Gdk.TimeCoord: PyGObject frees the history array before Python reads
+    the TimeCoords it hands out, so reading one later is a use after free (it crashed the app)."""
 
     def __init__(self, event, tc, x, y):
         super().__init__(event, x, y)
         self.tc = tc
-        self.time = tc.time
+        self.time = tc[0]
 
     def get_axis(self, a):
         i = int(a)
-        has = bool(self.tc.flags & (1 << i)) if hasattr(self.tc, "flags") else True
-        return (has, self.tc.axes[i] if has else 0.0)
+        has = bool(self.tc[1] & (1 << i)) and i < len(self.tc[2])
+        return (has, self.tc[2][i] if has else 0.0)
+
+
+_HIST = None
+
+
+def _hist_api():
+    """libgtk-4's gdk_event_get_history through ctypes, or False where it can't be had"""
+    global _HIST
+    if _HIST is None:
+        try:
+            import ctypes
+            n = int(Gdk.AxisUse.LAST)
+
+            class TC(ctypes.Structure):
+                _fields_ = [("time", ctypes.c_uint32), ("flags", ctypes.c_uint32), ("axes", ctypes.c_double * n)]
+            gtk = ctypes.CDLL("libgtk-4.so.1")
+            glib = ctypes.CDLL("libglib-2.0.so.0")
+            gtk.gdk_event_get_history.restype = ctypes.POINTER(TC)
+            gtk.gdk_event_get_history.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint)]
+            gtk.gdk_event_get_time.restype = ctypes.c_uint32
+            gtk.gdk_event_get_time.argtypes = [ctypes.c_void_p]
+            gtk.gdk_event_get_event_type.restype = ctypes.c_int
+            gtk.gdk_event_get_event_type.argtypes = [ctypes.c_void_p]
+            glib.g_free.argtypes = [ctypes.c_void_p]
+            off = _instance_offset(ctypes, gtk)
+            _HIST = (ctypes, gtk, glib, off) if off is not None else False
+        except Exception:
+            _HIST = False
+    return _HIST
+
+
+def _instance_offset(ctypes, gtk):
+    """where PyGObject keeps a fundamental wrapper's C instance pointer: found once on a render node
+    (the same wrapper type as a GdkEvent) and checked through GTK itself; None if no offset checks out"""
+    try:
+        gi.require_version("Gsk", "4.0")
+        gi.require_version("Graphene", "1.0")
+        from gi.repository import Graphene, Gsk
+        f = gtk.gsk_render_node_get_node_type
+        f.restype, f.argtypes = ctypes.c_int, [ctypes.c_void_p]
+        nodes = [Gsk.ColorNode.new(Gdk.RGBA(), Graphene.Rect().init(0, 0, 1, 1)), Gsk.ContainerNode.new([])]
+        for off in (24, 16):
+            ptrs = [ctypes.c_void_p.from_address(id(n) + off).value for n in nodes]
+            if all(q and q % 8 == 0 for q in ptrs) and \
+                    all(f(q) == int(n.get_node_type()) for q, n in zip(ptrs, nodes)):
+                return off
+    except Exception:
+        pass
+    return None
+
+
+def _event_pointer(api, e):
+    """the GdkEvent* behind its PyGObject wrapper, checked against the event's own type and time, else None"""
+    ctypes, gtk, _, off = api
+    try:
+        q = ctypes.c_void_p.from_address(id(e) + off).value
+        if q and q % 8 == 0 and gtk.gdk_event_get_event_type(q) == int(e.get_event_type()) and \
+                gtk.gdk_event_get_time(q) == e.get_time():
+            return q
+    except Exception:
+        pass
+    return None
+
+
+def event_history(e):
+    """[(time, flags, axes)] of a motion event's history, copied out before the array is freed; [] where
+    the history can't be read safely"""
+    api = _hist_api()
+    if not api:
+        return []
+    ctypes, gtk, glib, _ = api
+    ptr = _event_pointer(api, e)
+    if ptr is None:
+        return []
+    n = ctypes.c_uint(0)
+    arr = gtk.gdk_event_get_history(ptr, ctypes.byref(n))
+    if not arr:
+        return []
+    try:
+        return [(arr[i].time, arr[i].flags, tuple(arr[i].axes)) for i in range(n.value)]
+    finally:
+        glib.g_free(ctypes.cast(arr, ctypes.c_void_p))
 
 
 def is_touch(event):
@@ -3695,16 +3779,17 @@ class Canvas(Sized, Gtk.DrawingArea):
         if self.cur is None and not letters_writing(self.ui):
             return []
         try:
-            hist = e.get_history() or []
+            hist = event_history(e)     # never e.get_history(): its TimeCoords point into freed memory
             sx, sy = e.get_position()[-2:]
         except Exception:
             return []
         out = []
         last = self.cur[-1][2] if self.cur else -1
+        ax, ay = int(Gdk.AxisUse.X), int(Gdk.AxisUse.Y)
         for h in hist:
-            if h.time <= last:
+            if h[0] <= last:
                 continue                # already stored
-            hx, hy = h.axes[int(Gdk.AxisUse.X)] - (sx - x), h.axes[int(Gdk.AxisUse.Y)] - (sy - y)
+            hx, hy = h[2][ax] - (sx - x), h[2][ay] - (sy - y)
             out.append(HistoryEv(e, h, hx, hy))
         return out
 
