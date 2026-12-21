@@ -1,5 +1,5 @@
 # glassine-handwriting-samples: the handwriting samples app (spec 002)
-# Runs on python3, PyGObject with GTK 3, pycairo and glassine_ui (py3-glassine-ui).
+# Runs on python3, PyGObject with GTK 4, pycairo and glassine_ui (py3-glassine-ui).
 # make check runs the toolkit-free part against the recognizer (HW_BIN, default the one
 # built in ../recognizer) with python3 alone.
 PREFIX ?= /usr

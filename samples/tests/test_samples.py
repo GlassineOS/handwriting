@@ -1106,7 +1106,7 @@ class Alphabet(Case):
     def test_screens(self):
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             from glassine_hwsamples import fontview as FV, pages, ui
         except (ImportError, ValueError) as e:
             self.skipTest("no GTK or glassine_ui: %s" % e)
@@ -1142,7 +1142,7 @@ class Alphabet(Case):
     def test_demo_alphabet(self):
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             from glassine_hwsamples import ui
         except (ImportError, ValueError) as e:
             self.skipTest("no GTK or glassine_ui: %s" % e)
@@ -1160,7 +1160,7 @@ class PagesBase(Case):
         Case.setUp(self)
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             from gi.repository import GLib
             from glassine_hwsamples import ui
         except (ImportError, ValueError) as e:
@@ -1845,7 +1845,7 @@ class LanguageUI(Case):
         self.rng = random.Random(11)
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             from gi.repository import GLib
             from glassine_hwsamples import pages, ui
         except (ImportError, ValueError) as e:
@@ -2419,7 +2419,7 @@ class Window(Case):
 
     def test_window(self):
         import gi
-        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gtk", "4.0")
         from gi.repository import GLib, Gtk
         import functools
         from glassine_hwsamples import ui
@@ -2449,16 +2449,16 @@ class Window(Case):
                 return True
             a = w.canvas.get_allocation()
             if u.wstep == "w-try" and not seen[1:] and a.height > 100:
-                seen.append(("try", w.stack.get_visible_child_name(), a.width > 600))
-                w.resize(936, 702)
+                seen.append(("try", w.stack.get_visible_child_name(), a.width > 600, w.areas.rects() != []))
+                w.set_default_size(936, 702)
                 return True
             if seen[1:] and not seen[2:] and w.geom and w.geom[0]:
                 seen.append(("turned", a.width < 936 and a.height < 702))
-                w.resize(702, 936)
+                w.set_default_size(702, 936)
                 u.wizard_done()
                 u.open_font()
                 return True
-            sa = w.stack.get_allocation()
+            sa = ui.Alloc(w.stack.get_width(), w.stack.get_height())
             if seen[2:] and not seen[3:] and u.font is not None and not u.sheet and sa.width < sa.height:
                 # a character's sheet on Write more: the writing area inside the sheet
                 u.open_char("Q")
@@ -2470,8 +2470,7 @@ class Window(Case):
                 u.export_font()
                 return True
             if seen[3:] and not seen[4:] and w.entry.get_visible():
-                ea = w.entry.get_allocation()
-                seen.append(("rename", w.stack.get_visible_child_name(), ea.y < sa.height / 2, w.entry.get_text()))
+                seen.append(("rename", w.stack.get_visible_child_name(), w.entry.get_margin_top() < sa.height / 2, w.entry.get_text()))
                 w.entry.set_text("Garden letters")
                 u.export_named()
                 seen.append(("named", u.export_name, w.entry.get_visible()))
@@ -2492,7 +2491,7 @@ class Window(Case):
                 seen.append(("private", ne.get_input_purpose() == Gtk.InputPurpose.PASSWORD, ne.get_visibility(),
                              bool(ne.get_input_hints() & Gtk.InputHints.NO_SPELLCHECK)))
                 ne.set_text("Rose")
-                ne.activate()
+                ne.emit("activate")
                 return True
             if seen[7:] and not seen[8:] and u.writers.items and not u.busy:
                 guest["id"] = u.writers.items[0]["id"]
@@ -2518,7 +2517,7 @@ class Window(Case):
         GLib.timeout_add(200, step)
         GLib.timeout_add(60000, app.quit)
         app.run(["glassine-handwriting-samples"])
-        self.assertEqual(seen, ["full", ("try", "write", True), ("turned", True), ("sheet", "Q", True),
+        self.assertEqual(seen, ["full", ("try", "write", True, True), ("turned", True), ("sheet", "Q", True),
                                 ("rename", "full", True, ""), ("named", "Garden letters", False),
                                 ("again", 0, True, "font"), ("private", True, True, True), ("added", "Rose", False, ""),
                                 ("guest", "wizard", "g-hello"), ("wrote", "kept"), ("finished", False, "Rose", 1, True)])
@@ -3559,7 +3558,7 @@ class Drawn(unittest.TestCase):
     def test_screens(self):
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             from glassine_hwsamples import ui
         except (ImportError, ValueError) as e:
             self.skipTest("no GTK or glassine_ui: %s" % e)
@@ -3583,7 +3582,7 @@ class Drawn(unittest.TestCase):
         out (Put back)"""
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             from glassine_hwsamples import pages, ui
         except (ImportError, ValueError) as e:
             self.skipTest("no GTK or glassine_ui: %s" % e)
@@ -3627,7 +3626,7 @@ class Drawn(unittest.TestCase):
         angle of an installed font changes"""
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             from glassine_hwsamples import pages, ui
         except (ImportError, ValueError) as e:
             self.skipTest("no GTK or glassine_ui: %s" % e)
@@ -3676,7 +3675,7 @@ class Drawn(unittest.TestCase):
         """the font page's preview, in a hand with wide letters, stays inside its box"""
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             from glassine_hwsamples import pages, ui
         except (ImportError, ValueError) as e:
             self.skipTest("no GTK or glassine_ui: %s" % e)
@@ -3708,7 +3707,7 @@ class Sized(unittest.TestCase):
         self.addCleanup(clock.stop)
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             from glassine_hwsamples import ui
             from glassine_ui import size as S, voices
         except (ImportError, ValueError) as e:
@@ -3811,7 +3810,7 @@ class Split(unittest.TestCase):
         self.addCleanup(clock.stop)
         try:
             import gi
-            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gtk", "4.0")
             import cairo
             from glassine_hwsamples import pages, paging, ui
             from glassine_ui import size as S, voices
