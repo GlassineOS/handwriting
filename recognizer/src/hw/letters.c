@@ -1832,7 +1832,71 @@ static int has_above(unsigned c)
  * late dot often is */
 static int dotted(unsigned c) { return c == 'i' || c == 'j' || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7); }
 
-static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps, int *cnt)
+/* How many strokes a character usually has: the commonest count in the hand-labelled BRUSH set (85 characters with
+ * 30 or more instances; any other character counts as one stroke, so it never takes a stroke from a neighbour). */
+static int typical_strokes(unsigned cp)
+{
+	static const struct { unsigned cp; int n; } tab[] = {
+	{33,2}, {34,2}, {35,4}, {36,2}, {37,3}, {38,1}, {39,1}, {40,1}, {41,1}, {42,4}, {43,2}, {44,1},
+	{45,1}, {46,1}, {47,1}, {48,1}, {49,1}, {50,1}, {51,1}, {52,2}, {53,1}, {54,1}, {55,1}, {56,1},
+	{57,1}, {58,2}, {59,2}, {60,1}, {61,2}, {62,1}, {63,2}, {65,2}, {66,2}, {67,1}, {68,2}, {69,3},
+	{70,3}, {71,1}, {72,3}, {73,3}, {74,2}, {75,2}, {76,1}, {77,1}, {78,1}, {79,1}, {80,2}, {81,2},
+	{82,1}, {83,1}, {84,2}, {85,1}, {86,1}, {87,1}, {88,2}, {89,2}, {90,1}, {91,1}, {93,1}, {97,1},
+	{98,1}, {99,1}, {100,1}, {101,1}, {102,2}, {103,1}, {104,1}, {105,2}, {106,2}, {107,2}, {108,1},
+	{109,1}, {110,1}, {111,1}, {112,1}, {113,1}, {114,1}, {115,1}, {116,2}, {117,1}, {118,1}, {119,1},
+	{120,2}, {121,1}, {122,1},
+	};
+	for (size_t i = 0; i < sizeof tab / sizeof *tab; i++) if (tab[i].cp == cp) return tab[i].n;
+	return 1;
+}
+
+/* The most strokes a character plausibly has (a receiver never goes past it): two more than the usual count for a
+ * multi-stroke character, one more for a single-stroke one (a joined letter with a lifted pen). */
+static int max_strokes(unsigned cp)
+{
+	int t = typical_strokes(cp);
+	return t >= 2 ? t + 2 : t + 1;
+}
+
+/* a character whose bar crosses or touches its own stem or body: that bar belongs to it */
+static int bar_char(unsigned cp)
+{
+	return cp && strchr("tfFEATHzJ=+5#", (int)cp) != NULL;
+}
+
+/* the second and later strokes of these are parts of the letter itself, never taken by a neighbour */
+static int diagonal_char(unsigned cp)
+{
+	return cp && strchr("kxyKXY", (int)cp) != NULL;
+}
+
+/* may stroke j (one of the donor's, spans list sd of nd strokes) go to the neighbour? Not when the donor is a
+ * diagonal character and j is not its first stroke, nor when the donor is a bar character, j is a flat or
+ * near-flat bar (height under 0.4 of its width) and its box crosses or touches the box of one of the donor's
+ * other strokes: that is the t-bar over its own stem, the bars across a "#"'s stems. */
+static int may_leave(const struct hw_sample *s, unsigned cp, const int *sd, size_t nd, int j, double line)
+{
+	if (diagonal_char(cp)) {
+		for (size_t a = 0; a < nd; a++) if (sd[a] < j) return 0;
+		return 1;
+	}
+	if (!bar_char(cp)) return 1;
+	double b[4] = { INFINITY, INFINITY, -INFINITY, -INFINITY };
+	ink_box(&s->strokes[j], b);
+	double w = b[2] - b[0], h = b[3] - b[1];
+	if (w <= 0 || h > 0.4 * w) return 1;
+	double m = 0.03 * line;
+	for (size_t a = 0; a < nd; a++) {
+		if (sd[a] == j || (size_t)sd[a] >= s->nstrokes || !s->strokes[sd[a]].n) continue;
+		double c[4] = { INFINITY, INFINITY, -INFINITY, -INFINITY };
+		ink_box(&s->strokes[sd[a]], c);
+		if (c[0] <= b[2] + m && c[2] >= b[0] - m && c[1] <= b[3] + m && c[3] >= b[1] - m) return 0;
+	}
+	return 1;
+}
+
+/* a stroke up to this long is a mark (a dot, a short bar) */
+static double small_of(const struct hw_sample *s)
 {
 	double small;
 	if (s->area.set && s->area.line > 0) small = 0.4 * s->area.line;
@@ -1842,6 +1906,12 @@ static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps,
 		small = 0.5 * median(ls.v, ls.n, 0);
 		free(ls.v);
 	}
+	return small;
+}
+
+static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps, int *cnt)
+{
+	double small = small_of(s);
 	if (small <= 0) return;
 	double line = s->area.set && s->area.line > 0 ? s->area.line : 0;
 	for (size_t j = 0; j < s->nstrokes; j++) {
@@ -1891,6 +1961,26 @@ static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps,
 		int stay = best >= 0 && cnt[j] == 1 && span_has(s->spans[best], (int)j);
 		if (dot >= 0 && !(stay && has_above(cps[best]))) best = dot;
 		if (alone || best < 0 || (cnt[j] == 1 && span_has(s->spans[best], (int)j))) continue;
+		/* a stroke that is with one character (or the shared ones) leaves it only for a neighbour that has fewer
+		 * strokes than its character usually has, from one that has more; a bar or diagonal stroke of the
+		 * letter itself never leaves it (a late dot going to the i it lies over is held to this as well) */
+		{
+			int blocked = 0, nown = 0, own_k = -1, nrecv = 0, ndon = 0;
+			double lne = line > 0 ? line : 10 * small;
+			for (size_t k = 0; k < s->nspans && k < nc; k++) {
+				if (!s->spans[k] || !span_has(s->spans[k], (int)j) || (int)k == best) continue;
+				nown++; own_k = (int)k;
+				size_t nk = 0;
+				while (s->spans[k][nk] >= 0) nk++;
+				if (!may_leave(s, cps[k], s->spans[k], nk, (int)j, lne)) blocked = 1;
+			}
+			if (nown == 1 && cnt[j] == 1) {
+				while (s->spans[best] && s->spans[best][nrecv] >= 0) nrecv++;
+				while (s->spans[own_k][ndon] >= 0) ndon++;
+				if (nrecv >= max_strokes(cps[best]) || ndon <= typical_strokes(cps[own_k])) blocked = 1;
+			}
+			if (blocked) continue;
+		}
 		/* it goes to that one, and only to that one */
 		for (size_t k = 0; k < s->nspans && k < nc; k++) {
 			int *p = s->spans[k];
@@ -1911,6 +2001,168 @@ static void delayed_strokes(struct hw_sample *s, size_t nc, const unsigned *cps,
 	}
 }
 
+/* Strokes by the region they lie in. The alignment gives each character a stretch of the ink
+ * in the order of writing and cuts between two characters where it saw the change, so a letter
+ * written with several strokes can be cut short (a "#" whose two bars were written after its
+ * stems: the bars go to the character that follows), whatever the size of the strokes. Of two
+ * neighbouring characters whose strokes are each one character's alone (joined writing, a stroke
+ * across both, stays as it is), the strokes that overlap along the line form blobs. When a blob
+ * holds strokes of both, or the blobs of the right character lie left of those of the left one,
+ * the alignment contradicts where the ink is: the blobs go to the two characters left to right,
+ * cut where the fewest strokes change character. Nothing moves when the ink is as the alignment
+ * has it, when the two have fewer than two blobs (letters written into each other), or when a
+ * character would keep less than half of its strokes. */
+static int blob_of(const double *lo, const double *hi, size_t ns, int *root)
+{
+	int *uf = malloc(ns * sizeof *uf);
+	if (!uf) return -1;
+	for (size_t a = 0; a < ns; a++) uf[a] = (int)a;
+	for (size_t a = 0; a < ns; a++)
+		for (size_t b = a + 1; b < ns; b++) {
+			double ov = fmin(hi[a], hi[b]) - fmax(lo[a], lo[b]), nar = fmin(hi[a] - lo[a], hi[b] - lo[b]);
+			if (ov < 0 || ov < 0.5 * nar) continue;
+			int ra = (int)a, rb = (int)b;
+			while (uf[ra] != ra) ra = uf[ra];
+			while (uf[rb] != rb) rb = uf[rb];
+			if (ra != rb) uf[rb > ra ? rb : ra] = rb > ra ? ra : rb;
+		}
+	for (size_t a = 0; a < ns; a++) {
+		int r = (int)a;
+		while (uf[r] != r) r = uf[r];
+		root[a] = r;
+	}
+	free(uf);
+	return 0;
+}
+
+static void regional_pair(struct hw_sample *s, int *sa, int *sb, const int *cnt, double small, unsigned cpa, unsigned cpb)
+{
+	size_t na = 0, nb = 0, ns, ma = 0, mb = 0;
+	while (sa[na] >= 0) na++;
+	while (sb[nb] >= 0) nb++;
+	if (!na || !nb) return;
+	/* dots (a stroke under 0.1 of a line) are put by delayed_strokes: left out here, and left where they are */
+	int *mk = malloc((na + nb + 1) * sizeof *mk);
+	if (!mk) return;
+	for (size_t a = 0; a < na + nb; a++) {
+		int j = a < na ? sa[a] : sb[a - na];
+		if ((size_t)j < s->nstrokes && s->strokes[j].n && stroke_len(&s->strokes[j]) <= small) mk[a] = 1;
+		else mk[a] = 0;
+		if (mk[a]) { if (a < na) ma++; else mb++; }
+	}
+	ns = na + nb - ma - mb;
+	int *st = malloc((ns + 1) * sizeof *st), *side = malloc((ns + 1) * sizeof *side), *root = malloc((ns + 1) * sizeof *root);
+	double *lo = malloc((ns + 1) * sizeof *lo), *hi = malloc((ns + 1) * sizeof *hi);
+	if (!st || !side || !root || !lo || !hi) goto out;
+	if (ns - 0 < 2 || na - ma < 1 || nb - mb < 1) goto out;
+	size_t q = 0;
+	for (size_t a0 = 0; a0 < na + nb; a0++) {
+		if (mk[a0]) continue;
+		size_t a = q++;
+		int j = a0 < na ? sa[a0] : sb[a0 - na];
+		if ((size_t)j >= s->nstrokes || cnt[j] != 1 || !s->strokes[j].n) goto out;
+		double b[4] = { INFINITY, INFINITY, -INFINITY, -INFINITY };
+		ink_box(&s->strokes[j], b);
+		st[a] = j; side[a] = a0 < na ? 0 : 1; lo[a] = b[0]; hi[a] = b[2];
+	}
+	if (blob_of(lo, hi, ns, root)) goto out;
+	/* the blobs by their centre, left to right */
+	int *ord = malloc(ns * sizeof *ord);
+	double *bx = malloc(ns * sizeof *bx);
+	if (!ord || !bx) { free(ord); free(bx); goto out; }
+	size_t m = 0;
+	for (size_t a = 0; a < ns; a++) {
+		if (root[a] != (int)a) continue;
+		double a0 = INFINITY, a1 = -INFINITY;
+		for (size_t c = 0; c < ns; c++) if (root[c] == (int)a) { a0 = fmin(a0, lo[c]); a1 = fmax(a1, hi[c]); }
+		size_t w = m++;
+		while (w > 0 && bx[w - 1] > (a0 + a1) / 2) { bx[w] = bx[w - 1]; ord[w] = ord[w - 1]; w--; }
+		bx[w] = (a0 + a1) / 2; ord[w] = (int)a;
+	}
+	if (m >= 2) {
+		/* is the alignment as the ink lies: every blob one character's, the first character's blobs first */
+		int valid = 1, seen_b = 0;
+		for (size_t u = 0; u < m && valid; u++) {
+			int has0 = 0, has1 = 0;
+			for (size_t a = 0; a < ns; a++) if (root[a] == ord[u]) { if (side[a]) has1 = 1; else has0 = 1; }
+			if (has0 && has1) valid = 0;
+			else if (has1) seen_b = 1;
+			else if (seen_b) valid = 0;
+		}
+		if (!valid) {
+			size_t bt = 0;
+			double bc = INFINITY;
+			for (size_t t = 1; t < m; t++) {      /* the first t blobs to the first character */
+				double c = 0;
+				for (size_t a = 0; a < ns; a++) {
+					size_t u = 0;
+					while (ord[u] != root[a]) u++;
+					c += (u < t ? 0 : 1) != side[a];
+				}
+				if (c < bc - 1e-9) { bc = c; bt = t; }
+			}
+			int keep0 = 0, keep1 = 0;
+			for (size_t a = 0; a < ns; a++) {
+				size_t u = 0;
+				while (ord[u] != root[a]) u++;
+				int to = u < bt ? 0 : 1;
+				if (to == side[a]) { if (to) keep1++; else keep0++; }
+			}
+			if (bt && 2 * keep0 >= (int)(na - ma) && 2 * keep1 >= (int)(nb - mb) && keep0 && keep1) {
+				int *x0 = malloc((na + nb + 1) * sizeof *x0), *x1 = malloc((na + nb + 1) * sizeof *x1);
+				if (x0 && x1) {
+					size_t n0 = 0, n1 = 0;
+					for (size_t a0 = 0; a0 < na + nb; a0++)      /* the marks stay where they are */
+						if (mk[a0]) { if (a0 < na) x0[n0++] = sa[a0]; else x1[n1++] = sb[a0 - na]; }
+					/* a stroke changes character only to one that has fewer strokes than its character usually
+					 * has, from one that has more, and never a bar or diagonal stroke of the letter itself */
+					int line_ok = s->area.set && s->area.line > 0;
+					double line = line_ok ? s->area.line : 10 * small;
+					int c0 = (int)na, c1 = (int)nb, ta = typical_strokes(cpa), tb = typical_strokes(cpb), ma = max_strokes(cpa), mb = max_strokes(cpb);
+					for (size_t a = 0; a < ns; a++) {
+						size_t u = 0;
+						while (ord[u] != root[a]) u++;
+						int to = u < bt ? 0 : 1;
+						if (to != side[a]) {
+							int ok = to ? (c1 < mb && c0 > ta) : (c0 < ma && c1 > tb);
+							if (ok) ok = side[a] ? may_leave(s, cpb, sb, nb, st[a], line) : may_leave(s, cpa, sa, na, st[a], line);
+							if (ok) { if (to) { c1++; c0--; } else { c0++; c1--; } }
+							else to = side[a];
+						}
+						if (!to) x0[n0++] = st[a]; else x1[n1++] = st[a];
+					}
+					qsort(x0, n0, sizeof *x0, cmp_uint);
+					qsort(x1, n1, sizeof *x1, cmp_uint);
+					memcpy(sa, x0, n0 * sizeof *x0); sa[n0] = -1;
+					memcpy(sb, x1, n1 * sizeof *x1); sb[n1] = -1;
+				}
+				free(x0); free(x1);
+			}
+		}
+	}
+	free(ord); free(bx);
+out:
+	free(st); free(side); free(root); free(lo); free(hi); free(mk);
+}
+
+static void regional_strokes(struct hw_sample *s, size_t nc, const unsigned *cps, const int *cnt)
+{
+	double small = 0.25 * small_of(s);
+	for (size_t k = 0; k + 1 < nc && k + 1 < s->nspans; k++) {
+		if (cps[k] == ' ' || cps[k + 1] == ' ' || !s->spans[k] || !s->spans[k + 1]) continue;
+		size_t na = 0, nb = 0;
+		while (s->spans[k][na] >= 0) na++;
+		while (s->spans[k + 1][nb] >= 0) nb++;
+		/* room for the strokes of both in each */
+		int *a = realloc(s->spans[k], (na + nb + 1) * sizeof *a);
+		if (!a) continue;
+		s->spans[k] = a;
+		int *b = realloc(s->spans[k + 1], (na + nb + 1) * sizeof *b);
+		if (!b) continue;
+		s->spans[k + 1] = b;
+		regional_pair(s, a, b, cnt, small, cps[k], cps[k + 1]);
+	}
+}
 
 int hw_letters_place(const struct hw_ink *ink, size_t n, double line, const unsigned *cps, size_t nc, int **spans)
 {
@@ -1928,6 +2180,7 @@ int hw_letters_place(const struct hw_ink *ink, size_t n, double line, const unsi
 		for (int *p = spans[k]; p && *p >= 0; p++) if ((size_t)*p < n) cnt[*p]++;
 	spilled_strokes(&s, nc, cps, cnt);
 	delayed_strokes(&s, nc, cps, cnt);
+	regional_strokes(&s, nc, cps, cnt);
 	free(cnt);
 	return 0;
 }
