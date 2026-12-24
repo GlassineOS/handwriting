@@ -116,7 +116,8 @@ handwriting size in millimetres.
   writing (the lines found as for neatening) of at least 3 glyphs (strokes overlapping
   horizontally, also through others, are one) the median of the strokes' lowest points. It
   says where letters sit (a comma from an apostrophe), not how big they are. Less writing, or
-  more than one line, has none.
+  more than one line, has none (two digits: the recognizer finds their line itself,
+  docs/recognizer.md, Size).
 - **Prior**: a small letter 2.5 mm high (`TYPICAL_XH_MM`), sent as the recognizer's `prior` in
   the session's units: at the units' points per millimetre, and for `device` units without
   them at the default density of 96 points per inch (3.78 per millimetre, `DEFAULT_PX_PER_MM`).

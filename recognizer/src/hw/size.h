@@ -57,6 +57,11 @@ void hw_size_ref_prior(const char *lang, const struct hw_units *u, const struct 
  * holds the median of its y), NAN without guides. */
 double hw_size_ref_height(const struct hw_size_ref *ref, const struct hw_stroke *s, size_t ns, double *base);
 
+/* The line of two glyphs (strokes overlapping horizontally, also through others, are one):
+ * the median of their strokes' lowest points; NAN for any other number of glyphs. Right for
+ * two digits, wrong for a letter and a comma, so only a reading of digits may use it. */
+double hw_size_pair_line(const struct hw_stroke *s, size_t ns);
+
 /* a sample taken back: its measurement out of the store's `size` (the caller holds the
  * store's lock); 0 or -1 */
 int hw_size_drop(const char *id);

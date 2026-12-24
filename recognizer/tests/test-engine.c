@@ -536,6 +536,16 @@ static void test_size(void)
 	      hw_glyph_kind(7, 1, &ref) == HW_GLYPH_THIN && hw_glyph_kind(35, 4, &ref) == HW_GLYPH_BIG &&
 	      hw_glyph_kind(14, 14, &ref) == HW_GLYPH_BIG, "glyph kinds by size");
 
+	/* the line of two glyphs: their strokes' lowest points; none for one or three */
+	stroke_at(&k[0], &s[0], 0, 0, 10, 20, 0);
+	stroke_at(&k[1], &s[1], 20, 2, 10, 20, 0);
+	stroke_at(&k[2], &s[2], 40, 0, 10, 20, 0);
+	double y0 = -INFINITY, y1 = -INFINITY;
+	for (size_t i = 0; i < s[0].n; i++) y0 = fmax(y0, s[0].y[i]);
+	for (size_t i = 0; i < s[1].n; i++) y1 = fmax(y1, s[1].y[i]);
+	CHECK(fabs(hw_size_pair_line(s, 2) - (y0 + y1) / 2) < 1e-9 && isnan(hw_size_pair_line(s, 1)) &&
+	      isnan(hw_size_pair_line(s, 3)), "a line from two glyphs only (%g)", hw_size_pair_line(s, 2));
+
 	/* a dot at its size: the model, seeing it blown up, says L or O */
 	stroke_at(&k[0], &s[0], 50, 50, 1, 0, 0);
 	run_of(&l, &r, 1, "LO.,", (const float[]){ -0.1f, -1, -9, -10 });

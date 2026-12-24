@@ -2116,6 +2116,57 @@ class Size(unittest.TestCase):
         self.assertFalse(f.exists())
 
 
+class TwoDigits(unittest.TestCase):
+    """two glyphs without a guide line (FR-017): read again on the line of their own lowest
+    points, and that reading is taken where it is a number, in plain text only"""
+
+    def model(self, charset):
+        env = Env(ref=True)
+        self.addCleanup(env.close)
+        subprocess.run([sys.executable, str(HERE / "mkmodel.py"), str(env.models / "en" / "recognizer.ghm"), "--ref",
+                        "--seed", "4", "--scale", "3", "--charset", charset], check=True)
+        c = env.start("-i", "0")
+        self.addCleanup(c.close)
+        c.ask("hello", "1", "org.example.keyboard")
+        return c
+
+    @staticmethod
+    def ink(n):
+        """n ovals side by side, 8 mm high, standing on y = 20"""
+        return [" ".join("%.2f,%.2f,%d" % (10 * g + 3 * math.sin(k / 4), 16 - 4 * math.cos(k / 4), 400 * g + 10 * k)
+                         for k in range(26)) for g in range(n)]
+
+    def read(self, c, n, field="normal", base="", how=()):
+        self.assertEqual(c.ask("begin", "s", "en", field, "device:1", "")[2], "ok")
+        c.ask("prior", "s", "2.5")
+        strokes = self.ink(n)
+        for q in strokes:
+            c.ask("stroke", "s", q)
+        c.ask("area", "s", "-5,5,60,25,0,0" + (",%s" % base if base else ""))
+        r = c.ask("read", "s", "3", *how, "writing")[2:]
+        c.ask("end", "s")
+        return r
+
+    def line(self, n):
+        low = sorted(max(float(p.split(",")[1]) for p in q.split()) for q in self.ink(n))
+        return "%.2f" % ((low[(n - 1) // 2] + low[n // 2]) / 2)
+
+    def test_digits_take_the_line(self):
+        c = self.model("0123456789")
+        plain, lined = self.read(c, 2, how=("raw",)), self.read(c, 2, base=self.line(2), how=("raw",))
+        self.assertNotEqual(plain, lined, "the line changes this ink's reading")
+        text = self.read(c, 2)
+        self.assertEqual(text, self.read(c, 2, base=self.line(2)))
+        self.assertTrue(len(text[2]) >= 2 and text[2].isdigit(), text)
+        # not for a number field or three glyphs
+        self.assertNotEqual(self.read(c, 2, "number"), self.read(c, 2, "number", self.line(2)))
+        self.assertNotEqual(self.read(c, 3), self.read(c, 3, base=self.line(3)))
+
+    def test_letters_keep_their_reading(self):
+        c = self.model("abcdefghij")
+        self.assertNotEqual(self.read(c, 2), self.read(c, 2, base=self.line(2)))
+
+
 class Lookalikes(unittest.TestCase):
     """the person's look-alikes (FR-019): a letter picked for a digit (or the reverse) often
     enough leans like O and 0, by the field; kept in the store, removed with the samples,

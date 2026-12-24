@@ -402,6 +402,15 @@ unweighed). The reference below serves both; the weighing only a version 1 model
   dot hanging below it reads as `,`, one high above as `·`; a tick down to the line as `,`, one
   high above it as `'`; a dash on the line as `_`; a lone `p`/`P` or `y`/`Y` hanging below the
   line as the small form, one sitting on it as the capital.
+- **Two digits.** The ink alone doesn't say where two glyphs stand, and a digit off its line reads
+  as a small letter (`0` as `o`). So in plain text (`normal`), in an area with neither `LINE` nor
+  `BASE`, writing of exactly two glyphs (strokes overlapping horizontally, also through others,
+  are one) is read a second time with the median of its strokes' lowest points as its guide line.
+  When that reading is digits alone, two or more, it takes the place of the first, with its
+  candidates and scores; else nothing changes (a comma hangs below its line and would pull it
+  down). `read … raw` never does this; neatening does, and a sample confirmed as such a number
+  is checked on that line. On written numbers of two characters the digits read wrong fell
+  from 36-40 % to 16 % (two models).
 - **Readings.** All readings (`read`, `recognize`, with or without learned words, `raw` and `chars`), the
   prompted fit (`align`, `confirm … prompted`, `donate`) and the check of a pick are made on the
   weighed frames; for a lone dot, dash or tick, the marks its shape allows come first (also when
