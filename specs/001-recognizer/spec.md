@@ -255,6 +255,10 @@ included unless they pick them one by one.
     P without a line) are left to the letter's shape.
   - Where the client tells where its lines are, the mark's place on the line decides too:
     a comma sits on or below the line, an apostrophe high.
+  - Two digits read as well as a longer number does: in plain text, where the client tells of
+    no line, writing of two glyphs is also read on the line the two stand on, and that
+    reading is taken when it is a number. A letter with a comma or an apostrophe, and a word
+    of two letters, keep the reading they have.
   - The same size-aware reading is used for candidates, for prompted writing's fit
     (FR-007), and for the check of a pick (FR-009); size only ever helps a fit, never
     lowers it below what the ink alone gives. Words and sentences read as they do without

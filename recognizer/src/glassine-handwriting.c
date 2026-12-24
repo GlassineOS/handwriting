@@ -689,6 +689,46 @@ static double fit_ok(void);
 static const char *froms[] = { "ink", "beam", "words", "guided", "chars" };
 #define NFROMS 5
 
+/* Two digits without a line to sit on (FR-017): plain text of two glyphs in an area with no
+ * guide line is read again with the line their lowest points give, and that run takes the
+ * place of r where its text is a number. cp: the text when it is known (then no reading is
+ * made), else NULL. A letter with a comma or an apostrophe keeps the run it has: their line
+ * would be a wrong one. */
+static int is_number(const unsigned *cp, size_t n)
+{
+	size_t d = 0;
+	for (size_t i = 0; i < n; i++) {
+		if (cp[i] >= '0' && cp[i] <= '9') d++;
+		else if (cp[i] != ' ') return 0;
+	}
+	return d >= 2;
+}
+static void number_line(struct hw_lang *l, const struct session *s, const struct hw_stroke *st, size_t n, size_t *np,
+			const struct hw_size_ref *ref, const unsigned *cp, size_t ncp, struct hw_run *r)
+{
+	if (s->lean != HW_LEAN_TEXT || ref->line > 0 || isfinite(ref->given_base) || (cp && !is_number(cp, ncp))) return;
+	double y = hw_size_pair_line(st, n);
+	if (!isfinite(y)) return;
+	struct hw_size_ref on = *ref;
+	on.given_base = y;
+	struct hw_run q;
+	if (hw_run_lines(l, st, n, &on, &q)) return;
+	int take = q.rows > 0;
+	if (take) {
+		q.npoints = np;
+		hw_lookalike_lean(l, &q, s->lean, hw_lean_keep());
+		if (!cp) {
+			struct hw_reading rd;
+			struct hw_context x;
+			take = hw_read_words(l, &q, read_context(l, s, READ_FIELD, &x), 1, &rd) >= 1 &&
+			       is_number(rd.c[0].cp, (size_t)rd.c[0].len);
+		}
+	}
+	if (!take) { hw_run_free(&q); return; }
+	hw_run_free(r);
+	*r = q;
+}
+
 static int candidates(struct hw_lang *l, struct session *s, int mode, int detail, int scores, int want, struct buf *b, int *ncand)
 {
 	const struct hw_ink *ink = s->ink;
@@ -704,7 +744,10 @@ static int candidates(struct hw_lang *l, struct session *s, int mode, int detail
 	*ncand = 0;
 	if (ret == 0 && r.rows > 0) {
 		r.npoints = np;
-		if (mode != READ_INK) hw_lookalike_lean(l, &r, s->lean, hw_lean_keep());
+		if (mode != READ_INK) {
+			hw_lookalike_lean(l, &r, s->lean, hw_lean_keep());
+			number_line(l, s, st, n, np, &ref, NULL, 0, &r);
+		}
 		struct hw_reading rd;
 		struct hw_context x;
 		if (!(mode != READ_INK && s->chars && choose_layer(l, s, &r, mode, want, &rd)))
@@ -989,6 +1032,7 @@ static char *make_sample(struct hw_lang *l, const struct session *s, const char 
 	size_ref(l, s, &ref);
 	if (!st || hw_run_lines(l, st, s->n, &ref, &r) || r.rows <= 0) { free(st); free(np); *reason = 2; return NULL; }
 	r.npoints = np;
+	number_line(l, s, st, s->n, np, &ref, cp, n, &r);
 	struct hw_charspan *cs;
 	long nc = hw_align(l, &r, cp, n, &cs);
 	char *line = NULL;
@@ -1681,6 +1725,7 @@ static void do_neaten(const char *id, struct session *s, const char *strength, c
 				if (r.rows > 0) {
 					r.npoints = np;
 					hw_lookalike_lean(l, &r, s->lean, hw_lean_keep());
+					number_line(l, s, sw, m, np, &ref, cp, nc, &r);
 					if (!cp) {
 						struct hw_reading rd;
 						struct hw_context x;

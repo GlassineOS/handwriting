@@ -456,6 +456,25 @@ static int group(const struct hw_stroke *s, size_t ns, double tol, int *gid, str
 	return ng;
 }
 
+double hw_size_pair_line(const struct hw_stroke *s, size_t ns)
+{
+	int *gid = malloc((ns + 1) * sizeof *gid);
+	struct glyph *g = malloc((ns + 1) * sizeof *g);
+	double *low = malloc((ns + 1) * sizeof *low), y = NAN;
+	if (gid && g && low && group(s, ns, 0, gid, g) == 2) {
+		size_t n = 0;
+		for (size_t i = 0; i < ns; i++) {
+			if (!s[i].n) continue;
+			low[n] = -INFINITY;
+			for (size_t k = 0; k < s[i].n; k++) low[n] = fmax(low[n], s[i].y[k]);
+			n++;
+		}
+		y = median(low, n);
+	}
+	free(gid); free(g); free(low);
+	return y;
+}
+
 /* ---------------------------------------------------------------- weights */
 
 /* the weight (natural log) of character cp for a glyph: marks by their shape and place,
