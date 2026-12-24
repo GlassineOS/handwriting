@@ -300,12 +300,15 @@ and roughly, not with the other modes' scores.
 
 **Look-alikes.** Letters and digits of one shape (`O` and `o` against `0`, `I` and `l` against
 `1`, `G` against `6`) are decided by the field where the ink leaves them open. In a field of
-purpose `normal`, `alpha` or `name` each frame's chance of `0`, `1` and `6` is halved, in one of
-purpose `digits`, `number`, `phone`, `date`, `time` or `datetime` that of their letters; the
-frame's other classes share what was taken, in proportion. So the field's side wins where the
-ink gave the other side less than twice its chance, and a character written clearly reads as
-written. Not a text field (`-`) and every other field don't lean, nor does `read … raw` or a
-fit (a fit takes the better of the leaned and the ink's own chance, as with the size).
+purpose `alpha` or `name` each frame's chance of `0`, `1` and `6` is halved, in one of purpose
+`digits`, `number`, `phone`, `date`, `time` or `datetime` that of their letters; the frame's
+other classes share what was taken, in proportion. So the field's side wins where the ink gave
+the other side less than twice its chance, and a character written clearly reads as written. In
+plain text (`normal`), where numbers are written too, these pairs don't lean: the ink and the
+character model decide. (Leaning them to the letter cost 3 to 4 points of the digits in written
+numbers and gained at most about 1 on the lone letters.) Not a text field (`-`) and every other
+field don't lean, nor does `read … raw` or a fit (a fit takes the better of the leaned and the
+ink's own chance, as with the size).
 
 Each writer also has look-alikes of their own (contract 1.4). A `confirm` of source `picked`,
 `confirmed` or `corrected` whose text has as many characters as the session's last first

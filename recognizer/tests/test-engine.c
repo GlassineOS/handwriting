@@ -940,7 +940,7 @@ static void test_lookalike(void)
 	memset(&r, 0, sizeof r);
 	char all[64], t;
 
-	CHECK(hw_lean_of_field("normal") == HW_LEAN_LETTERS && hw_lean_of_field("name,titlecase") == HW_LEAN_LETTERS &&
+	CHECK(hw_lean_of_field("normal") == HW_LEAN_TEXT && hw_lean_of_field("normal,multiline") == HW_LEAN_TEXT && hw_lean_of_field("name,titlecase") == HW_LEAN_LETTERS &&
 	      hw_lean_of_field("alpha") == HW_LEAN_LETTERS && hw_lean_of_field("phone") == HW_LEAN_DIGITS &&
 	      hw_lean_of_field("date") == HW_LEAN_DIGITS && hw_lean_of_field("number") == HW_LEAN_DIGITS &&
 	      hw_lean_of_field("-") == HW_LEAN_NONE && hw_lean_of_field("") == HW_LEAN_NONE &&
@@ -949,10 +949,12 @@ static void test_lookalike(void)
 
 	struct { const char *cps; float v[2]; int lean; char want; const char *what; } c[] = {
 		{ "0O", { -0.6f, -0.8f }, HW_LEAN_NONE, '0', "without a lean the ink decides" },
-		{ "0O", { -0.6f, -0.8f }, HW_LEAN_LETTERS, 'O', "unsure in a text field: the letter" },
-		{ "0O", { -0.05f, -3.5f }, HW_LEAN_LETTERS, '0', "a clear digit in a text field stays a digit" },
-		{ "1l", { -0.6f, -0.8f }, HW_LEAN_LETTERS, 'l', "1 or l in a text field: l" },
-		{ "6G", { -0.6f, -0.8f }, HW_LEAN_LETTERS, 'G', "6 or G in a text field: G" },
+		{ "0O", { -0.6f, -0.8f }, HW_LEAN_LETTERS, 'O', "unsure in a field for letters: the letter" },
+		{ "0O", { -0.6f, -0.8f }, HW_LEAN_TEXT, '0', "unsure in plain text: the ink decides" },
+		{ "O0", { -0.6f, -0.8f }, HW_LEAN_TEXT, 'O', "the same for the letter" },
+		{ "0O", { -0.05f, -3.5f }, HW_LEAN_LETTERS, '0', "a clear digit in a field for letters stays a digit" },
+		{ "1l", { -0.6f, -0.8f }, HW_LEAN_LETTERS, 'l', "1 or l in a field for letters: l" },
+		{ "6G", { -0.6f, -0.8f }, HW_LEAN_LETTERS, 'G', "6 or G in a field for letters: G" },
 		{ "O0", { -0.6f, -0.8f }, HW_LEAN_DIGITS, '0', "unsure in a number field: the digit" },
 		{ "I1", { -0.6f, -0.8f }, HW_LEAN_DIGITS, '1', "I or 1 in a number field: 1" },
 		{ "O0", { -0.05f, -3.5f }, HW_LEAN_DIGITS, 'O', "a clear letter in a number field stays a letter" },
@@ -970,7 +972,8 @@ static void test_lookalike(void)
 	}
 	/* the person's own pair, picked three times (either way): it leans as the shared ones */
 	struct { const char *cps; int lean; char want; const char *what; } p[] = {
-		{ "5S", HW_LEAN_LETTERS, 'S', "the person's 5 or S in a text field: S" },
+		{ "5S", HW_LEAN_LETTERS, 'S', "the person's 5 or S in a field for letters: S" },
+		{ "5S", HW_LEAN_TEXT, 'S', "the person's 5 or S in plain text: S" },
 		{ "S5", HW_LEAN_DIGITS, '5', "the person's S or 5 in a number field: 5" },
 		{ "5S", HW_LEAN_NONE, '5', "no lean without a field" },
 		{ "4h", HW_LEAN_LETTERS, '4', "a pair picked twice is not the person's yet" },
