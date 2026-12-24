@@ -16,8 +16,9 @@ int hw_lean_of_field(const char *field)
 {
 	if (!field || !*field || !strcmp(field, "-")) return HW_LEAN_NONE;
 	size_t n = strcspn(field, ",");
-	static const char *letters[] = { "normal", "alpha", "name", NULL };
+	static const char *letters[] = { "alpha", "name", NULL };
 	static const char *digits[] = { "digits", "number", "phone", "date", "time", "datetime", NULL };
+	if (n == 6 && !strncmp(field, "normal", n)) return HW_LEAN_TEXT;
 	for (int i = 0; letters[i]; i++) if (strlen(letters[i]) == n && !strncmp(field, letters[i], n)) return HW_LEAN_LETTERS;
 	for (int i = 0; digits[i]; i++) if (strlen(digits[i]) == n && !strncmp(field, digits[i], n)) return HW_LEAN_DIGITS;
 	return HW_LEAN_NONE;
@@ -38,10 +39,11 @@ double hw_lean_keep(void)
 void hw_lookalike_lean(const struct hw_lang *l, struct hw_run *r, int lean, double keep)
 {
 	if (lean == HW_LEAN_NONE || !(keep > 0) || keep >= 1 || !r->logp || r->T <= 0) return;
-	/* the pairs: the shapes everyone shares, then the person's own (store.h) */
+	/* the pairs: the shapes everyone shares (not in plain text, where numbers are written as
+	 * often as the letters they look like), then the person's own (store.h) */
 	unsigned pairs[16 + 64][2];
 	int np = 0;
-	for (size_t g = 0; g < NGROUPS; g++)
+	for (size_t g = 0; g < NGROUPS && lean != HW_LEAN_TEXT; g++)
 		for (const char *p = GROUPS[g].letters; *p; p++) { pairs[np][0] = GROUPS[g].digit; pairs[np][1] = (unsigned char)*p; np++; }
 	np += hw_lookalikes(pairs + np, 64);
 	/* the classes the field disfavours: the digit of each pair in a field for text, its letter
@@ -52,7 +54,7 @@ void hw_lookalike_lean(const struct hw_lang *l, struct hw_run *r, int lean, doub
 	for (int i = 0; i < np; i++) {
 		int d = hw_class_of(&l->model, pairs[i][0]), c = hw_class_of(&l->model, pairs[i][1]);
 		if (!d || !c) continue;
-		off[lean == HW_LEAN_LETTERS ? d : c] = 1;
+		off[lean == HW_LEAN_DIGITS ? c : d] = 1;
 		any = 1;
 	}
 	if (!any) { free(off); return; }
