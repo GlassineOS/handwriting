@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Handwriting
+Name[de]=Handschrift
 Comment=Write shown words so handwriting recognition learns your hand
+Comment[de]=Schreib gezeigte Wörter, damit die Handschrifterkennung deine Schrift lernt
 Exec=/usr/bin/glassine-handwriting-samples
 Icon=input-tablet
 Categories=Utility;
 Keywords=handwriting;pen;samples;recognition;
+Keywords[de]=Handschrift;Stift;Proben;Erkennung;
 SingleMainWindow=true
 StartupWMClass=org.glassine.HandwritingSamples
 StartupNotify=false

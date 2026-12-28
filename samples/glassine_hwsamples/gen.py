@@ -8,14 +8,15 @@ the page shows of a line is its text and its ink, always with the word "Generate
 
 import math
 import time
+from .i18n import tr, N_, P_, num, date
 
 MIN_STEP, MIN_LO, MIN_HI = 15, 15, 240          # the time limit's steps, in minutes (the design's)
 MIB_STEP, MIB_LO, MIB_HI = 50, 50, 1000         # the space limit's steps, in MiB
-LANGS = (("en", "English"), ("de", "German"))   # the languages the page counts lines of
+LANGS = (("en", N_("English")), ("de", N_("German")))   # the languages the page counts lines of
 PER_PAGE = (5, 4)                               # rows of the list: portrait, landscape
 
-TERMS = ("Lines are written on this tablet and never leave it. The generator is made from handwriting shared for "
-         "non-commercial use only, and offered under those terms.")
+TERMS = (N_("Lines are written on this tablet and never leave it. The generator is made from handwriting shared for "
+         "non-commercial use only, and offered under those terms."))
 
 # the board of each state of `kit status` (docs/recognizer.md, "The page's needs"). A state the boards don't
 # draw takes the closest board and says its own cause (marked "not on a board"):
@@ -52,10 +53,10 @@ def made(t, now=None):
     lt, ln = time.localtime(t), time.localtime(now)
     day = lambda x: (x.tm_year, x.tm_yday)
     if day(lt) == day(ln):
-        return time.strftime("today, %H:%M", lt)
+        return date(tr("today, %H:%M"), lt)
     if day(lt) == day(time.localtime(now - 86400)):
-        return time.strftime("yesterday, %H:%M", lt)
-    return time.strftime("%-d %B, %H:%M", lt)
+        return date(tr("yesterday, %H:%M"), lt)
+    return date(tr("%-d %B, %H:%M"), lt)
 
 
 def day(t, now=None):
@@ -64,14 +65,14 @@ def day(t, now=None):
     lt, ln = time.localtime(t), time.localtime(now)
     d = lambda x: (x.tm_year, x.tm_yday)
     if d(lt) == d(ln):
-        return "Today"
+        return tr("Today")
     if d(lt) == d(time.localtime(now - 86400)):
-        return "Yesterday"
-    return time.strftime("%-d %b", lt) if lt.tm_year == ln.tm_year else time.strftime("%-d %b %Y", lt)
+        return tr("Yesterday")
+    return date(tr("%-d %b"), lt) if lt.tm_year == ln.tm_year else date(tr("%-d %b %Y"), lt)
 
 
 def lang_name(code):
-    return dict(LANGS).get(code, code)
+    return tr(dict(LANGS).get(code, code))
 
 
 def counts(lines):
@@ -80,10 +81,6 @@ def counts(lines):
     for _, lang, _, _ in lines:
         out[lang] = out.get(lang, 0) + 1
     return out
-
-
-def plural(n, one, many):
-    return "%d %s" % (n, one if n == 1 else many)
 
 
 def describe(st, lines, charging, running, now=None, stoppable=True):
@@ -122,76 +119,76 @@ def describe(st, lines, charging, running, now=None, stoppable=True):
          "full": key not in ("few", "none"), "lang": per}
     if key == "few":
         real, need, more = st["samples"]
-        d.update(icon="hourglass_top", title="Waiting for more samples",
-                 text="Write %s so lines can be written in your hand." % (
-                     "1 more prompt" if more == 1 else "%d more prompts" % more),
-                 few=(min(10, real * 10 // need if need else 0), "%d of %d samples" % (real, need)),
-                 rows=[("draw", "Which samples count", "Words and sentences you wrote with the pen and kept. Lines the "
-                        "tablet wrote are never counted."),
-                       ("schedule", "Meanwhile", "The reader learns from your own samples alone, as it does now.")],
-                 foot="Writing lines waits. Nothing is wrong.", button=("Write prompts", "prompts", True, True))
+        d.update(icon="hourglass_top", title=tr("Waiting for more samples"),
+                 text=P_(more, "Write %d more prompt so lines can be written in your hand.",
+                         "Write %d more prompts so lines can be written in your hand.") % more,
+                 few=(min(10, real * 10 // need if need else 0), tr("%d of %d samples") % (real, need)),
+                 rows=[("draw", tr("Which samples count"), tr("Words and sentences you wrote with the pen and kept. Lines the "
+                        "tablet wrote are never counted.")),
+                       ("schedule", tr("Meanwhile"), tr("The reader learns from your own samples alone, as it does now."))],
+                 foot=tr("Writing lines waits. Nothing is wrong."), button=(tr("Write prompts"), "prompts", True, True))
     elif key == "none":
         title, text = {
-            "generator-unusable": ("The handwriting generator can’t be used",
-                                   "Its files are damaged or are not ones this version can read. Without it the reader "
-                                   "learns from your own samples alone."),
-            "no-model": ("No reader for this language",
-                         "Lines are written for a language the reader can read, and none can read this one yet."),
-        }.get(state, ("The handwriting generator isn’t installed",
-                      "Without it the reader learns from your own samples alone; with it, the tablet would also write "
-                      "extra lines in your hand while it charges, so a few samples teach it more."))
+            "generator-unusable": (tr("The handwriting generator can’t be used"),
+                                   tr("Its files are damaged or are not ones this version can read. Without it the reader "
+                                   "learns from your own samples alone.")),
+            "no-model": (tr("No reader for this language"),
+                         tr("Lines are written for a language the reader can read, and none can read this one yet.")),
+        }.get(state, (tr("The handwriting generator isn’t installed"),
+                      tr("Without it the reader learns from your own samples alone; with it, the tablet would also write "
+                         "extra lines in your hand while it charges, so a few samples teach it more.")))
         d.update(icon="block", title=title, text=text,
-                 rows=[("school", "What it would add", "Extra lines in your style, kept apart from your samples and "
-                        "marked Generated, for the reader to learn from."),
-                       ("person", "What stays as it is", "Your samples, and what the reader learned from them, are used "
-                        "as before.")],
-                 foot="", button=("Back", "back", True, False))
+                 rows=[("school", tr("What it would add"), tr("Extra lines in your style, kept apart from your samples and "
+                        "marked Generated, for the reader to learn from.")),
+                       ("person", tr("What stays as it is"), tr("Your samples, and what the reader learned from them, are used "
+                        "as before."))],
+                 foot="", button=(tr("Back"), "back", True, False))
     else:
         if key == "off":
-            title = "Learning is off" if state == "learning-off" else "Writing lines is off"
-            text = ("No new lines are made while learning is off. The %d lines that exist are kept." % total
+            title = tr("Learning is off") if state == "learning-off" else tr("Writing lines is off")
+            text = (tr("No new lines are made while learning is off. The %d lines that exist are kept.") % total
                     if state == "learning-off" else
-                    "No new lines are made. The %d lines that exist are kept, and the reader still learns from them." % total)
+                    tr("No new lines are made. The %d lines that exist are kept, and the reader still learns from them.") % total)
             d.update(icon="pause_circle", title=title, text=text,
-                     foot="A run by hand waits until learning is on." if state == "learning-off" else
-                     "Turn writing lines on to start a run.")
+                     foot=tr("A run by hand waits until learning is on.") if state == "learning-off" else
+                     tr("Turn writing lines on to start a run."))
         elif key == "limit":
-            d.update(icon="info", title="Stopped for today: time limit reached",
-                     text="%d of %d minutes. It goes on tomorrow, or raise the limit." % (mins, lim_m),
-                     foot="A run by hand waits until the limit is raised.")
+            d.update(icon="info", title=tr("Stopped for today: time limit reached"),
+                     text=tr("%d of %d minutes. It goes on tomorrow, or raise the limit.") % (mins, lim_m),
+                     foot=tr("A run by hand waits until the limit is raised."))
         elif key == "limit-space":
-            d.update(icon="info", title="Stopped: the space limit is reached",
-                     text="%s of %d MiB. Nothing is removed by itself. Remove lines you don’t need, or raise the limit."
-                     % (num1(mib), lim_mib), foot="A run by hand waits until the limit is raised.")
+            d.update(icon="info", title=tr("Stopped: the space limit is reached"),
+                     text=tr("%s of %d MiB. Nothing is removed by itself. Remove lines you don’t need, or raise the limit.")
+                     % (num(num1(mib)), lim_mib), foot=tr("A run by hand waits until the limit is raised."))
         elif key == "run":
-            d.update(icon="draw", title="Writing lines now",
-                     text="You started this run. It stops when the charger comes out or you write with the pen, and "
-                          "keeps the lines it has finished.", foot="")
+            d.update(icon="draw", title=tr("Writing lines now"),
+                     text=tr("You started this run. It stops when the charger comes out or you write with the pen, and "
+                          "keeps the lines it has finished."), foot="")
         elif key == "wait":
-            d.update(icon="battery_charging_full", title="Waiting for the charger",
-                     text="Lines are written while the tablet charges and rests, and only then. Nothing to do.",
-                     foot="A run by hand needs the charger.")
+            d.update(icon="battery_charging_full", title=tr("Waiting for the charger"),
+                     text=tr("Lines are written while the tablet charges and rests, and only then. Nothing to do."),
+                     foot=tr("A run by hand needs the charger."))
         else:
-            text = "Written by themselves while the tablet charges and rests."
+            text = tr("Written by themselves while the tablet charges and rests.")
             if st["last"]:
-                text += " Last made %s." % made(st["last"], now)
-            d.update(icon="edit_note", title="Ready to write lines", text=text,
-                     foot="A run by hand has nothing to add yet." if state == "done" else
-                     "A run by hand stops when the charger comes out.")
+                text += tr(" Last made %s.") % made(st["last"], now)
+            d.update(icon="edit_note", title=tr("Ready to write lines"), text=text,
+                     foot=tr("A run by hand has nothing to add yet.") if state == "done" else
+                     tr("A run by hand stops when the charger comes out."))
         can = key == "ready" and state != "done"
-        d["button"] = ("Stop", "stop", bool(stoppable), False) if key == "run" else ("Write lines now", "run", can, True)
-        d["stats"] = [(str(per.get(c, 0)), "%s lines" % n) for c, n in LANGS] + [
-            (num1(mib), "MiB used"), (str(st["rejected"]), "pieces not kept")]
-        d["rejected"] = ("%s not kept" % plural(st["rejected"], "piece", "pieces"),
-                         "Every try at them looked broken or couldn’t be read back as its text, so nothing was kept.")
+        d["button"] = (tr("Stop"), "stop", bool(stoppable), False) if key == "run" else (tr("Write lines now"), "run", can, True)
+        d["stats"] = [(str(per.get(c, 0)), tr("%s lines") % tr(n)) for c, n in LANGS] + [
+            (num(num1(mib)), tr("MiB used")), (str(st["rejected"]), tr("pieces not kept"))]
+        d["rejected"] = (P_(st["rejected"], "%d piece not kept", "%d pieces not kept") % st["rejected"],
+                         tr("Every try at them looked broken or couldn’t be read back as its text, so nothing was kept."))
         d["meters"] = [
-            {"kind": "minutes", "label": "Device time today", "cells": segments(used_s, lim_s),
-             "text": "%d of %d minutes%s" % (mins, lim_m, ": used up" if used_s >= lim_s else ""),
-             "limit": "%d min" % lim_m, "aria": "Daily time limit", "value": lim_m},
-            {"kind": "mib", "label": "Space", "cells": segments(used_b, lim_b),
-             "text": "%s of %d MiB%s" % (num1(mib), lim_mib, ": full" if used_b >= lim_b else ""),
-             "limit": "%d MiB" % lim_mib, "aria": "Space limit", "value": lim_mib}]
-        d["list_sub"] = "%d in all, marked Generated, never counted as yours" % total
+            {"kind": "minutes", "label": tr("Device time today"), "cells": segments(used_s, lim_s),
+             "text": tr("%d of %d minutes%s") % (mins, lim_m, tr(": used up") if used_s >= lim_s else ""),
+             "limit": tr("%d min") % lim_m, "aria": tr("Daily time limit"), "value": lim_m},
+            {"kind": "mib", "label": tr("Space"), "cells": segments(used_b, lim_b),
+             "text": tr("%s of %d MiB%s") % (num(num1(mib)), lim_mib, tr(": full") if used_b >= lim_b else ""),
+             "limit": tr("%d MiB") % lim_mib, "aria": tr("Space limit"), "value": lim_mib}]
+        d["list_sub"] = tr("%d in all, marked Generated, never counted as yours") % total
     return d
 
 
@@ -216,19 +213,19 @@ def row_meta(line, now=None):
 
 def tag(line):
     """the word beside every generated line, wherever it is listed (spec 010 FR-011)"""
-    return "Generated"
+    return tr("Generated")
 
 
 def ask(kind, total):
     """what is asked before a removal -> (title, text, keep label, remove label); once per removal"""
     if kind == "all":
-        return ("Remove all %d generated lines?" % total,
-                "Only lines the tablet wrote are removed. Your samples, what the reader learned from them and "
-                "Autograph’s letters stay as they are. New lines are written again later if writing lines is on.",
-                "Keep them", "Remove all")
-    return ("Remove this line?",
-            "Only this line the tablet wrote is removed. Your samples, what the reader learned from them and "
-            "Autograph’s letters stay as they are.", "Keep it", "Remove")
+        return (tr("Remove all %d generated lines?") % total,
+                tr("Only lines the tablet wrote are removed. Your samples, what the reader learned from them and "
+                "Autograph’s letters stay as they are. New lines are written again later if writing lines is on."),
+                tr("Keep them"), tr("Remove all"))
+    return (tr("Remove this line?"),
+            tr("Only this line the tablet wrote is removed. Your samples, what the reader learned from them and "
+            "Autograph’s letters stay as they are."), tr("Keep it"), tr("Remove"))
 
 
 def ink(strokes):

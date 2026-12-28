@@ -8,6 +8,7 @@ import re
 from glassine_ui import paint as PT, size as S, voices
 
 from .tokens import VOICES
+from .i18n import tr, N_, lower
 
 PAD = 20                                  # the page's side gutter
 
@@ -52,10 +53,10 @@ class Look(dict):
         """the wizard's step line, in the voice's own way of numbering (a guest's introduction
         has three steps)"""
         if self.sentence:
-            return "Step %d of %d · %s" % (i, total, name)
+            return tr("Step %d of %d · %s") % (i, total, name)
         if self.name == "editorial":
-            return "§ %s · %s" % (self["nums"][i - 1], name.lower())
-        return "%s. %s" % (self["nums"][i - 1], name.lower())
+            return "§ %s · %s" % (self["nums"][i - 1], lower(name))
+        return "%s. %s" % (self["nums"][i - 1], lower(name))
 
     def edge(self, col):
         """a plain edge in colour col: the voice's line (Scrapbook's is drawn by hand)"""
@@ -345,8 +346,8 @@ def bar(cr, k, x, y, w, n, on, h=10):
 
 
 # Samples and Coverage are pages beneath Learn (spec 002 FR-026)
-TABS = (("write", "Write"), ("font", "Autograph"), ("learn", "Learn"), ("donate", "Contribute"))
-GUEST_TABS = (("write", "Write"), ("donate", "Contribute"))     # a guest's session (spec 002 FR-018)
+TABS = (("write", N_("Write")), ("font", N_("Autograph")), ("learn", N_("Learn")), ("donate", N_("Contribute")))
+GUEST_TABS = (("write", N_("Write")), ("donate", N_("Contribute")))     # a guest's session (spec 002 FR-018)
 
 
 def brand_mark(cr, k, cx, cy, col):
@@ -365,7 +366,7 @@ def header(cr, k, w, sub, steps=None, step_i=None, done=False):
             PT.rule(cr, 7, yy, w - 14, "1.5px dashed " + k.s["gilt"])
     fg = k["headFg"]
     brand_mark(cr, k, PAD + 18, h / 2, k["brandC"] if k.name != "stationery" else fg)
-    _, bh = PT.text(cr, "Handwriting", k["brand"], PAD + 46, h / 2 - 19, k["brandC"],
+    _, bh = PT.text(cr, tr("Handwriting"), k["brand"], PAD + 46, h / 2 - 19, k["brandC"],
                     caps=(k["brandVar"], "none"), ls=PT.ls_em(k["brandLs"]))
     PT.text(cr, sub, k["hsub"], PAD + 46, h / 2 + 3, fg)
     if steps:
@@ -391,6 +392,7 @@ def tabs(cr, k, hits, w, y, cur, go, items=TABS):
     n = len(items)
     cw = (w - 24) / n
     for i, (key, label) in enumerate(items):
+        label = tr(label)
         x = 12 + i * cw
         on = key == cur
         if on:
@@ -404,19 +406,20 @@ def tabs(cr, k, hits, w, y, cur, go, items=TABS):
     return y + TAB_H
 
 
-def footer(cr, k, hits, w, y, h, back=None, status="", skip=None, next_=None, next_label="Continue",
+def footer(cr, k, hits, w, y, h, back=None, status="", skip=None, next_=None, next_label=N_("Continue"),
            next_icon="arrow_forward", choices=()):
     """the wizard's foot: Back, a status line, Skip to writing, the next step"""
+    next_label = tr(next_label)
     PT.fill(cr, 0, y, w, h, k.paper)
     PT.rule(cr, 0, y, w, k["footRule"])
     by = y + (h - BTN_H) / 2
     # the buttons' widths, narrowed when they don't fit across (a large text)
-    ws = ([btn_w(cr, k, "Back", "arrow_back")] if back else []) + [btn_w(cr, k, c[0], c[1]) for c in choices] + (
+    ws = ([btn_w(cr, k, tr("Back"), "arrow_back")] if back else []) + [btn_w(cr, k, c[0], c[1]) for c in choices] + (
         [btn_w(cr, k, next_label, next_icon)] if next_label else [])
     ws = fit_widths(ws, w - 2 * PAD - 14 * (bool(back) + bool(next_label and choices)), 10)
     left = PAD
     if back:
-        left += btn(cr, k, hits, PAD, by, "Back", back, icon_name="arrow_back", w=ws.pop(0), fit=True) + 14
+        left += btn(cr, k, hits, PAD, by, tr("Back"), back, icon_name="arrow_back", w=ws.pop(0), fit=True) + 14
     right = w - PAD
     if next_label:
         nw = ws.pop()
@@ -425,12 +428,12 @@ def footer(cr, k, hits, w, y, h, back=None, status="", skip=None, next_=None, ne
     for (label, ic, fn), cw in zip(reversed(choices), reversed(ws)):
         btn(cr, k, hits, right - cw, by, label, fn, icon_name=ic, w=cw, fit=True)
         right -= cw + 10
-    if skip and right - PT.measure(cr, "Skip to writing", k["btnF"])[0] - 20 < left:
+    if skip and right - PT.measure(cr, tr("Skip to writing"), k["btnF"])[0] - 20 < left:
         skip = None                       # no room (a narrow column): Continue goes on anyway
     if skip:
-        sw, sh = PT.measure(cr, "Skip to writing", k["btnF"])
+        sw, sh = PT.measure(cr, tr("Skip to writing"), k["btnF"])
         sx = right - sw - 8
-        PT.text(cr, "Skip to writing", k["btnF"], sx, by + (BTN_H - sh) / 2, k.ink)
+        PT.text(cr, tr("Skip to writing"), k["btnF"], sx, by + (BTN_H - sh) / 2, k.ink)
         PT.rule(cr, sx, by + (BTN_H + sh) / 2 + 2, sw, k.line(k.ink))
         hits.add(sx - 8, by, sw + 16, BTN_H, skip)
         right = sx - 12

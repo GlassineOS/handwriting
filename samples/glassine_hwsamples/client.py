@@ -10,6 +10,7 @@ import subprocess
 import threading
 
 from . import APP_ID
+from .i18n import tr
 
 BIN = os.environ.get("GLASSINE_HANDWRITING_BIN", "glassine-handwriting")
 TIMEOUT = 60          # seconds for one reply (a long sentence on a slow device takes a few)
@@ -98,13 +99,13 @@ class Recognizer:
         if not select.select([self.p.stdout], [], [], TIMEOUT)[0]:
             self.p.kill()
             self.p.wait()
-            raise Error("the recognizer didn't answer")
+            raise Error(tr("the recognizer didn't answer"))
         line = self.p.stdout.readline()
         if not line.endswith("\n"):
-            raise BrokenPipeError("recognizer went away")
+            raise BrokenPipeError(tr("recognizer went away"))
         r = line[:-1].split("\t")
         if len(r) < 2 or r[1] != rid:
-            raise Error(f"unexpected reply {r!r}")
+            raise Error(tr("unexpected reply %r") % (r,))
         if r[0] == "error":
             raise Error(r[2] if len(r) > 2 else "error")
         return r[2:]
@@ -129,8 +130,8 @@ class Recognizer:
                                 pass
                     self.p = None
                     if attempt:
-                        raise Error("no recognizer")
-        raise Error("no recognizer")
+                        raise Error(tr("no recognizer"))
+        raise Error(tr("no recognizer"))
 
     def close(self, end=False):
         with self.lock:
@@ -290,7 +291,7 @@ class Cli:
         # bytes that aren't UTF-8 (a damaged file) come through replaced, never as an error
         p = subprocess.run(self.argv(*args), capture_output=True, text=True, errors="replace", env=self.env, timeout=600)
         if check and p.returncode:
-            raise Error(p.stderr.strip() or f"{args[0]} failed")
+            raise Error(p.stderr.strip() or tr("%s failed") % args[0])
         return p.stdout
 
     def samples(self):
@@ -383,7 +384,7 @@ class Cli:
                 elif f[0]:
                     last = f
         if p.returncode:
-            raise Error("letters build failed")
+            raise Error(tr("letters build failed"))
         return last
 
     def font_install(self, nib=None):
@@ -391,7 +392,7 @@ class Cli:
         its (name, version)"""
         f = self.run("font", "install", *(["--nib", str(nib)] if nib is not None else [])).strip().split("\t")
         if f[0] != "installed":
-            raise Error("no font: " + (f[1] if len(f) > 1 else "?"))
+            raise Error(tr("no font: %s") % (f[1] if len(f) > 1 else "?"))
         return f[1], int(f[2])
 
     def font_show(self):
@@ -489,7 +490,7 @@ class Cli:
             return ("installed", f[1])
         if f[0] == "refused" and len(f) >= 3:
             return ("refused", f[1], "" if f[2] == "-" else unesc(f[2]))
-        raise Error("model install failed")
+        raise Error(tr("model install failed"))
 
     def model_use(self, kind, choice):
         self.run("model", "use", kind, choice)
@@ -642,7 +643,7 @@ class Cli:
         if p.returncode and p.stderr.strip() == "unknown-writer":
             return False
         if p.returncode:
-            raise Error(p.stderr.strip() or "writer remove failed")
+            raise Error(p.stderr.strip() or tr("writer remove failed"))
         return True
 
 

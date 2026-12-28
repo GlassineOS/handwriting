@@ -17,12 +17,13 @@ import math
 import os
 import random
 import re
+from .i18n import tr, N_, P_
 
 FORMAT = 1                      # the pair set format this app reads
 COUNTS_VERSION = 1              # the counts export
 ANSWERS_VERSION = 1             # the answers file (an additive minor bump of the sample store, docs/samples.md)
 KINDS = ("char", "word", "sentence")
-KIND_NAMES = {"char": "Characters", "word": "Words", "sentence": "Sentences"}
+KIND_NAMES = {"char": N_("Characters"), "word": N_("Words"), "sentence": N_("Sentences")}
 MIN_PAIRS = 6                   # a set with fewer usable pairs is not used
 ROUND = 12                      # pairs in a round
 UNDER = 5                       # a count below this leaves the device as "under 5"
@@ -31,14 +32,14 @@ MAX_FILE = 64 << 20             # a set.json larger than this is not read
 COUNTS_FORMAT = "glassine-handwriting-spot-counts"
 
 # why a set is not used (the page says it after "Not used: ")
-NEWER = "made for a newer version of this app"
-DAMAGED = "it can't be read, or is not complete"
-HELD_BACK = "it doesn't say which of your samples were held back"
+NEWER = N_("made for a newer version of this app")
+DAMAGED = N_("it can't be read, or is not complete")
+HELD_BACK = N_("it doesn't say which of your samples were held back")
 
 
 def small(n, skipped=0):
-    s = "only %d usable pair%s, at least %d are needed" % (n, "" if n == 1 else "s", MIN_PAIRS)
-    return s + (" (%d skipped: not drawable, or the same ink twice)" % skipped if skipped else "")
+    s = P_(n, "only %d usable pair, at least %d are needed", "only %d usable pairs, at least %d are needed") % (n, MIN_PAIRS)
+    return s + (tr(" (%d skipped: not drawable, or the same ink twice)") % skipped if skipped else "")
 
 
 # ---------------------------------------------------------------- places
@@ -563,7 +564,7 @@ def rate(c):
 
 
 def under(n):
-    return n if n >= UNDER else "under %d" % UNDER
+    return n if n >= UNDER else tr("under %d") % UNDER
 
 
 def count_file(answers, meta, sets=()):

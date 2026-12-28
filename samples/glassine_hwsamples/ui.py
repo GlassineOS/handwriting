@@ -53,6 +53,7 @@ from glassine_ui import voices  # noqa: E402
 from . import APP_ID, assist as AS, client, flow, fontview, gen as GN, genink as GI, home as HM, letters as LT, models as M, neat as N, pages, paging as PG, play as PL, prompts as P, spot as SP, warm as W, writers as WR  # noqa: E402
 from .look import Hits, Look, draw_ink, guides  # noqa: E402
 from .inkstyle import InkStyle  # noqa: E402
+from .i18n import tr
 
 SCALE_TOL = 0.02                    # the compositor's scale steps (1/120) and the session's rounding
 W0, H0 = 702, 884                   # the window's default size: below the shell's bar at Default, design px
@@ -387,7 +388,7 @@ class UI:
             if err:
                 print("glassine-handwriting-samples: error: %s" % err, file=sys.stderr, flush=True)
                 if s is self.session:
-                    self.msg = "Something went wrong: %s" % err
+                    self.msg = tr("Something went wrong: %s") % err
             elif done and s is self.session:
                 done(r)
             self.redraw()
@@ -453,7 +454,7 @@ class UI:
             before = self.shown_state()
             if err:
                 print("glassine-handwriting-samples: error: %s" % err, file=sys.stderr, flush=True)
-                self.msg = "Something went wrong: %s" % err
+                self.msg = tr("Something went wrong: %s") % err
             else:
                 (self.counts, self.plan, self.donation, self.learning, self.adapts, self.samples, self.earlier,
                  self.donated, self.marked, self.prefs, self.wcounts, langinfo) = r
@@ -779,7 +780,7 @@ class UI:
             return ""
         wm.told.append("letters-nolearn")
         wm.save()
-        return W.LETTERS_NOLEARN
+        return tr(W.LETTERS_NOLEARN)
 
     def letters_area(self, w, h, per_mm, z=1.0, mm=0.0):
         """the writing area's size: the spaces are laid out for it; a different layout is drawn again"""
@@ -967,7 +968,7 @@ class UI:
                     if res and res["why"] == "learning":
                         lb["note"] = lb["note"] or self.letters_told()
                     else:
-                        sp.reason = "This one couldn’t be saved. Try again."
+                        sp.reason = tr("This one couldn’t be saved. Try again.")
             if self.lb is lb:
                 self.refresh()
                 self.redraw()
@@ -1100,7 +1101,7 @@ class UI:
             self.see_busy = False
             if err:
                 print("glassine-handwriting-samples: see: %s" % err, file=sys.stderr, flush=True)
-                self.msg = "Couldn’t read it: %s" % err
+                self.msg = tr("Couldn’t read it: %s") % err
             elif gen == self.see_gen and nt is self.see_nt:
                 lines, readings, extra, placed = r
                 self.see_hidden = len(full)
@@ -1238,13 +1239,13 @@ class UI:
         if self.gen_chosen():
             gi = self.gen_info
             if gi is None:
-                return W.GEN_WAIT
+                return tr(W.GEN_WAIT)
             if not gi.get("ok"):
-                return W.GEN_FAILED if gi.get("why") == "error" else W.GEN_LOCKED
+                return tr(W.GEN_FAILED if gi.get("why") == "error" else W.GEN_LOCKED)
             return ""
         if not self.hand_known():
-            return W.HAND_WAIT
-        return "" if self.hand_ok() else HM.HAND_LOCKED
+            return tr(W.HAND_WAIT)
+        return "" if self.hand_ok() else tr(HM.HAND_LOCKED)
 
     # ---- the Generator switch: the text written by the handwriting generator (genink.py), beside the redraw
 
@@ -1324,7 +1325,7 @@ class UI:
         self.gen_ink = ink = GI.Ink(text)
         if self.gen_proc.write(text) is None:
             ink.error = "gone"
-            self.msg = "The generator couldn’t be started."
+            self.msg = tr("The generator couldn’t be started.")
         self.gen_shown = 0
         if self.gen_timer is None:
             self.gen_timer = GLib.timeout_add(GI.TICK_MS, self.gen_tick)
@@ -1405,7 +1406,7 @@ class UI:
             self.gen_check()                    # (asked again after an error; the area waits for the answer)
         elif not gi.get("ok") and not self.gen_wanted():
             self.hand_hint = False              # a known no: it stays off and says why
-            self.msg = W.GEN_LOCKED
+            self.msg = tr(W.GEN_LOCKED)
             return self.redraw()
         self.hand_hint = False
         self.msg = ""
@@ -1542,7 +1543,7 @@ class UI:
             return ""
         wm.told.append(told)
         wm.save()
-        return W.LEARN_ONCE if self.learning else W.NOLEARN_ONCE
+        return tr(W.LEARN_ONCE if self.learning else W.NOLEARN_ONCE)
 
     def open_something(self, prompt=None):
         """Write something: one prompt at a time (FR-010), never about the person (FR-011)"""
@@ -1630,9 +1631,9 @@ class UI:
                 PL.keep_picture(folder, draw, int(w), mh)
             else:
                 PL.keep_ink(folder, [[(p[0], p[1]) for p in s] for s in view], int(w), int(h))
-            self.sheet_note = "Saved in Documents › %s." % PL.SHEETS
+            self.sheet_note = tr("Saved in Documents › %s.") % PL.SHEETS
         except (OSError, cairo.Error) as e:
-            self.sheet_note = "It couldn’t be saved: %s" % e
+            self.sheet_note = tr("It couldn’t be saved: %s") % e
         self.settle_sheet()
         self.sheet_clear()
 
@@ -1805,7 +1806,7 @@ class UI:
 
         def got(_):
             self.writers.remove(rm["id"])
-            self.msg = "%s was removed." % rm["name"]
+            self.msg = tr("%s was removed.") % rm["name"]
             self.refresh()
         self.run(go, got)
         self.redraw()
@@ -1881,7 +1882,7 @@ class UI:
         """the language chip: the languages the app has prompts for. A sample waiting for its
         check is dealt with first: it belongs to the language it was written in"""
         if self.writer and self.writer.checks:
-            self.msg = "Keep, skip or redo the sample above first."
+            self.msg = tr("Keep, skip or redo the sample above first.")
             return self.redraw()
         self.lang_open = True
         self.redraw()
@@ -2167,12 +2168,12 @@ class UI:
         """the session's own samples only (spec 002 FR-024): the owner's leaves every other
         writer's store as it is, a guest's leaves the owner's and everyone else's"""
         n = len(self.samples)
-        text = ("They are deleted from this tablet for good. Your contribution keeps its copies until you erase it in Contribute.")
+        text = (tr("They are deleted from this tablet for good. Your contribution keeps its copies until you erase it in Contribute."))
         if not self.guest:
-            text += " What the tablet already learned from them stays until it learns again. Other writers’ samples are not touched."
+            text += tr(" What the tablet already learned from them stays until it learns again. Other writers’ samples are not touched.")
             if SP.read_answers()[1]:
-                text += " Your answers in Which one did you write? go too; pair sets are kept."
-        self.confirm = ("Erase all %d samples?" % n, text, "Erase all", self.erase_all)
+                text += tr(" Your answers in Which one did you write? go too; pair sets are kept.")
+        self.confirm = (tr("Erase all %d samples?") % n, text, tr("Erase all"), self.erase_all)
         self.redraw()
 
     def erase_all(self):
@@ -2189,12 +2190,12 @@ class UI:
                 SP.erase_answers()
             return n
         self.inks.clear()
-        self.run(go, lambda n: (setattr(self, "msg", "%d samples erased." % n), self.refresh()))
+        self.run(go, lambda n: (setattr(self, "msg", tr("%d samples erased.") % n), self.refresh()))
 
     def export(self):
         path = free_name(os.path.join(documents_dir(), "Handwriting"), "handwriting-samples", ".jsonl")
         cli = self.cli
-        self.run(lambda: cli.export(path), lambda _: setattr(self, "msg", "Saved in Documents › Handwriting as " +
+        self.run(lambda: cli.export(path), lambda _: setattr(self, "msg", tr("Saved in Documents › Handwriting as ") +
                                                                   os.path.basename(path)))
 
     def import_latest(self):
@@ -2207,18 +2208,18 @@ class UI:
         except OSError:
             files = []
         if not files:
-            self.msg = "No saved samples in Documents › Handwriting."
+            self.msg = tr("No saved samples in Documents › Handwriting.")
             self.redraw()
             return
         cli = self.cli
         self.run(lambda: cli.import_(files[-1]),
-                 lambda n: (setattr(self, "msg", "%d samples added from %s" % (n, os.path.basename(files[-1]))),
+                 lambda n: (setattr(self, "msg", tr("%d samples added from %s") % (n, os.path.basename(files[-1]))),
                             self.refresh()))
 
     def donate_one(self, sid):
         cli = self.cli
         self.run(lambda: cli.donation_add(sid),
-                 lambda _: (setattr(self, "msg", "Added to your contribution."), self.refresh()))
+                 lambda _: (setattr(self, "msg", tr("Added to your contribution.")), self.refresh()))
 
     # ---------------------------------------------------------- learning
 
@@ -2273,7 +2274,7 @@ class UI:
         threading.Thread(target=go, daemon=True).start()
 
     def ask_revert(self):
-        self.confirm = ("Go back to the earlier version?", "The tablet goes back to what it knew before it last learned. What it learned last is dropped.", "Use it", self.revert)
+        self.confirm = (tr("Go back to the earlier version?"), tr("The tablet goes back to what it knew before it last learned. What it learned last is dropped."), tr("Use it"), self.revert)
         self.redraw()
 
     def revert(self):
@@ -2340,7 +2341,7 @@ class UI:
             self.letters_loading -= 1
             if err:
                 print("glassine-handwriting-samples: error: %s" % err, file=sys.stderr, flush=True)
-                self.msg = "Your letters couldn’t be read: %s" % err
+                self.msg = tr("Your letters couldn’t be read: %s") % err
             else:
                 self.font = r
                 st = r["status"]
@@ -2378,7 +2379,7 @@ class UI:
             then, self.letters_then = self.letters_then, []
             if err:
                 print("glassine-handwriting-samples: error: %s" % err, file=sys.stderr, flush=True)
-                self.msg = "Your letters couldn’t be learned: %s" % err
+                self.msg = tr("Your letters couldn’t be learned: %s") % err
             if self.best == "font" or self.page == "neat":
                 self.load_font()
             for f in then:
@@ -2414,10 +2415,10 @@ class UI:
             self.font_busy = None
             if err:
                 print("glassine-handwriting-samples: error: %s" % err, file=sys.stderr, flush=True)
-                self.msg = "The font couldn’t be made: %s" % err
+                self.msg = tr("The font couldn’t be made: %s") % err
             else:
                 self.font_nib = None
-                self.msg = "%s is updated, version %d. Apps that use it show the new letters." % r
+                self.msg = tr("%s is updated, version %d. Apps that use it show the new letters.") % r
                 self.load_font()
             self.redraw()
 
@@ -2483,8 +2484,8 @@ class UI:
         folder, cli = os.path.join(documents_dir(), "Handwriting"), self.cli
 
         def done(paths):
-            self.msg = ("Saved in Documents › Handwriting as %s, in all three styles." % name if paths
-                        else "Autograph couldn’t be exported.")
+            self.msg = (tr("Saved in Documents › Handwriting as %s, in all three styles.") % name if paths
+                        else tr("Autograph couldn’t be exported."))
         self.run(lambda: cli.font_export(name, folder), done)
         self.redraw()
 
@@ -2546,7 +2547,7 @@ class UI:
             if self.sheet is not sh:
                 return
             if err:
-                self.msg = "Its samples couldn’t be read: %s" % err
+                self.msg = tr("Its samples couldn’t be read: %s") % err
             else:
                 sh["occ"] = r
                 self.want_inks(sorted({o[0] for o in r}))
@@ -2595,7 +2596,7 @@ class UI:
             self.relearn = None
             if err:
                 print("glassine-handwriting-samples: error: %s" % err, file=sys.stderr, flush=True)
-                self.msg = "%s couldn’t be learned again: %s" % (c, err)
+                self.msg = tr("%s couldn’t be learned again: %s") % (c, err)
             then, self.relearn_then = self.relearn_then, []
             if self.font_busy == "waiting":
                 self.font_busy = None
@@ -2813,9 +2814,9 @@ class UI:
                 r["shown"] = new
             else:
                 sh["redo"] = None
-                self.msg = ("Something went wrong: %s. The old one is unchanged." % new if isinstance(new, str) else
-                            "Not saved: learning is off. The old one is unchanged." if new and new.why == "learning"
-                            else "Not saved. The old one is unchanged.")
+                self.msg = (tr("Something went wrong: %s. The old one is unchanged.") % new if isinstance(new, str) else
+                            tr("Not saved: learning is off. The old one is unchanged.") if new and new.why == "learning"
+                            else tr("Not saved. The old one is unchanged."))
                 self.load_occ()
         self.run(go, fin)
         self.redraw()
@@ -2941,7 +2942,7 @@ class UI:
             self.along_busy = False
             if err:
                 print("glassine-handwriting-samples: write along: %s" % err, file=sys.stderr, flush=True)
-                self.msg = "Couldn’t read it: %s" % err
+                self.msg = tr("Couldn’t read it: %s") % err
             elif gen == self.along_gen and nt is self.along:
                 self.along_text = " ".join(v for _, v in sorted(r[2].items()) if v)
                 self.msg = ""
@@ -3011,7 +3012,7 @@ class UI:
             self.neat_busy = False
             if err:
                 print("glassine-handwriting-samples: neaten: %s" % err, file=sys.stderr, flush=True)
-                self.msg = "Couldn’t neaten it: %s" % err
+                self.msg = tr("Couldn’t neaten it: %s") % err
             elif gen == self.neat_gen and nt is self.neat:
                 r, unsure, report = r
                 self.neat_report = report
@@ -3142,7 +3143,7 @@ class UI:
         try:
             rd.answer(choice)
         except OSError as e:
-            self.msg = "Couldn’t keep that answer: %s" % e
+            self.msg = tr("Couldn’t keep that answer: %s") % e
             return self.redraw()
         if rd.done:
             self.spot_result()
@@ -3195,13 +3196,13 @@ class UI:
         try:
             SP.write_counts(path, SP.count_file(answers, meta, sets))
         except OSError as e:
-            self.msg = "Couldn’t save the counts: %s" % e
+            self.msg = tr("Couldn’t save the counts: %s") % e
         else:
-            self.msg = "Saved in Documents › Handwriting as " + os.path.basename(path)
+            self.msg = tr("Saved in Documents › Handwriting as ") + os.path.basename(path)
         self.redraw()
 
     def ask_erase_spot(self):
-        self.confirm = ("Erase these answers?", "The answers to this pair set are deleted from this tablet. The pair set itself stays.", "Erase answers", self.erase_spot)
+        self.confirm = (tr("Erase these answers?"), tr("The answers to this pair set are deleted from this tablet. The pair set itself stays."), tr("Erase answers"), self.erase_spot)
         self.redraw()
 
     def erase_spot(self):
@@ -3212,7 +3213,7 @@ class UI:
             if sp.get("round"):
                 sp["round"].made = []
             sp.update(counts=SP.tally([]), totals=SP.tally([]))
-            self.msg = "The answers to this pair set are erased."
+            self.msg = tr("The answers to this pair set are erased.")
         self.redraw()
 
     # ---------------------------------------------------------- Generated lines (spec 010)
@@ -3254,7 +3255,7 @@ class UI:
             return
         if err:
             print("glassine-handwriting-samples: error: %s" % err, file=sys.stderr, flush=True)
-            g.update(phase="error", error="The generated lines couldn’t be read: %s" % err)
+            g.update(phase="error", error=tr("The generated lines couldn’t be read: %s") % err)
             return
         st, lines, charging = r
         g.update(st=st, lines=lines, charging=charging, phase="list" if g["phase"] == "list" else "page")
@@ -3295,7 +3296,7 @@ class UI:
         try:
             proc = self.cli.kit_run(self.gen_lang())
         except OSError as e:
-            self.msg = "The run couldn’t start: %s" % e
+            self.msg = tr("The run couldn’t start: %s") % e
             return self.redraw()
         self.gen_running, self.kit_proc = True, proc
 
@@ -3310,7 +3311,7 @@ class UI:
         def fin(last):
             self.gen_running, self.kit_proc = False, None
             if last == ("skip", ["error"]):
-                self.msg = "The run ended with an error."
+                self.msg = tr("The run ended with an error.")
             self.redraw()
             if self.best == "gen":
                 self.gen_refresh()
@@ -3481,7 +3482,7 @@ class UI:
         self.reviewing = False
         cli = self.cli
         self.run(lambda: cli.donation_add_all(ids),
-                 lambda n: (setattr(self, "msg", "%d earlier samples added to your contribution." % n), self.refresh()))
+                 lambda n: (setattr(self, "msg", tr("%d earlier samples added to your contribution.") % n), self.refresh()))
 
     def write_donation(self):
         lic, s = self.donation[0], self.session
@@ -3489,7 +3490,7 @@ class UI:
                                                                                self.refresh()))
 
     def ask_new_donor(self):
-        self.confirm = ("Get a new contributor number?", "Your next contributions will count as another writer’s. The ones you already sent keep the old number.", "Get a new one", self.new_donor)
+        self.confirm = (tr("Get a new contributor number?"), tr("Your next contributions will count as another writer’s. The ones you already sent keep the old number."), tr("Get a new one"), self.new_donor)
         self.redraw()
 
     def new_donor(self):
@@ -3497,7 +3498,7 @@ class UI:
         self.run(self.cli.donor_new, lambda _: self.refresh())
 
     def ask_erase_donation(self):
-        self.confirm = ("Erase your contribution?", "Your contribution copy is deleted. Your own samples stay.", "Erase",
+        self.confirm = (tr("Erase your contribution?"), tr("Your contribution copy is deleted. Your own samples stay."), tr("Erase"),
                         self.erase_donation)
         self.redraw()
 
@@ -4162,9 +4163,9 @@ def area_frame(cr, ui, w, h):
         guides(cr, k, pages.SHEET_M + 24, 0, w - 2 * pages.SHEET_M - 48, h, LINE)
         cr.restore()
     elif ui.page == "neat" or sheet_writing(ui) or see_writing(ui):
-        P_ = pages.PAD
-        PT.box(cr, P_, 4, w - 2 * P_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
-        guides(cr, k, P_, 0, w - 2 * P_, h, LINE)
+        PAD_ = pages.PAD
+        PT.box(cr, PAD_, 4, w - 2 * PAD_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
+        guides(cr, k, PAD_, 0, w - 2 * PAD_, h, LINE)
     else:
         guides(cr, k, 0, 0, w, h, LINE)
 
@@ -4192,21 +4193,21 @@ def mirror_paint(cr, ui, w, h):
     """the mirror under the writing area: its paper in a frame, the reading redrawn in the person's hand with the
     lines of the area scaled to it, and its name softly in the corner (FR-008)"""
     k = ui.theme
-    P_ = pages.PAD
+    PAD_ = pages.PAD
     PT.fill(cr, 0, 0, w, h, k.paper)
-    PT.box(cr, P_, 4, w - 2 * P_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
+    PT.box(cr, PAD_, 4, w - 2 * PAD_, h - 8, k["cardR"], bg=None, shadow="inset 0 0 0 1.5px " + k.ink)
     f = min(1.0, ui.mirror_k)
-    guides(cr, k, P_, 0, w - 2 * P_, h, LINE * f)
-    name = W.GEN_NAME if ui.gen_chosen() else W.REDRAW_NAME
+    guides(cr, k, PAD_, 0, w - 2 * PAD_, h, LINE * f)
+    name = tr(W.GEN_NAME if ui.gen_chosen() else W.REDRAW_NAME)
     wait = ui.result_wait()
     if wait:
-        PT.text(cr, wait, k["sub"], P_ + 16, 12, k.soft)
+        PT.text(cr, wait, k["sub"], PAD_ + 16, 12, k.soft)
     elif ui.gen_chosen():
         gen_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
     else:
         redraw_paint(ui, cr, w, h, LINE * f, LINE * 0.62 * f)
     tw = PT.measure(cr, name, k["sub"])[0]
-    PT.text(cr, name, k["sub"], w - P_ - tw - 16, 12, k.soft)
+    PT.text(cr, name, k["sub"], w - PAD_ - tw - 16, 12, k.soft)
 
 
 def result_pen(ui):
@@ -4597,7 +4598,7 @@ class Window(Gtk.ApplicationWindow):
     PARTS = ("head", "top", "side", "bottom", "foot", "mirror")
 
     def __init__(self, app, ui):
-        super().__init__(application=app, title="Handwriting")
+        super().__init__(application=app, title=tr("Handwriting"))
         self.ui = ui
         ui.redraw_parts = self.redraw_parts
         ui.redraw_mirror = self.redraw_mirror
@@ -5182,11 +5183,11 @@ def demo_warm(ui, sec, sub, now):
             return
         if sub == "first":
             ui.total_all, ui.samples = 0, []
-            ui.home = {"greeting": W.FIRST[0], "invite": W.invitation(wm, now, first=True, rng=random.Random(2)),
+            ui.home = {"greeting": tr(W.FIRST[0]), "invite": W.invitation(wm, now, first=True, rng=random.Random(2)),
                        "note": None}
             ui.font = demo_font(True, "fresh")
             return
-        ui.home = {"greeting": W.GREET[("morning", "again")][0],
+        ui.home = {"greeting": tr(W.GREET[("morning", "again")][0]),
                    "invite": W.invitation(wm, now, rng=random.Random(1)), "note": None}
         if sub == "need":
             ui.home["invite"] = W.invitation(wm, now, weak=["q", "y"])
@@ -5230,7 +5231,7 @@ def demo_warm(ui, sec, sub, now):
                    "prompt": ("copy", "Slow and steady wins the race.") if sub == "verse" else ("list", "Five names for a cat that does not exist.")}
         if sub in ("neat", "unsure"):
             ui.play["prompt"] = None
-        ui.sheet_note = W.LEARN_ONCE
+        ui.sheet_note = tr(W.LEARN_ONCE)
         ui.neat_text = "Call back about the train at ten"
         ui.neat_report = [(0, "Call back about the train at ten", [])]
         if sub == "unsure":
