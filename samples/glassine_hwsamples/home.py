@@ -9,8 +9,9 @@ from glassine_ui import paint as PT
 from . import deco as DC, fontview as FV, letters as LT, paging as PG, slots as SL, warm as W
 from .look import BTN_H, PAD, Hits, btn, btn_rows, btn_w, btns_right, card, chevron_row, icon, lbl, page_head, sep, soft_box
 from . import pages as PGS
+from .i18n import tr, N_
 
-HOME_SUB = "Your handwriting"
+HOME_SUB = N_("Your handwriting")
 LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 SHEET_SENTENCE = "The quick brown fox jumps over the lazy dog."
 
@@ -39,12 +40,12 @@ def home_bar(cr, ui, hits, w, y, title=None):
     PT.fill(cr, 0, y, w, HOME_H, k.paper)
     bh = 44
     by = y + (HOME_H - bh) / 2
-    bw = btn_w(cr, k, "Home", "arrow_back")
-    btn(cr, k, hits, PAD, by, "Home", ui.go_home, icon_name="arrow_back", w=bw, h=bh)
+    bw = btn_w(cr, k, tr("Home"), "arrow_back")
+    btn(cr, k, hits, PAD, by, tr("Home"), ui.go_home, icon_name="arrow_back", w=bw, h=bh)
     right = w - PAD
     if not ui.guest and ui.page != "workshop":
-        ww = btn_w(cr, k, "Workshop", "build")
-        btn(cr, k, hits, right - ww, by, "Workshop", ui.open_workshop, icon_name="build", w=ww, h=bh)
+        ww = btn_w(cr, k, tr("Workshop"), "build")
+        btn(cr, k, hits, right - ww, by, tr("Workshop"), ui.open_workshop, icon_name="build", w=ww, h=bh)
         right -= ww + 14
     if title:
         tx = PAD + bw + 18
@@ -59,7 +60,7 @@ def quiet_line(cr, ui, x, y, w):
     """FR-029: one quiet line; -> its height"""
     k = ui.theme
     icon(cr, "lock", 20, x + 10, y + 12, k.soft)
-    _, th = PT.text(cr, W.QUIET, k["sub"], x + 30, y, k.soft, maxw=w - 30, wrap=True)
+    _, th = PT.text(cr, tr(W.QUIET), k["sub"], x + 30, y, k.soft, maxw=w - 30, wrap=True)
     return th
 
 
@@ -70,7 +71,8 @@ def note_card(cr, ui, hits, x, y, w, n):
     to see more where it leads to the workshop (FR-022) -> height"""
     k = ui.theme
     tw = w - 64
-    _, th = PT.measure(cr, n.text, k["row"], maxw=tw, wrap=True)
+    said = W.shown(n.text)
+    _, th = PT.measure(cr, said, k["row"], maxw=tw, wrap=True)
     lh = 0
     model = PGS.preview_model(ui) if n.chars else None
     xh = 26
@@ -80,7 +82,7 @@ def note_card(cr, ui, hits, x, y, w, n):
     h = 18 + th + (14 + lh if lh else 0) + (BTN_H + 14 if more else 0) + 18
     soft_box(cr, k, x, y, w, h)
     icon(cr, "check_circle" if n.kind != "need" else "info", 24, x + 30, y + 18 + 12, k.ink)
-    PT.text(cr, n.text, k["row"], x + 56, y + 18, k.ink, maxw=tw, wrap=True)
+    PT.text(cr, said, k["row"], x + 56, y + 18, k.ink, maxw=tw, wrap=True)
     yy = y + 18 + th + 14
     if lh:
         text = " ".join(n.chars)
@@ -90,7 +92,7 @@ def note_card(cr, ui, hits, x, y, w, n):
             PT.text(cr, text, k["prompt"], x + 56, yy, k.ink, maxw=tw)
         yy += lh
     if more:
-        btn(cr, k, hits, x + 56, yy, "See how it changed", ui.open_learn)
+        btn(cr, k, hits, x + 56, yy, tr("See how it changed"), ui.open_learn)
     return h
 
 
@@ -98,8 +100,8 @@ def invitation_card(cr, ui, hits, x, y, w, inv):
     """the one invitation (FR-003): a plain reason, a tap that goes straight into the play, and Not now; on a wide
     window the buttons stand beside the words"""
     k = ui.theme
-    bw = btn_w(cr, k, "Let’s go", "play_arrow")
-    nw = btn_w(cr, k, "Not now")
+    bw = btn_w(cr, k, tr("Let’s go"), "play_arrow")
+    nw = btn_w(cr, k, tr("Not now"))
     wide = w + 2 * PAD >= WIDE
     tw = w - 48 - (bw + nw + 10 + 24 if wide else 0)
     _, h1 = PT.measure(cr, inv["text"], k["promptS"], maxw=tw, wrap=True)
@@ -113,8 +115,8 @@ def invitation_card(cr, ui, hits, x, y, w, inv):
         bx, by = x + w - 24 - bw - nw - 10, y + (h - BTN_H) / 2
     else:
         bx, by = x + 24, y + 22 + h1 + 8 + h2 + 16
-    btn(cr, k, hits, bx, by, "Let’s go", ui.accept_invitation, pri=True, icon_name="play_arrow", w=bw)
-    btn(cr, k, hits, bx + bw + 10, by, "Not now", ui.decline_invitation, w=nw)
+    btn(cr, k, hits, bx, by, tr("Let’s go"), ui.accept_invitation, pri=True, icon_name="play_arrow", w=bw)
+    btn(cr, k, hits, bx + bw + 10, by, tr("Not now"), ui.decline_invitation, w=nw)
     return h
 
 
@@ -125,7 +127,7 @@ TILE_UP = 168                                     # a tile this high stands its 
 def door_list(ui):
     """the doors shown, in their order: [(id, name, phrase)] (a guest has only Write something and My letters)"""
     have = ui.door_ready()
-    return [(did, name, phrase if have.get(did, True) else empty) for did, name, phrase, empty in W.DOORS
+    return [(did, tr(name), tr(phrase if have.get(did, True) else empty)) for did, name, phrase, empty in W.DOORS
             if not (ui.guest and did not in ("write", "letters"))]
 
 
@@ -182,7 +184,7 @@ def footer_height(cr, ui, w):
     """the foot of home: a divider, the quiet line and the way to the workshop (or Contribute), the line beside the
     button on a wide window -> its height"""
     k = ui.theme
-    bw = btn_w(cr, k, "Contribute" if ui.guest else "Workshop", "public" if ui.guest else "build")
+    bw = btn_w(cr, k, tr("Contribute") if ui.guest else tr("Workshop"), "public" if ui.guest else "build")
     qh = quiet_line(cairo_probe(), ui, PAD, 0, w - 2 * PAD - (bw + 20 if w >= WIDE else 0))
     return DC.DIVIDER_H + 12 + (max(qh, BTN_H) if w >= WIDE else qh + 14 + BTN_H) + 16
 
@@ -190,7 +192,7 @@ def footer_height(cr, ui, w):
 def home_footer(cr, ui, hits, w, y):
     k = ui.theme
     y += DC.divider(cr, k, PAD, y, w - 2 * PAD) + 12
-    name, fn, ic = ("Contribute", lambda: ui.go("donate"), "public") if ui.guest else ("Workshop", ui.open_workshop, "build")
+    name, fn, ic = (tr("Contribute"), lambda: ui.go("donate"), "public") if ui.guest else (tr("Workshop"), ui.open_workshop, "build")
     bw = btn_w(cr, k, name, ic)
     if w >= WIDE:
         qh = quiet_line(cr, ui, PAD, y, w - 2 * PAD - bw - 20)
@@ -206,7 +208,7 @@ def home_page(cr, ui, hits, w, h):
     at the window's bottom (FR-006b)"""
     k = ui.theme
     fill(cr, ui, w, h)
-    y = PGS.head(cr, ui, hits, w, HOME_SUB)
+    y = PGS.head(cr, ui, hits, w, tr(HOME_SUB))
     y = PG.body(cr, y)
     hm = ui.home or {}
     y += 22
@@ -244,7 +246,7 @@ def switch_row(cr, ui, hits, x, y, w, label, sub, on, fn):
     card(cr, k, x, y, w, h)
     PT.text(cr, label, k["row"], x + 18, y + 13, k.ink, maxw=w - 110)
     PT.text(cr, sub, k["sub"], x + 18, y + 36, k.soft, maxw=w - 110, wrap=True)
-    btn(cr, k, hits, x + w - 96, y + (h - 44) / 2, "On" if on else "Off", fn, pri=on, w=80, h=44)
+    btn(cr, k, hits, x + w - 96, y + (h - 44) / 2, tr("On") if on else tr("Off"), fn, pri=on, w=80, h=44)
     return h
 
 
@@ -253,31 +255,31 @@ def workshop_page(cr, ui, hits, w, h):
     "since last time" (FR-026)"""
     k = ui.theme
     fill(cr, ui, w, h)
-    y = PGS.head(cr, ui, hits, w, "Workshop")
+    y = PGS.head(cr, ui, hits, w, tr("Workshop"))
     y = home_bar(cr, ui, hits, w, y)
     y = PG.body(cr, y)
-    y = page_head(cr, k, PAD, y + 14, w - 2 * PAD, "Workshop", "Samples, learning and contributions", None, small=True) if not w > h else y + 10
+    y = page_head(cr, k, PAD, y + 14, w - 2 * PAD, tr("Workshop"), tr("Samples, learning and contributions"), None, small=True) if not w > h else y + 10
     y += quiet_line(cr, ui, PAD, y, w - 2 * PAD) + 8
     y += (10 if w > h else DC.divider(cr, k, PAD, y, w - 2 * PAD) + 10)
     log = (ui.warm.log if ui.warm else [])[:2 if w > h else 6]
     if log:
-        lbl(cr, k, "Since last time" if k.sentence else "since last time", PAD, y)
+        lbl(cr, k, tr("Since last time") if k.sentence else tr("since last time"), PAD, y)
         y += 28
         for e in log:
             ch = " ".join(e.get("chars") or [])
-            _, th = PT.text(cr, e["text"] + ((" " + ch) if ch else ""), k["sub"], PAD + 4, y, k.ink, maxw=w - 2 * PAD - 8,
+            _, th = PT.text(cr, W.shown(e["text"]) + ((" " + ch) if ch else ""), k["sub"], PAD + 4, y, k.ink, maxw=w - 2 * PAD - 8,
                             wrap=True)
             y += th + 8
         y += 10
-    rows = [("table_chart", "Samples", "Everything you have written", lambda: ui.go("samples")),
-            ("category", "Coverage", "How well each character is read", lambda: ui.go("coverage")),
-            ("school", "Learning", "How well the tablet reads you", ui.open_learn),
-            ("settings", "Models", "Reading models and languages", lambda: ui.go("models")),
-            ("star", "Your font", "Autograph, your letters, export", lambda: ui.go("font")),
-            ("public", "Contribute", "Share your writing", lambda: ui.go("donate")),
-            ("group", "Someone else writes", "Let another person write here", ui.open_others)]
+    rows = [("table_chart", tr("Samples"), tr("Everything you have written"), lambda: ui.go("samples")),
+            ("category", tr("Coverage"), tr("How well each character is read"), lambda: ui.go("coverage")),
+            ("school", tr("Learning"), tr("How well the tablet reads you"), ui.open_learn),
+            ("settings", tr("Models"), tr("Reading models and languages"), lambda: ui.go("models")),
+            ("star", tr("Your font"), tr("Autograph, your letters, export"), lambda: ui.go("font")),
+            ("public", tr("Contribute"), tr("Share your writing"), lambda: ui.go("donate")),
+            ("group", tr("Someone else writes"), tr("Let another person write here"), ui.open_others)]
     if ui.classic_available():
-        rows.append(("edit_document", "Classic writing", "The prompts, one by one", ui.open_classic))
+        rows.append(("edit_document", tr("Classic writing"), tr("The prompts, one by one"), ui.open_classic))
     rows = [r for r in rows if not (ui.guest and r[1] != "Contribute")]
     cols = 2 if w >= 440 else 1
     gap = 10
@@ -285,9 +287,9 @@ def workshop_page(cr, ui, hits, w, h):
     cells = [lambda x, y, ic=ic, label=label, sub=sub, fn=fn: mini_tile(cr, ui, hits, x, y, tw, ic, label, sub, fn)
              for ic, label, sub, fn in rows]
     if not ui.guest and ui.warm:
-        cells += [lambda x, y: switch_tile(cr, ui, hits, x, y, tw, "Adapt by itself", "While charging",
+        cells += [lambda x, y: switch_tile(cr, ui, hits, x, y, tw, tr("Adapt by itself"), tr("While charging"),
                                            ui.warm.auto_adapt, ui.toggle_auto_adapt),
-                  lambda x, y: switch_tile(cr, ui, hits, x, y, tw, "Suggest letters to practise", "Home suggests letters",
+                  lambda x, y: switch_tile(cr, ui, hits, x, y, tw, tr("Suggest letters to practise"), tr("Home suggests letters"),
                                            ui.warm.needs_on, ui.toggle_needs)]
     for i, cell in enumerate(cells):
         r, c = divmod(i, cols)
@@ -315,7 +317,7 @@ def switch_tile(cr, ui, hits, x, y, w, label, sub, on, fn):
     card(cr, k, x, y, w, MINI_H)
     SL.text(cr, x + 14, y + 8, w - 110, label, k["row"], k.ink, weight=600)
     SL.text(cr, x + 14, y + 8 + SL.line_h(cr, k["row"]) + 2, w - 110, sub, k["sub"], k.soft)
-    btn(cr, k, hits, x + w - 84, y + (MINI_H - 44) / 2, "On" if on else "Off", fn, pri=on, w=72, h=44)
+    btn(cr, k, hits, x + w - 84, y + (MINI_H - 44) / 2, tr("On") if on else tr("Off"), fn, pri=on, w=72, h=44)
 
 
 # ---------------------------------------------------------------- My letters
@@ -356,9 +358,9 @@ def letters_top(cr, ui, hits, w, h=None, head=True):
     k = ui.theme
     if h:
         fill(cr, ui, w, h)
-    y = PGS.head(cr, ui, hits, w, HOME_SUB) if head else 0
+    y = PGS.head(cr, ui, hits, w, tr(HOME_SUB)) if head else 0
     y = PG.body(cr, y)
-    return letters_row(cr, ui, hits, w, y, ("Home", ui.go_home), "My letters", W.LETTERS_SUB, ("All letters", ui.letters_to_all))
+    return letters_row(cr, ui, hits, w, y, (tr("Home"), ui.go_home), tr("My letters"), tr(W.LETTERS_SUB), (tr("All letters"), ui.letters_to_all))
 
 
 def letters_bottom(cr, ui, hits, w, h, canvas=None, foot=True):
@@ -367,8 +369,8 @@ def letters_bottom(cr, ui, hits, w, h, canvas=None, foot=True):
     k = ui.theme
     fill(cr, ui, w, h)
     wr = ui.lb["w"]
-    items_w = (btn_w(cr, k, "Previous") + 12 + PT.measure(cr, "Page %d of %d" % (wr.page, wr.pages), k["mono"])[0] + 12 +
-               btn_w(cr, k, "All letters" if wr.page >= wr.pages else "Next page"))
+    items_w = (btn_w(cr, k, tr("Previous")) + 12 + PT.measure(cr, tr("Page %d of %d") % (wr.page, wr.pages), k["mono"])[0] + 12 +
+               btn_w(cr, k, tr("All letters") if wr.page >= wr.pages else tr("Next page")))
     hint = ui.lb["note"]
     room = w - 2 * PAD - items_w - 14
     th = PT.measure(cr, hint, k["sub"], maxw=max(80, room), wrap=True)[1] if hint else 0
@@ -377,16 +379,16 @@ def letters_bottom(cr, ui, hits, w, h, canvas=None, foot=True):
     if hint:
         PT.text(cr, hint, k["sub"], PAD, (rh - th) / 2, k.soft, maxw=max(80, room), wrap=True)
     right = w - PAD
-    nl = "All letters" if wr.page >= wr.pages else "Next page"
+    nl = tr("All letters") if wr.page >= wr.pages else tr("Next page")
     nw = btn_w(cr, k, nl)
     btn(cr, k, hits, right - nw, y, nl, ui.letters_to_all if wr.page >= wr.pages else (lambda: ui.letters_turn(1)), pri=True, w=nw)
     right -= nw + 12
-    lw = PT.measure(cr, "Page %d of %d" % (wr.page, wr.pages), k["mono"])[0]
-    _, lh = PT.measure(cr, "Page", k["mono"])
-    PT.text(cr, "Page %d of %d" % (wr.page, wr.pages), k["mono"], right - lw, y + (BTN_H - lh) / 2, k.ink)
+    lw = PT.measure(cr, tr("Page %d of %d") % (wr.page, wr.pages), k["mono"])[0]
+    _, lh = PT.measure(cr, tr("Page"), k["mono"])
+    PT.text(cr, tr("Page %d of %d") % (wr.page, wr.pages), k["mono"], right - lw, y + (BTN_H - lh) / 2, k.ink)
     right -= lw + 12
-    pw = btn_w(cr, k, "Previous")
-    btn(cr, k, hits, right - pw, y, "Previous", (lambda: ui.letters_turn(-1)) if wr.page > 1 else None, w=pw)
+    pw = btn_w(cr, k, tr("Previous"))
+    btn(cr, k, hits, right - pw, y, tr("Previous"), (lambda: ui.letters_turn(-1)) if wr.page > 1 else None, w=pw)
     return rh
 
 
@@ -442,12 +444,12 @@ def letters_grid(cr, ui, w, h, z, inkstyle=None, ppm=0.0):
         PT.text(cr, c, k["cellF"], 12, 8, k.soft)
         why = sp.reason or (LT.reason_few(len(sp.ids)) if sp.ids and sp.strokes and not sp.dirty() else "")
         if why:
-            _, th = PT.measure(cr, why, k["sub"], maxw=sw / z - 24, wrap=True)
-            PT.text(cr, why, k["sub"], 12, sh / z - th - 8, k.soft, maxw=sw / z - 24, wrap=True)
+            _, th = PT.measure(cr, tr(why), k["sub"], maxw=sw / z - 24, wrap=True)
+            PT.text(cr, tr(why), k["sub"], 12, sh / z - th - 8, k.soft, maxw=sw / z - 24, wrap=True)
         if wr.clear_rect(c):
-            tw, th = PT.measure(cr, "Clear", k["sub"])
+            tw, th = PT.measure(cr, tr("Clear"), k["sub"])
             cx = sw / z - 12 - tw
-            PT.text(cr, "Clear", k["sub"], cx, (LT_CLEAR_H - th) / 2, k.ink)
+            PT.text(cr, tr("Clear"), k["sub"], cx, (LT_CLEAR_H - th) / 2, k.ink)
             cr.set_source_rgba(*PT.color(k.ink))
             cr.set_line_width(1)
             cr.move_to(cx, (LT_CLEAR_H + th) / 2 + 1.5)
@@ -560,14 +562,14 @@ def letters_footer(cr, ui, hits, w, y, hint):
         if full:
             th = PT.text(cr, hint, k["sub"], PAD, y + 12, k.soft, maxw=w - 2 * PAD, wrap=True)[1] if hint else 0
             return y + th + 24
-        items.append(("Go on writing", ui.letters_go_on, True, "edit"))
+        items.append((tr("Go on writing"), ui.letters_go_on, True, "edit"))
     elif not full:
-        items.append(("Go on writing", ui.letters_go_on, True, "edit"))
+        items.append((tr("Go on writing"), ui.letters_go_on, True, "edit"))
     else:
-        items.append((W.REDRAW_NAME, ui.open_hand, True))
-        items.append(("Write your best", ui.start_letters_best, False))
+        items.append((tr(W.REDRAW_NAME), ui.open_hand, True))
+        items.append((tr("Write your best"), ui.start_letters_best, False))
     if not ui.guest and ui.pick_ready():
-        items.insert(0, ("Which one is nicer?", ui.start_pick, False))
+        items.insert(0, (tr("Which one is nicer?"), ui.start_pick, False))
     right = w - PAD
     rows = btn_rows(cr, k, items, w - 2 * PAD)
     bw = sum(btn_w(cr, k, it[0], it[3] if len(it) > 3 else None) for it in rows[-1]) + 10 * (len(rows[-1]) - 1)
@@ -593,16 +595,16 @@ def letters_page(cr, ui, hits, w, h):
     and letters_bottom): the alphabet in the person's own ink, a way to the places still to fill, and the plays"""
     k = ui.theme
     fill(cr, ui, w, h)
-    y = PGS.head(cr, ui, hits, w, HOME_SUB)
+    y = PGS.head(cr, ui, hits, w, tr(HOME_SUB))
     y = PG.body(cr, y)
     lb = ui.lb
     if not lb or ui.letters_view() is None:
-        PT.text(cr, W.LETTERS_LOADING, k["row"], PAD, y + 24, k.soft, maxw=w - 2 * PAD, wrap=True)
+        PT.text(cr, tr(W.LETTERS_LOADING), k["row"], PAD, y + 24, k.soft, maxw=w - 2 * PAD, wrap=True)
         return page_end(cr, ui, y + 80)
     full = ui.letters_full()
     ui.letters_glyph_sync()
-    y = letters_row(cr, ui, hits, w, y, ("Home", ui.go_home), "My letters", W.LETTERS_ALL_SUB_FULL if full else W.LETTERS_ALL_SUB)
-    hint = W.LETTERS_OPENED if full and lb["opened"] and not ui.guest else W.LETTERS_ALL_HINT_FULL if full else W.LETTERS_ALL_HINT
+    y = letters_row(cr, ui, hits, w, y, (tr("Home"), ui.go_home), tr("My letters"), tr(W.LETTERS_ALL_SUB_FULL if full else W.LETTERS_ALL_SUB))
+    hint = tr(W.LETTERS_OPENED if full and lb["opened"] and not ui.guest else W.LETTERS_ALL_HINT_FULL if full else W.LETTERS_ALL_HINT)
     # the foot first (its height), then the overview in what is left
     probe = cairo_probe()
     fh = letters_footer(probe, ui, Hits(), w, 0, hint)
@@ -620,7 +622,7 @@ def cairo_probe():
 
 # ---------------------------------------------------------------- See it in my hand
 
-SEE_TITLE = "Write"
+SEE_TITLE = N_("Write")
 LOAN_H = 44                       # the line under the preview: the letters still on loan and the way to write them
 
 
@@ -646,17 +648,17 @@ def see_preview(cr, ui, hits, w, y, ph, styles=True):
                       style=ui.font_style, nib=ui.nib_value())
         cr.restore()
     else:
-        PT.text(cr, "What you write shows here, in your hand.", k["sub"], PAD + 18, y + ph / 2 - 12, k.soft, maxw=w - 2 * PAD - 36)
+        PT.text(cr, tr("What you write shows here, in your hand."), k["sub"], PAD + 18, y + ph / 2 - 12, k.soft, maxw=w - 2 * PAD - 36)
     y += ph + 6
     loan = sorted({c for c in text if c.isalnum() and not FV._in_font(f.get("model"), c)}, key=ord)
     if loan:
-        bw = btn_w(cr, k, "Write the missing ones", "draw")
-        btn(cr, k, hits, w - PAD - bw, y + (LOAN_H - BTN_H) / 2 - 2, "Write the missing ones", ui.write_missing_of_text,
+        bw = btn_w(cr, k, tr("Write the missing ones"), "draw")
+        btn(cr, k, hits, w - PAD - bw, y + (LOAN_H - BTN_H) / 2 - 2, tr("Write the missing ones"), ui.write_missing_of_text,
             pri=True, icon_name="draw", w=bw)
-        SL.text(cr, PAD, y + 4, w - 2 * PAD - bw - 14, "Not yet yours: " + " ".join(loan[:20]), k["sub"], k.soft,
+        SL.text(cr, PAD, y + 4, w - 2 * PAD - bw - 14, tr("Not yet yours: ") + " ".join(loan[:20]), k["sub"], k.soft,
                 lines=2)
     elif text and styles:
-        SL.text(cr, PAD, y + 4, w - 2 * PAD, "Every letter here is your own.", k["sub"], k.soft)
+        SL.text(cr, PAD, y + 4, w - 2 * PAD, tr("Every letter here is your own."), k["sub"], k.soft)
     return y + (LOAN_H if w >= NARROW_COL else LOAN_H - 8)
 
 
@@ -668,35 +670,35 @@ def see_page(cr, ui, hits, w, h):
     the font is not ready yet. The pen's page is see_top and see_bottom around the writing area"""
     k = ui.theme
     fill(cr, ui, w, h)
-    y = PGS.head(cr, ui, hits, w, HOME_SUB)
+    y = PGS.head(cr, ui, hits, w, tr(HOME_SUB))
     y = home_bar(cr, ui, hits, w, y)
     y = PG.body(cr, y)
     model = PGS.preview_model(ui)
     if model and ui.see_typing:
-        y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "In my hand", "Type or edit", "Your text is open for typing.",
+        y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, tr("In my hand"), tr("Type or edit"), tr("Your text is open for typing."),
                       small=True)
-        btn(cr, k, hits, PAD, y, "Use the pen", ui.see_close_keyboard, pri=True, icon_name="edit")
+        btn(cr, k, hits, PAD, y, tr("Use the pen"), ui.see_close_keyboard, pri=True, icon_name="edit")
         y += BTN_H + 14
         ui.see_rect = (PAD, y, w - 2 * PAD, 52)       # the window's text field sits here
         PT.box(cr, PAD, y, w - 2 * PAD, 52, k["btnR"], bg=k.paper, shadow=k.edge(k.ink))
         y += 52 + 16
         y = see_preview(cr, ui, hits, w, y, 190 if w > h else 260)
     else:
-        y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, "In my hand", "Your words in your hand", small=True)
-        PT.text(cr, "You have no font yet. Write some letters in My letters first.",
+        y = page_head(cr, k, PAD, y + 18, w - 2 * PAD, tr("In my hand"), tr("Your words in your hand"), small=True)
+        PT.text(cr, tr("You have no font yet. Write some letters in My letters first."),
                 k["row"], PAD, y, k.soft, maxw=w - 2 * PAD, wrap=True)
         y += 70
-        btn(cr, k, hits, PAD, y, "Write your best", ui.start_letters_best, pri=True, icon_name="draw")
+        btn(cr, k, hits, PAD, y, tr("Write your best"), ui.start_letters_best, pri=True, icon_name="draw")
         y += BTN_H + 12
     return page_end(cr, ui, y + 16)
 
 
 # ---------------------------------------------------------------- Write (spec 011 FR-006, FR-006a)
 
-WRITE_TITLE = "Write"
-WRITE_HINT = "Write anything, as fast as you like. When you pause, it shows as set below."
-HAND_HINT = "Write with the pen. Choices for what you wrote show up here."
-HAND_LOCKED = "Redraw in my hand opens when your alphabet is full."
+WRITE_TITLE = N_("Write")
+WRITE_HINT = N_("Write anything, as fast as you like. When you pause, it shows as set below.")
+HAND_HINT = N_("Write with the pen. Choices for what you wrote show up here.")
+HAND_LOCKED = N_("Redraw in my hand opens when your alphabet is full.")
 REDRAW_W = 270                    # the switch beside the steps
 GEN_W = 190                       # and the Generator switch next to it (the same row)
 BESIDE_W = 760 + GEN_W + 10       # a bottom this wide has the switches beside the steps, else among the controls
@@ -717,7 +719,7 @@ def prompt_block(cr, ui, w, y):
     """the prompt over the area, in its slot of fixed height -> the y below"""
     k = ui.theme
     kind, text = (ui.play or {}).get("prompt") or W.OPEN_PROMPT
-    ask = W.ASK.get(kind, "")
+    ask = tr(W.ASK.get(kind, ""))
     y0 = y
     y += 8
     if kind in ("copy", "twister"):
@@ -742,8 +744,8 @@ def write_top(cr, ui, hits, w, h=None, head=True):
         fill(cr, ui, w, h)
     y = PG.body(cr, 0)
     if head:
-        y = PGS.head(cr, ui, hits, w, HOME_SUB)
-        y = home_bar(cr, ui, hits, w, y, WRITE_TITLE)
+        y = PGS.head(cr, ui, hits, w, tr(HOME_SUB))
+        y = home_bar(cr, ui, hits, w, y, tr(WRITE_TITLE))
         y = PG.body(cr, y)
     else:
         y += 6                                         # (the column of a turned window: the title is in the head)
@@ -762,11 +764,11 @@ def _left(ui, w, prompting, canvas=None):
         items.append(redraw_item(ui, canvas) + (SWITCH,))
         items.append(gen_item(ui, canvas, False) + (SWITCH,))
     if prompting:
-        items += [("Another one", ui.another_prompt, False), ("No prompt", ui.open_sheet, False)]
+        items += [(tr("Another one"), ui.another_prompt, False), (tr("No prompt"), ui.open_sheet, False)]
     else:
-        items.append(("Give me something to write", ui.another_prompt, False, "edit"))
+        items.append((tr("Give me something to write"), ui.another_prompt, False, "edit"))
     if ui.hand_on():
-        items.append(("Keyboard" if w >= ICON_KEY_W else "", ui.see_open_keyboard, False, "keyboard"))
+        items.append((tr("Keyboard") if w >= ICON_KEY_W else "", ui.see_open_keyboard, False, "keyboard"))
     return items
 
 
@@ -774,7 +776,7 @@ def redraw_item(ui, canvas):
     """the redraw switch as a control: filled while on, plain while off, dim and without a tap before the
     alphabet is full (the strip says what opens it)"""
     fn = (lambda: ui.pick_redraw(canvas.payload() if canvas else None))
-    return (W.REDRAW_NAME, fn, ui.hand_on() and not ui.gen_chosen(), "draw")
+    return (tr(W.REDRAW_NAME), fn, ui.hand_on() and not ui.gen_chosen(), "draw")
 
 
 def gen_item(ui, canvas, named=True):
@@ -782,7 +784,7 @@ def gen_item(ui, canvas, named=True):
     Among the controls (named=False) it is the icon alone, as the keyboard's is when the room is short: the second
     switch must not cost a row there"""
     fn = (lambda: ui.pick_gen(canvas.payload() if canvas else None))
-    return (W.GEN_NAME if named else "", fn, ui.gen_chosen(), "auto_awesome")
+    return (tr(W.GEN_NAME) if named else "", fn, ui.gen_chosen(), "auto_awesome")
 
 
 SWITCH = "switch"                 # marks the two switches among the controls: always one row of their own, whatever the width
@@ -834,15 +836,15 @@ def _control_rows(cr, ui, w, left, keep):
 
 def control_rows_n(cr, ui, w):
     """the number of rows of controls, for the worst case of what is shown (so that the height never changes)"""
-    keep = [("Discard", None, False), ("Save" if ui.guest else "Save redrawn", None, True)]
+    keep = [(tr("Discard"), None, False), (tr("Save") if ui.guest else tr("Save redrawn"), None, True)]
     worst = 1
     for prompting in (False, True):
-        left = [("Another one", None, False), ("No prompt", None, False)] if prompting else [("Give me something to write", None, False, "edit")]
+        left = [(tr("Another one"), None, False), (tr("No prompt"), None, False)] if prompting else [(tr("Give me something to write"), None, False, "edit")]
         if not ui.guest:
             if w - 2 * PAD < BESIDE_W:
                 left.insert(0, ("", None, False, "auto_awesome", SWITCH))
-                left.insert(0, (W.REDRAW_NAME, None, False, "draw", SWITCH))
-            left.append(("Keyboard" if w >= ICON_KEY_W else "", None, False, "keyboard"))
+                left.insert(0, (tr(W.REDRAW_NAME), None, False, "draw", SWITCH))
+            left.append((tr("Keyboard") if w >= ICON_KEY_W else "", None, False, "keyboard"))
         rows, share = _control_rows(cr, ui, w, left, keep)
         worst = max(worst, len(rows) + (0 if share else 1))
     return worst
@@ -867,18 +869,18 @@ def write_bottom(cr, ui, hits, w, h, canvas):
     y = 8
     groups = []                                        # the unsure words, quietly beside the writing (FR-020)
     for u in ui.neat_unsure:
-        words = ", ".join("“%s”" % x for x in u["words"][:3])
+        words = ", ".join(tr("“%s”") % x for x in u["words"][:3])
         ln = u["line"]
         items = [(a, (lambda a=a, ln=ln: ui.put_right(ln, a)), ui.neat_choices.get(ln) == a) for a in u["alts"]]
-        items.append(("Leave it", lambda ln=ln: ui.put_right(ln, None), ln in ui.neat_choices and ui.neat_choices[ln] is None))
-        groups.append(("Not sure about %s. Is it:" % words if u["alts"] else "Not sure about %s." % words, items))
+        items.append((tr("Leave it"), lambda ln=ln: ui.put_right(ln, None), ln in ui.neat_choices and ui.neat_choices[ln] is None))
+        groups.append((tr("Not sure about %s. Is it:") % words if u["alts"] else tr("Not sure about %s.") % words, items))
     ch = ui.see_choices() if hand else []
     if ch:                                             # with the redraw on: the other readings, then the next words
-        groups.append(("Tap a choice to use it.",
+        groups.append((tr("Tap a choice to use it."),
                        [(c.label, (lambda i=i: ui.see_choose(i)), False, "add" if c.kind == "predict" else None)
                         for i, c in enumerate(ch)]))
     if ui.hand_hint:
-        groups = [(HAND_LOCKED, [("Write my letters", lambda: ui.go("letters"), True, "edit")])]
+        groups = [(tr(HAND_LOCKED), [(tr("Write my letters"), lambda: ui.go("letters"), True, "edit")])]
     if groups:
         chips = SL.Chips(cr, ui, w - 2 * PAD, groups, "strip")
         SL.text(cr, PAD, y, w - 2 * PAD, chips.label, k["sub"], k.soft)
@@ -887,22 +889,22 @@ def write_bottom(cr, ui, hits, w, h, canvas):
         if ui.msg:
             status, col = ui.msg, k.ink
         elif ui.neat_busy or (hand and ui.see_busy and has_ink):
-            status, col = ("Reading…" if hand else "Neatening…"), k.soft
+            status, col = (tr("Reading…") if hand else tr("Neatening…")), k.soft
         elif ui.sheet_note:
             status, col = ui.sheet_note, k.soft
         elif not ui.guest and ui.hand_known() and not ui.hand_ok() and not has_ink:
-            status, col = HAND_LOCKED, k.soft
+            status, col = tr(HAND_LOCKED), k.soft
         elif hand and not has_ink and not ui.see_text:
-            status, col = HAND_HINT, k.soft
+            status, col = tr(HAND_HINT), k.soft
         elif hand:
             status, col = "", k.soft
         else:
-            status, col = (WRITE_HINT if not prompting and not has_ink else ""), k.soft
+            status, col = (tr(WRITE_HINT) if not prompting and not has_ink else ""), k.soft
         SL.text(cr, PAD, y, w - 2 * PAD, status, k["sub"], col, lines=3)
     y += SL.SLOT_H
     SL.text(cr, PAD, y, w - 2 * PAD, W.learn_line(ui.learn_plan(has_ink), has_ink, ui.guest), k["sub"], k.ink)
     y += LEARN_H
-    steps = [(s, W.WRITE_STEP_NAMES[s], (lambda s=s: ui.pick_step(s, canvas.payload() if canvas else None)))
+    steps = [(s, tr(W.WRITE_STEP_NAMES[s]), (lambda s=s: ui.pick_step(s, canvas.payload() if canvas else None)))
              for s in W.WRITE_STEPS]
     per = len(steps) if step_rows(ui, w) == 1 else (len(steps) + 1) // 2
     sh = BTN_H if w >= NARROW_COL else BTN_H - 6        # (a column's two rows are a little lower)
@@ -917,8 +919,8 @@ def write_bottom(cr, ui, hits, w, h, canvas):
             btn(cr, k, hits, w - PAD - GEN_W, y + (sh - BTN_H) / 2, it[0], it[1], pri=it[2], icon_name=it[3], w=GEN_W, fit=True)
         y += sh + (8 if w >= NARROW_COL else 4)
     y += 4
-    keep = [("Discard", ui.let_go if has_ink else None, False),
-            ("Save redrawn" if hand else "Save", ui.keep_sheet if has_ink else None, True)]
+    keep = [(tr("Discard"), ui.let_go if has_ink else None, False),
+            (tr("Save redrawn") if hand else tr("Save"), ui.keep_sheet if has_ink else None, True)]
     rows, share = _control_rows(cr, ui, w, _left(ui, w, prompting, canvas), keep)
     total = control_rows_n(cr, ui, w)
     for r, row in enumerate(rows):

@@ -1,0 +1,3846 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+msgid ""
+msgstr ""
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: glassine_hwsamples/client.py
+msgid "the recognizer didn't answer"
+msgstr "die Handschrifterkennung antwortet nicht"
+
+#: glassine_hwsamples/client.py
+msgid "recognizer went away"
+msgstr "die Handschrifterkennung ist weg"
+
+#: glassine_hwsamples/client.py
+msgid "unexpected reply %r"
+msgstr "unerwartete Antwort %r"
+
+#: glassine_hwsamples/client.py
+msgid "no recognizer"
+msgstr "keine Handschrifterkennung"
+
+#: glassine_hwsamples/client.py
+msgid "%s failed"
+msgstr "%s ist fehlgeschlagen"
+
+#: glassine_hwsamples/client.py
+msgid "letters build failed"
+msgstr "die Buchstaben konnten nicht gebaut werden"
+
+#: glassine_hwsamples/client.py
+msgid "no font: %s"
+msgstr "keine Schrift: %s"
+
+#: glassine_hwsamples/client.py
+msgid "model install failed"
+msgstr "das Modell ließ sich nicht installieren"
+
+#: glassine_hwsamples/client.py
+msgid "writer remove failed"
+msgstr "die Person ließ sich nicht entfernen"
+
+#: glassine_hwsamples/fontview.py
+msgid "Lowercase"
+msgstr "Kleinbuchstaben"
+
+#: glassine_hwsamples/fontview.py glassine_hwsamples/pages.py
+msgid "Capitals"
+msgstr "Großbuchstaben"
+
+#: glassine_hwsamples/fontview.py
+msgid "German letters"
+msgstr "Deutsche Buchstaben"
+
+#: glassine_hwsamples/fontview.py glassine_hwsamples/gen.py glassine_hwsamples/models.py
+msgid "German"
+msgstr "Deutsch"
+
+#: glassine_hwsamples/fontview.py
+msgid "Digits"
+msgstr "Ziffern"
+
+#: glassine_hwsamples/fontview.py
+msgid "Punctuation"
+msgstr "Satzzeichen"
+
+#: glassine_hwsamples/fontview.py glassine_hwsamples/pages.py
+msgid "Symbols"
+msgstr "Sonderzeichen"
+
+#: glassine_hwsamples/fontview.py
+msgid "More letters"
+msgstr "Weitere Buchstaben"
+
+#: glassine_hwsamples/fontview.py
+msgid "More"
+msgstr "Weitere"
+
+#: glassine_hwsamples/fontview.py
+msgctxt "letters tab"
+msgid "Lowercase"
+msgstr "Klein"
+
+#: glassine_hwsamples/fontview.py
+msgctxt "letters tab"
+msgid "Capitals"
+msgstr "Groß"
+
+#: glassine_hwsamples/fontview.py
+msgctxt "letters tab"
+msgid "German"
+msgstr "ÄÖÜß"
+
+#: glassine_hwsamples/fontview.py
+msgctxt "letters tab"
+msgid "Digits"
+msgstr "Ziffern"
+
+#: glassine_hwsamples/fontview.py
+msgctxt "letters tab"
+msgid "Punctuation"
+msgstr "Zeichen"
+
+#: glassine_hwsamples/fontview.py
+msgctxt "letters tab"
+msgid "Symbols"
+msgstr "Symbole"
+
+#: glassine_hwsamples/fontview.py
+msgctxt "letters tab"
+msgid "More"
+msgstr "Mehr"
+
+#: glassine_hwsamples/fontview.py
+msgid "In one go"
+msgstr "In einem Zug"
+
+#: glassine_hwsamples/fontview.py
+msgid "In %d strokes"
+msgstr "In %d Zügen"
+
+#: glassine_hwsamples/fontview.py
+msgid "Regular"
+msgstr "Normal"
+
+#: glassine_hwsamples/fontview.py
+msgid "Calligraphy"
+msgstr "Kalligrafie"
+
+#: glassine_hwsamples/fontview.py
+msgid "Brush"
+msgstr "Pinsel"
+
+#: glassine_hwsamples/gen.py glassine_hwsamples/models.py
+msgid "English"
+msgstr "Englisch"
+
+#: glassine_hwsamples/gen.py
+msgid "Lines are written on this tablet and never leave it. The generator is made from handwriting shared for non-commercial use only, and offered under those terms."
+msgstr "Zeilen werden auf diesem Tablet geschrieben und verlassen es nie. Der Generator ist aus Handschrift entstanden, die nur zur nicht kommerziellen Nutzung geteilt wurde, und wird zu diesen Bedingungen angeboten."
+
+#: glassine_hwsamples/gen.py
+msgid "today, %H:%M"
+msgstr "heute, %H:%M"
+
+#: glassine_hwsamples/gen.py
+msgid "yesterday, %H:%M"
+msgstr "gestern, %H:%M"
+
+#: glassine_hwsamples/gen.py
+msgid "%-d %B, %H:%M"
+msgstr "%-d. %B, %H:%M"
+
+#: glassine_hwsamples/gen.py
+msgid "Today"
+msgstr "Heute"
+
+#: glassine_hwsamples/gen.py glassine_hwsamples/pages.py
+msgid "Yesterday"
+msgstr "Gestern"
+
+#: glassine_hwsamples/gen.py glassine_hwsamples/pages.py
+msgid "%-d %b"
+msgstr "%-d. %b"
+
+#: glassine_hwsamples/gen.py glassine_hwsamples/pages.py
+msgid "%-d %b %Y"
+msgstr "%-d. %b %Y"
+
+#: glassine_hwsamples/gen.py
+msgid "Waiting for more samples"
+msgstr "Es fehlen noch Proben"
+
+#: glassine_hwsamples/gen.py
+msgid "Write %d more prompt so lines can be written in your hand."
+msgid_plural "Write %d more prompts so lines can be written in your hand."
+msgstr[0] "Schreibe %d weitere Vorgabe, damit Zeilen in deiner Handschrift geschrieben werden können."
+msgstr[1] "Schreibe %d weitere Vorgaben, damit Zeilen in deiner Handschrift geschrieben werden können."
+
+#: glassine_hwsamples/gen.py
+msgid "%d of %d samples"
+msgstr "%d von %d Proben"
+
+#: glassine_hwsamples/gen.py
+msgid "Which samples count"
+msgstr "Welche Proben zählen"
+
+#: glassine_hwsamples/gen.py
+msgid "Words and sentences you wrote with the pen and kept. Lines the tablet wrote are never counted."
+msgstr "Wörter und Sätze, die du mit dem Stift geschrieben und behalten hast. Vom Tablet geschriebene Zeilen zählen nie."
+
+#: glassine_hwsamples/gen.py
+msgid "Meanwhile"
+msgstr "Bis dahin"
+
+#: glassine_hwsamples/gen.py
+msgid "The reader learns from your own samples alone, as it does now."
+msgstr "Die Erkennung lernt wie bisher allein aus deinen Proben."
+
+#: glassine_hwsamples/gen.py
+msgid "Writing lines waits. Nothing is wrong."
+msgstr "Das Zeilenschreiben wartet. Alles ist in Ordnung."
+
+#: glassine_hwsamples/gen.py
+msgid "Write prompts"
+msgstr "Vorgaben schreiben"
+
+#: glassine_hwsamples/gen.py
+msgid "The handwriting generator can’t be used"
+msgstr "Der Handschrift-Generator lässt sich nicht nutzen"
+
+#: glassine_hwsamples/gen.py
+msgid "Its files are damaged or are not ones this version can read. Without it the reader learns from your own samples alone."
+msgstr "Seine Dateien sind beschädigt oder für diese Version nicht lesbar. Ohne ihn lernt die Erkennung allein aus deinen Proben."
+
+#: glassine_hwsamples/gen.py
+msgid "No reader for this language"
+msgstr "Keine Erkennung für diese Sprache"
+
+#: glassine_hwsamples/gen.py
+msgid "Lines are written for a language the reader can read, and none can read this one yet."
+msgstr "Zeilen entstehen für eine Sprache, die die Erkennung lesen kann, und diese kann noch keine lesen."
+
+#: glassine_hwsamples/gen.py
+msgid "The handwriting generator isn’t installed"
+msgstr "Der Handschrift-Generator ist nicht installiert"
+
+#: glassine_hwsamples/gen.py
+msgid "Without it the reader learns from your own samples alone; with it, the tablet would also write extra lines in your hand while it charges, so a few samples teach it more."
+msgstr "Ohne ihn lernt die Erkennung allein aus deinen Proben; mit ihm würde das Tablet beim Laden auch zusätzliche Zeilen in deiner Schrift schreiben, sodass wenige Proben mehr beibringen."
+
+#: glassine_hwsamples/gen.py
+msgid "What it would add"
+msgstr "Was er beitragen würde"
+
+#: glassine_hwsamples/gen.py
+msgid "Extra lines in your style, kept apart from your samples and marked Generated, for the reader to learn from."
+msgstr "Zusätzliche Zeilen in deinem Stil, getrennt von deinen Proben gespeichert und als Generiert markiert, aus denen die Erkennung lernt."
+
+#: glassine_hwsamples/gen.py
+msgid "What stays as it is"
+msgstr "Was bleibt, wie es ist"
+
+#: glassine_hwsamples/gen.py
+msgid "Your samples, and what the reader learned from them, are used as before."
+msgstr "Deine Proben und was die Erkennung aus ihnen gelernt hat, werden genutzt wie zuvor."
+
+#: glassine_hwsamples/gen.py glassine_hwsamples/look.py glassine_hwsamples/pages.py
+msgid "Back"
+msgstr "Zurück"
+
+#: glassine_hwsamples/gen.py
+msgid "Learning is off"
+msgstr "Lernen ist aus"
+
+#: glassine_hwsamples/gen.py
+msgid "Writing lines is off"
+msgstr "Zeilenschreiben ist aus"
+
+#: glassine_hwsamples/gen.py
+msgid "No new lines are made while learning is off. The %d lines that exist are kept."
+msgstr "Solange das Lernen aus ist, entstehen keine neuen Zeilen. Die %d vorhandenen bleiben."
+
+#: glassine_hwsamples/gen.py
+msgid "No new lines are made. The %d lines that exist are kept, and the reader still learns from them."
+msgstr "Es entstehen keine neuen Zeilen. Die %d vorhandenen bleiben, und die Erkennung lernt weiter aus ihnen."
+
+#: glassine_hwsamples/gen.py
+msgid "A run by hand waits until learning is on."
+msgstr "Ein Lauf von Hand wartet, bis das Lernen an ist."
+
+#: glassine_hwsamples/gen.py
+msgid "Turn writing lines on to start a run."
+msgstr "Schalte das Zeilenschreiben ein, um einen Lauf zu starten."
+
+#: glassine_hwsamples/gen.py
+msgid "Stopped for today: time limit reached"
+msgstr "Für heute Schluss: Zeitlimit erreicht"
+
+#: glassine_hwsamples/gen.py
+msgid "%d of %d minutes. It goes on tomorrow, or raise the limit."
+msgstr "%d von %d Minuten. Morgen geht es weiter, oder erhöhe das Limit."
+
+#: glassine_hwsamples/gen.py
+msgid "A run by hand waits until the limit is raised."
+msgstr "Ein Lauf von Hand wartet, bis das Limit erhöht ist."
+
+#: glassine_hwsamples/gen.py
+msgid "Stopped: the space limit is reached"
+msgstr "Angehalten: Speicherlimit erreicht"
+
+#: glassine_hwsamples/gen.py
+msgid "%s of %d MiB. Nothing is removed by itself. Remove lines you don’t need, or raise the limit."
+msgstr "%s von %d MiB. Nichts wird von allein entfernt. Entferne Zeilen, die du nicht brauchst, oder erhöhe das Limit."
+
+#: glassine_hwsamples/gen.py
+msgid "Writing lines now"
+msgstr "Zeilen werden geschrieben"
+
+#: glassine_hwsamples/gen.py
+msgid "You started this run. It stops when the charger comes out or you write with the pen, and keeps the lines it has finished."
+msgstr "Du hast diesen Lauf gestartet. Er endet, wenn das Ladegerät gezogen wird oder du mit dem Stift schreibst, und behält die fertigen Zeilen."
+
+#: glassine_hwsamples/gen.py
+msgid "Waiting for the charger"
+msgstr "Wartet auf das Ladegerät"
+
+#: glassine_hwsamples/gen.py
+msgid "Lines are written while the tablet charges and rests, and only then. Nothing to do."
+msgstr "Zeilen entstehen nur, während das Tablet lädt und ruht. Du musst nichts tun."
+
+#: glassine_hwsamples/gen.py
+msgid "A run by hand needs the charger."
+msgstr "Ein Lauf von Hand braucht das Ladegerät."
+
+#: glassine_hwsamples/gen.py
+msgid "Written by themselves while the tablet charges and rests."
+msgstr "Sie entstehen von allein, während das Tablet lädt und ruht."
+
+#: glassine_hwsamples/gen.py
+msgid " Last made %s."
+msgstr " Zuletzt %s."
+
+#: glassine_hwsamples/gen.py
+msgid "Ready to write lines"
+msgstr "Bereit, Zeilen zu schreiben"
+
+#: glassine_hwsamples/gen.py
+msgid "A run by hand has nothing to add yet."
+msgstr "Ein Lauf von Hand hätte noch nichts hinzuzufügen."
+
+#: glassine_hwsamples/gen.py
+msgid "A run by hand stops when the charger comes out."
+msgstr "Ein Lauf von Hand endet, wenn das Ladegerät gezogen wird."
+
+#: glassine_hwsamples/gen.py glassine_hwsamples/pages.py
+msgid "Stop"
+msgstr "Stopp"
+
+#: glassine_hwsamples/gen.py
+msgid "Write lines now"
+msgstr "Zeilen jetzt schreiben"
+
+#: glassine_hwsamples/gen.py
+msgid "%s lines"
+msgstr "Zeilen (%s)"
+
+#: glassine_hwsamples/gen.py
+msgid "MiB used"
+msgstr "MiB belegt"
+
+#: glassine_hwsamples/gen.py
+msgid "pieces not kept"
+msgstr "Stücke verworfen"
+
+#: glassine_hwsamples/gen.py
+msgid "%d piece not kept"
+msgid_plural "%d pieces not kept"
+msgstr[0] "%d Stück verworfen"
+msgstr[1] "%d Stücke verworfen"
+
+#: glassine_hwsamples/gen.py
+msgid "Every try at them looked broken or couldn’t be read back as its text, so nothing was kept."
+msgstr "Jeder Versuch sah fehlerhaft aus oder ließ sich nicht als sein Text zurücklesen, darum wurde nichts behalten."
+
+#: glassine_hwsamples/gen.py
+msgid "Device time today"
+msgstr "Gerätezeit heute"
+
+#: glassine_hwsamples/gen.py
+msgid "%d of %d minutes%s"
+msgstr "%d von %d Minuten%s"
+
+#: glassine_hwsamples/gen.py
+msgid ": used up"
+msgstr ": aufgebraucht"
+
+#: glassine_hwsamples/gen.py
+msgid "Daily time limit"
+msgstr "Tageszeitlimit"
+
+#: glassine_hwsamples/gen.py
+msgid "%d min"
+msgstr "%d Min."
+
+#: glassine_hwsamples/gen.py
+msgid "Space"
+msgstr "Speicher"
+
+#: glassine_hwsamples/gen.py
+msgid "%s of %d MiB%s"
+msgstr "%s von %d MiB%s"
+
+#: glassine_hwsamples/gen.py
+msgid ": full"
+msgstr ": voll"
+
+#: glassine_hwsamples/gen.py
+msgid "Space limit"
+msgstr "Speicherlimit"
+
+#: glassine_hwsamples/gen.py
+msgid "%d MiB"
+msgstr "%d MiB"
+
+#: glassine_hwsamples/gen.py
+msgid "%d in all, marked Generated, never counted as yours"
+msgstr "%d insgesamt, als Generiert markiert, nie als deine gezählt"
+
+#: glassine_hwsamples/gen.py
+msgid "Generated"
+msgstr "Generiert"
+
+#: glassine_hwsamples/gen.py
+msgid "Remove all %d generated lines?"
+msgstr "Alle %d generierten Zeilen entfernen?"
+
+#: glassine_hwsamples/gen.py
+msgid "Only lines the tablet wrote are removed. Your samples, what the reader learned from them and Autograph’s letters stay as they are. New lines are written again later if writing lines is on."
+msgstr "Nur vom Tablet geschriebene Zeilen werden entfernt. Deine Proben, was die Erkennung aus ihnen gelernt hat und die Buchstaben von Autograph bleiben, wie sie sind. Ist das Zeilenschreiben an, entstehen später neue Zeilen."
+
+#: glassine_hwsamples/gen.py
+msgid "Keep them"
+msgstr "Behalten"
+
+#: glassine_hwsamples/gen.py glassine_hwsamples/pages.py
+msgid "Remove all"
+msgstr "Alle entfernen"
+
+#: glassine_hwsamples/gen.py
+msgid "Remove this line?"
+msgstr "Diese Zeile entfernen?"
+
+#: glassine_hwsamples/gen.py
+msgid "Only this line the tablet wrote is removed. Your samples, what the reader learned from them and Autograph’s letters stay as they are."
+msgstr "Nur diese vom Tablet geschriebene Zeile wird entfernt. Deine Proben, was die Erkennung aus ihnen gelernt hat und die Buchstaben von Autograph bleiben, wie sie sind."
+
+#: glassine_hwsamples/gen.py glassine_hwsamples/pages.py
+msgid "Keep it"
+msgstr "Behalten"
+
+#: glassine_hwsamples/gen.py glassine_hwsamples/models.py glassine_hwsamples/pages.py
+msgid "Remove"
+msgstr "Entfernen"
+
+#: glassine_hwsamples/home.py
+msgid "Your handwriting"
+msgstr "Deine Handschrift"
+
+#: glassine_hwsamples/home.py
+msgid "Home"
+msgstr "Startseite"
+
+#: glassine_hwsamples/home.py
+msgid "Workshop"
+msgstr "Werkstatt"
+
+#: glassine_hwsamples/home.py
+msgid "See how it changed"
+msgstr "Was sich geändert hat"
+
+#: glassine_hwsamples/home.py
+msgid "Let’s go"
+msgstr "Los geht’s"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Not now"
+msgstr "Nicht jetzt"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/look.py glassine_hwsamples/pages.py
+msgid "Contribute"
+msgstr "Beitragen"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "On"
+msgstr "An"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Off"
+msgstr "Aus"
+
+#: glassine_hwsamples/home.py
+msgid "Samples, learning and contributions"
+msgstr "Proben, Lernen und Beiträge"
+
+#: glassine_hwsamples/home.py
+msgid "Since last time"
+msgstr "Seit dem letzten Mal"
+
+#: glassine_hwsamples/home.py
+msgid "since last time"
+msgstr "seit dem letzten Mal"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Samples"
+msgstr "Proben"
+
+#: glassine_hwsamples/home.py
+msgid "Everything you have written"
+msgstr "Alles Geschriebene"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Coverage"
+msgstr "Abdeckung"
+
+#: glassine_hwsamples/home.py
+msgid "How well each character is read"
+msgstr "Wie gut jedes gelesen wird"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Learning"
+msgstr "Lernen"
+
+#: glassine_hwsamples/home.py
+msgid "How well the tablet reads you"
+msgstr "Wie gut das Tablet dich liest"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/models.py glassine_hwsamples/pages.py
+msgid "Models"
+msgstr "Modelle"
+
+#: glassine_hwsamples/home.py
+msgid "Reading models and languages"
+msgstr "Lesemodelle und Sprachen"
+
+#: glassine_hwsamples/home.py
+msgid "Your font"
+msgstr "Deine Schrift"
+
+#: glassine_hwsamples/home.py
+msgid "Autograph, your letters, export"
+msgstr "Autograph, Buchstaben, Export"
+
+#: glassine_hwsamples/home.py
+msgid "Share your writing"
+msgstr "Deine Schrift teilen"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Someone else writes"
+msgstr "Andere schreiben"
+
+#: glassine_hwsamples/home.py
+msgid "Let another person write here"
+msgstr "Für eine andere Person"
+
+#: glassine_hwsamples/home.py
+msgid "Classic writing"
+msgstr "Klassisches Schreiben"
+
+#: glassine_hwsamples/home.py
+msgid "The prompts, one by one"
+msgstr "Vorgabe für Vorgabe"
+
+#: glassine_hwsamples/home.py
+msgid "Adapt by itself"
+msgstr "Selbst anpassen"
+
+#: glassine_hwsamples/home.py
+msgid "While charging"
+msgstr "Beim Laden"
+
+#: glassine_hwsamples/home.py
+msgid "Suggest letters to practise"
+msgstr "Übungsbuchstaben"
+
+#: glassine_hwsamples/home.py
+msgid "Home suggests letters"
+msgstr "Auf der Startseite"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py glassine_hwsamples/warm.py
+msgid "My letters"
+msgstr "Meine Buchstaben"
+
+#: glassine_hwsamples/home.py
+msgid "All letters"
+msgstr "Alle Buchstaben"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Previous"
+msgstr "Zurück"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Page %d of %d"
+msgstr "Seite %d von %d"
+
+#: glassine_hwsamples/home.py
+msgid "Next page"
+msgstr "Nächste Seite"
+
+#: glassine_hwsamples/home.py
+msgid "Page"
+msgstr "Seite"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Clear"
+msgstr "Leeren"
+
+#: glassine_hwsamples/home.py
+msgid "Go on writing"
+msgstr "Weiterschreiben"
+
+#: glassine_hwsamples/home.py
+msgid "Write your best"
+msgstr "Schreib dein Bestes"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Which one is nicer?"
+msgstr "Welches ist schöner?"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/look.py glassine_hwsamples/pages.py glassine_hwsamples/warm.py
+msgid "Write"
+msgstr "Schreiben"
+
+#: glassine_hwsamples/home.py
+msgid "What you write shows here, in your hand."
+msgstr "Was du schreibst, erscheint hier in deiner Schrift."
+
+#: glassine_hwsamples/home.py
+msgid "Write the missing ones"
+msgstr "Fehlende schreiben"
+
+#: glassine_hwsamples/home.py
+msgid "Not yet yours: "
+msgstr "Noch nicht von dir: "
+
+#: glassine_hwsamples/home.py
+msgid "Every letter here is your own."
+msgstr "Jeder Buchstabe hier ist von dir."
+
+#: glassine_hwsamples/home.py
+msgid "In my hand"
+msgstr "In meiner Schrift"
+
+#: glassine_hwsamples/home.py
+msgid "Type or edit"
+msgstr "Tippen oder ändern"
+
+#: glassine_hwsamples/home.py
+msgid "Your text is open for typing."
+msgstr "Dein Text ist zum Tippen offen."
+
+#: glassine_hwsamples/home.py
+msgid "Use the pen"
+msgstr "Stift benutzen"
+
+#: glassine_hwsamples/home.py
+msgid "Your words in your hand"
+msgstr "Deine Worte in deiner Schrift"
+
+#: glassine_hwsamples/home.py
+msgid "You have no font yet. Write some letters in My letters first."
+msgstr "Du hast noch keine Schrift. Schreib zuerst ein paar Buchstaben unter Meine Buchstaben."
+
+#: glassine_hwsamples/home.py
+msgid "Write anything, as fast as you like. When you pause, it shows as set below."
+msgstr "Schreib, was du willst, so schnell du magst. Wenn du innehältst, erscheint es unten gesetzt."
+
+#: glassine_hwsamples/home.py
+msgid "Write with the pen. Choices for what you wrote show up here."
+msgstr "Schreib mit dem Stift. Hier erscheinen Vorschläge zu dem, was du geschrieben hast."
+
+#: glassine_hwsamples/home.py
+msgid "Redraw in my hand opens when your alphabet is full."
+msgstr "Meine Schrift wird frei, wenn dein Alphabet voll ist."
+
+#: glassine_hwsamples/home.py
+msgid "Another one"
+msgstr "Eine andere"
+
+#: glassine_hwsamples/home.py
+msgid "No prompt"
+msgstr "Ohne Vorgabe"
+
+#: glassine_hwsamples/home.py
+msgid "Give me something to write"
+msgstr "Etwas zum Schreiben"
+
+#: glassine_hwsamples/home.py
+msgid "Keyboard"
+msgstr "Tastatur"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Discard"
+msgstr "Verwerfen"
+
+#: glassine_hwsamples/home.py
+msgid "Save"
+msgstr "Speichern"
+
+#: glassine_hwsamples/home.py
+msgid "Save redrawn"
+msgstr "Neu sichern"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "“%s”"
+msgstr "„%s“"
+
+#: glassine_hwsamples/home.py
+msgid "Leave it"
+msgstr "So lassen"
+
+#: glassine_hwsamples/home.py
+msgid "Not sure about %s. Is it:"
+msgstr "Unsicher bei %s. Ist es:"
+
+#: glassine_hwsamples/home.py
+msgid "Not sure about %s."
+msgstr "Unsicher bei %s."
+
+#: glassine_hwsamples/home.py
+msgid "Tap a choice to use it."
+msgstr "Tippe auf einen Vorschlag, um ihn zu nehmen."
+
+#: glassine_hwsamples/home.py
+msgid "Write my letters"
+msgstr "Meine Buchstaben schreiben"
+
+#: glassine_hwsamples/home.py glassine_hwsamples/pages.py
+msgid "Reading…"
+msgstr "Wird gelesen…"
+
+#: glassine_hwsamples/home.py
+msgid "Neatening…"
+msgstr "Wird geglättet…"
+
+#: glassine_hwsamples/i18n.py
+msgctxt "decimal mark"
+msgid "."
+msgstr ","
+
+#: glassine_hwsamples/i18n.py
+msgid "Mon"
+msgstr "Mo"
+
+#: glassine_hwsamples/i18n.py
+msgid "Monday"
+msgstr "Montag"
+
+#: glassine_hwsamples/i18n.py
+msgid "Tue"
+msgstr "Di"
+
+#: glassine_hwsamples/i18n.py
+msgid "Tuesday"
+msgstr "Dienstag"
+
+#: glassine_hwsamples/i18n.py
+msgid "Wed"
+msgstr "Mi"
+
+#: glassine_hwsamples/i18n.py
+msgid "Wednesday"
+msgstr "Mittwoch"
+
+#: glassine_hwsamples/i18n.py
+msgid "Thu"
+msgstr "Do"
+
+#: glassine_hwsamples/i18n.py
+msgid "Thursday"
+msgstr "Donnerstag"
+
+#: glassine_hwsamples/i18n.py
+msgid "Fri"
+msgstr "Fr"
+
+#: glassine_hwsamples/i18n.py
+msgid "Friday"
+msgstr "Freitag"
+
+#: glassine_hwsamples/i18n.py
+msgid "Sat"
+msgstr "Sa"
+
+#: glassine_hwsamples/i18n.py
+msgid "Saturday"
+msgstr "Samstag"
+
+#: glassine_hwsamples/i18n.py
+msgid "Sun"
+msgstr "So"
+
+#: glassine_hwsamples/i18n.py
+msgid "Sunday"
+msgstr "Sonntag"
+
+#: glassine_hwsamples/i18n.py
+msgid "Jan"
+msgstr "Jan."
+
+#: glassine_hwsamples/i18n.py
+msgid "January"
+msgstr "Januar"
+
+#: glassine_hwsamples/i18n.py
+msgid "Feb"
+msgstr "Feb."
+
+#: glassine_hwsamples/i18n.py
+msgid "February"
+msgstr "Februar"
+
+#: glassine_hwsamples/i18n.py
+msgid "Mar"
+msgstr "März"
+
+#: glassine_hwsamples/i18n.py
+msgid "March"
+msgstr "März"
+
+#: glassine_hwsamples/i18n.py
+msgid "Apr"
+msgstr "Apr."
+
+#: glassine_hwsamples/i18n.py
+msgid "April"
+msgstr "April"
+
+#: glassine_hwsamples/i18n.py
+msgid "May"
+msgstr "Mai"
+
+#: glassine_hwsamples/i18n.py
+msgid "Jun"
+msgstr "Juni"
+
+#: glassine_hwsamples/i18n.py
+msgid "June"
+msgstr "Juni"
+
+#: glassine_hwsamples/i18n.py
+msgid "Jul"
+msgstr "Juli"
+
+#: glassine_hwsamples/i18n.py
+msgid "July"
+msgstr "Juli"
+
+#: glassine_hwsamples/i18n.py
+msgid "Aug"
+msgstr "Aug."
+
+#: glassine_hwsamples/i18n.py
+msgid "August"
+msgstr "August"
+
+#: glassine_hwsamples/i18n.py
+msgid "Sep"
+msgstr "Sept."
+
+#: glassine_hwsamples/i18n.py
+msgid "September"
+msgstr "September"
+
+#: glassine_hwsamples/i18n.py
+msgid "Oct"
+msgstr "Okt."
+
+#: glassine_hwsamples/i18n.py
+msgid "October"
+msgstr "Oktober"
+
+#: glassine_hwsamples/i18n.py
+msgid "Nov"
+msgstr "Nov."
+
+#: glassine_hwsamples/i18n.py
+msgid "November"
+msgstr "November"
+
+#: glassine_hwsamples/i18n.py
+msgid "Dec"
+msgstr "Dez."
+
+#: glassine_hwsamples/i18n.py
+msgid "December"
+msgstr "Dezember"
+
+#: glassine_hwsamples/letters.py
+msgid "Hard to tell them apart. Leave a little more room between them."
+msgstr "Schwer zu unterscheiden. Lass etwas mehr Abstand dazwischen."
+
+#: glassine_hwsamples/letters.py
+msgid "Once more, and once more after that."
+msgstr "Noch einmal, und danach noch einmal."
+
+#: glassine_hwsamples/letters.py
+msgid "One more, a little apart."
+msgstr "Noch einmal, mit etwas Abstand."
+
+#: glassine_hwsamples/look.py
+msgid "Step %d of %d · %s"
+msgstr "Schritt %d von %d · %s"
+
+#: glassine_hwsamples/look.py glassine_hwsamples/pages.py
+msgid "Autograph"
+msgstr "Autograph"
+
+#: glassine_hwsamples/look.py glassine_hwsamples/pages.py
+msgid "Learn"
+msgstr "Lernen"
+
+#: glassine_hwsamples/look.py glassine_hwsamples/ui.py
+msgid "Handwriting"
+msgstr "Handschrift"
+
+#: glassine_hwsamples/look.py
+msgid "Continue"
+msgstr "Weiter"
+
+#: glassine_hwsamples/look.py
+msgid "Skip to writing"
+msgstr "Direkt schreiben"
+
+#: glassine_hwsamples/models.py
+msgid "Reading"
+msgstr "Lesen"
+
+#: glassine_hwsamples/models.py
+msgid "The model that reads your writing in every app."
+msgstr "Das Modell, das deine Schrift in jeder App liest."
+
+#: glassine_hwsamples/models.py
+msgid "Neatening"
+msgstr "Glätten"
+
+#: glassine_hwsamples/models.py
+msgid "The model that tells which ink belongs to which letter, for neatening and your font."
+msgstr "Das Modell, das erkennt, welche Tinte zu welchem Buchstaben gehört, für das Glätten und deine Schrift."
+
+#: glassine_hwsamples/models.py
+msgid "Its file is gone."
+msgstr "Seine Datei ist weg."
+
+#: glassine_hwsamples/models.py
+msgid "Its file can’t be read."
+msgstr "Seine Datei lässt sich nicht lesen."
+
+#: glassine_hwsamples/models.py
+msgid "It is too big for this tablet."
+msgstr "Es ist zu groß für dieses Tablet."
+
+#: glassine_hwsamples/models.py
+msgid "It isn’t a handwriting model."
+msgstr "Es ist kein Handschrift-Modell."
+
+#: glassine_hwsamples/models.py
+msgid "It was made for another version of the handwriting recognizer."
+msgstr "Es wurde für eine andere Version der Handschrifterkennung gemacht."
+
+#: glassine_hwsamples/models.py
+msgid "It reads writing in a way this version doesn’t."
+msgstr "Es liest Schrift auf eine Weise, die diese Version nicht kann."
+
+#: glassine_hwsamples/models.py
+msgid "The file is damaged, perhaps cut short while copying."
+msgstr "Die Datei ist beschädigt, vielleicht beim Kopieren abgeschnitten."
+
+#: glassine_hwsamples/models.py
+msgid "It doesn’t say what kind of model it is."
+msgstr "Es sagt nicht, welche Art Modell es ist."
+
+#: glassine_hwsamples/models.py
+msgid "Its numbers are broken."
+msgstr "Seine Zahlen sind fehlerhaft."
+
+#: glassine_hwsamples/models.py
+msgid "French"
+msgstr "Französisch"
+
+#: glassine_hwsamples/models.py
+msgid "Spanish"
+msgstr "Spanisch"
+
+#: glassine_hwsamples/models.py
+msgid "Italian"
+msgstr "Italienisch"
+
+#: glassine_hwsamples/models.py
+msgid "Dutch"
+msgstr "Niederländisch"
+
+#: glassine_hwsamples/models.py
+msgid "It is a model for neatening, not for this."
+msgstr "Es ist ein Modell zum Glätten, nicht hierfür."
+
+#: glassine_hwsamples/models.py
+msgid "It is a model for reading, not for this."
+msgstr "Es ist ein Modell zum Lesen, nicht hierfür."
+
+#: glassine_hwsamples/models.py
+msgid "Its list of letters is broken (%s)."
+msgstr "Seine Buchstabenliste ist fehlerhaft (%s)."
+
+#: glassine_hwsamples/models.py
+msgid "It lacks letters %s needs: %s."
+msgstr "Ihm fehlen Buchstaben, die %s braucht: %s."
+
+#: glassine_hwsamples/models.py
+msgid "the space"
+msgstr "das Leerzeichen"
+
+#: glassine_hwsamples/models.py
+msgid "This tablet has no %s to go with it."
+msgstr "Auf diesem Tablet fehlt das Gegenstück für %s."
+
+#: glassine_hwsamples/models.py
+msgid "It can’t be used (%s)."
+msgstr "Es lässt sich nicht nutzen (%s)."
+
+#: glassine_hwsamples/models.py
+msgid "No model file (.ghm) in Documents › %s."
+msgstr "Keine Modelldatei (.ghm) in Dokumente › %s."
+
+#: glassine_hwsamples/models.py
+msgid "Installed %s for reading, in use from your next writing."
+msgstr "%s zum Lesen installiert, ab deinem nächsten Schreiben in Gebrauch."
+
+#: glassine_hwsamples/models.py
+msgid "Installed %s for neatening, in use from your next writing."
+msgstr "%s zum Glätten installiert, ab deinem nächsten Schreiben in Gebrauch."
+
+#: glassine_hwsamples/models.py
+msgid "%s isn’t installed. %s"
+msgstr "%s wurde nicht installiert. %s"
+
+#: glassine_hwsamples/models.py
+msgid "Remove the model you installed?"
+msgstr "Das installierte Modell entfernen?"
+
+#: glassine_hwsamples/models.py
+msgid "The shipped model reads from your next writing. The file in Documents stays."
+msgstr "Ab deinem nächsten Schreiben liest das mitgelieferte Modell. Die Datei in Dokumente bleibt."
+
+#: glassine_hwsamples/models.py
+msgid "The shipped model neatens from your next writing. The file in Documents stays."
+msgstr "Ab deinem nächsten Schreiben glättet das mitgelieferte Modell. Die Datei in Dokumente bleibt."
+
+#: glassine_hwsamples/models.py
+msgid "The one you installed is in use."
+msgstr "Dein installiertes ist in Gebrauch."
+
+#: glassine_hwsamples/models.py
+msgid "The shipped model is in use."
+msgstr "Das mitgelieferte Modell ist in Gebrauch."
+
+#: glassine_hwsamples/models.py
+msgid "None is in use: this tablet ships none."
+msgstr "Keines in Gebrauch: Dieses Tablet bringt keines mit."
+
+#: glassine_hwsamples/models.py
+msgid "Nothing installed."
+msgstr "Nichts installiert."
+
+#: glassine_hwsamples/models.py
+msgid "Nothing installed, so the shipped model is in use."
+msgstr "Nichts installiert, darum ist das mitgelieferte Modell in Gebrauch."
+
+#: glassine_hwsamples/models.py
+msgid "The one you installed can’t be used. "
+msgstr "Das installierte lässt sich nicht nutzen. "
+
+#: glassine_hwsamples/models.py
+msgid "Installed, %s MB."
+msgstr "Installiert, %s MB."
+
+#: glassine_hwsamples/models.py
+msgid "Which model reads and neatens your %s writing: the shipped one, or one you installed yourself. Yours is for you alone; guests always use the shipped one."
+msgstr "Welches Modell deine Schrift (%s) liest und glättet: das mitgelieferte oder eines, das du selbst installiert hast. Deines gilt nur für dich, Gäste nutzen immer das mitgelieferte."
+
+#: glassine_hwsamples/models.py
+msgid "Shipped model"
+msgstr "Mitgeliefertes Modell"
+
+#: glassine_hwsamples/models.py
+msgid "The one you installed"
+msgstr "Dein installiertes"
+
+#: glassine_hwsamples/models.py
+msgid "Nothing installed yet."
+msgstr "Noch nichts installiert."
+
+#: glassine_hwsamples/models.py
+msgid "Install takes the newest model file (.ghm) in Documents › %s. Install only a model you obtained yourself, and keep to the terms of the model and the handwriting it was trained on. It stays on this tablet: never in an export or a contribution."
+msgstr "Installieren nimmt die neueste Modelldatei (.ghm) in Dokumente › %s. Installiere nur ein Modell, das du selbst bezogen hast, und halte die Bedingungen des Modells und der Handschrift ein, mit der es trainiert wurde. Es bleibt auf diesem Tablet: nie in einem Export oder Beitrag."
+
+#: glassine_hwsamples/models.py
+msgid "Install"
+msgstr "Installieren"
+
+#: glassine_hwsamples/neat.py glassine_hwsamples/warm.py
+msgid "Light"
+msgstr "Leicht"
+
+#: glassine_hwsamples/neat.py glassine_hwsamples/warm.py
+msgid "Medium"
+msgstr "Mittel"
+
+#: glassine_hwsamples/neat.py glassine_hwsamples/warm.py
+msgid "Strong"
+msgstr "Stark"
+
+#: glassine_hwsamples/neat.py glassine_hwsamples/warm.py
+msgid "Neatest"
+msgstr "Am glattesten"
+
+#: glassine_hwsamples/pages.py
+msgid "Teach the tablet your handwriting"
+msgstr "Bring dem Tablet deine Handschrift bei"
+
+#: glassine_hwsamples/pages.py
+msgid "What needs practice"
+msgstr "Was Übung braucht"
+
+#: glassine_hwsamples/pages.py glassine_hwsamples/spot.py
+msgid "Words"
+msgstr "Wörter"
+
+#: glassine_hwsamples/pages.py glassine_hwsamples/spot.py
+msgid "Sentences"
+msgstr "Sätze"
+
+#: glassine_hwsamples/pages.py
+msgid "Pangrams"
+msgstr "Pangramme"
+
+#: glassine_hwsamples/pages.py
+msgid "Single letters"
+msgstr "Einzelne Buchstaben"
+
+#: glassine_hwsamples/pages.py
+msgid "Digits and punctuation"
+msgstr "Ziffern und Satzzeichen"
+
+#: glassine_hwsamples/pages.py
+msgid "My own words"
+msgstr "Meine eigenen Wörter"
+
+#: glassine_hwsamples/pages.py
+msgid "Write it as well as you can"
+msgstr "Schreib es so gut du kannst"
+
+#: glassine_hwsamples/pages.py
+msgid "Which one did you write?"
+msgstr "Welches hast du geschrieben?"
+
+#: glassine_hwsamples/pages.py
+msgid "A mix, favouring the letters it has seen least from you"
+msgstr "Gemischt, bevorzugt selten Gesehenes"
+
+#: glassine_hwsamples/pages.py
+msgid "Common words, one at a time"
+msgstr "Gängige Wörter, eines nach dem anderen"
+
+#: glassine_hwsamples/pages.py
+msgid "Short everyday sentences"
+msgstr "Kurze Alltagssätze"
+
+#: glassine_hwsamples/pages.py
+msgid "Sentences that use every letter"
+msgstr "Sätze, die jeden Buchstaben nutzen"
+
+#: glassine_hwsamples/pages.py
+msgid "Each letter, small and capital"
+msgstr "Jeder Buchstabe, klein und groß"
+
+#: glassine_hwsamples/pages.py
+msgid "0 to 9, and marks like , . ? ! :"
+msgstr "0 bis 9 und Zeichen wie , . ? ! :"
+
+#: glassine_hwsamples/pages.py
+msgid "@ / & + # % _ = $, alone and in addresses"
+msgstr "@ / & + # % _ = $, allein und in Adressen"
+
+#: glassine_hwsamples/pages.py
+msgid "A list you keep in your files. Never contributed."
+msgstr "Eine Liste in deinen Dateien. Nie beigetragen."
+
+#: glassine_hwsamples/pages.py
+msgid "A mix, favouring the letters you have written least"
+msgstr "Gemischt, mit Vorrang für selten Geschriebenes"
+
+#: glassine_hwsamples/pages.py
+msgid "A word written slowly and carefully, sometimes once quickly first"
+msgstr "Ein Wort sorgfältig, manchmal erst schnell"
+
+#: glassine_hwsamples/pages.py
+msgid "Free for anyone"
+msgstr "Frei für alle"
+
+#: glassine_hwsamples/pages.py
+msgid "Anyone may use, change and share your samples for anything, with no conditions."
+msgstr "Jede Person darf deine Proben für alles nutzen, ändern und weitergeben, ohne Bedingungen."
+
+#: glassine_hwsamples/pages.py
+msgid "Free, with a mention"
+msgstr "Frei, mit Nennung"
+
+#: glassine_hwsamples/pages.py
+msgid "Anyone may use, change and share them, as long as they say the handwriting was contributed to GlassineOS. Your name is not in it."
+msgstr "Jede Person darf sie nutzen, ändern und weitergeben, solange sie angibt, dass die Handschrift zu GlassineOS beigetragen wurde. Dein Name steht nicht darin."
+
+#: glassine_hwsamples/pages.py
+msgid "The pen strokes you write for the app’s prompts"
+msgstr "Die Stiftstriche, die du für die Vorgaben der App schreibst"
+
+#: glassine_hwsamples/pages.py
+msgid "The prompts themselves, and their language"
+msgstr "Die Vorgaben selbst und ihre Sprache"
+
+#: glassine_hwsamples/pages.py
+msgid "The size of the writing area and how the tablet was held"
+msgstr "Die Größe der Schreibfläche und wie das Tablet gehalten wurde"
+
+#: glassine_hwsamples/pages.py
+msgid "What the tablet read when you wrote it"
+msgstr "Was das Tablet gelesen hat, als du es geschrieben hast"
+
+#: glassine_hwsamples/pages.py
+msgid "Quick or careful, and the versions you picked"
+msgstr "Schnell oder sorgfältig, und die Versionen, die du gewählt hast"
+
+#: glassine_hwsamples/pages.py
+msgid "Quick or careful"
+msgstr "Schnell oder sorgfältig"
+
+#: glassine_hwsamples/pages.py
+msgid "Your name, or anything else about you"
+msgstr "Deinen Namen oder sonst etwas über dich"
+
+#: glassine_hwsamples/pages.py
+msgid "Anything else about this tablet"
+msgstr "Sonst etwas über dieses Tablet"
+
+#: glassine_hwsamples/pages.py
+msgid "Dates and times"
+msgstr "Datum und Uhrzeit"
+
+#: glassine_hwsamples/pages.py
+msgid "Anything you write in other apps, or words from your own list (unless you add them one by one)"
+msgstr "Alles, was du in anderen Apps schreibst, oder Wörter aus deiner eigenen Liste (außer du fügst sie einzeln hinzu)"
+
+#: glassine_hwsamples/pages.py
+msgid "A font made from your handwriting"
+msgstr "Eine Schrift aus deiner Handschrift"
+
+#: glassine_hwsamples/pages.py
+msgid "Your name"
+msgstr "Deinen Namen"
+
+#: glassine_hwsamples/pages.py
+msgid "Your age or anything else about you"
+msgstr "Dein Alter oder sonst etwas über dich"
+
+#: glassine_hwsamples/pages.py
+msgid "Anything about this tablet or its owner"
+msgstr "Etwas über dieses Tablet oder seinen Besitzer"
+
+#: glassine_hwsamples/pages.py
+msgid "Anything you write outside this session"
+msgstr "Alles, was du außerhalb dieser Sitzung schreibst"
+
+#: glassine_hwsamples/pages.py
+msgid "Welcome"
+msgstr "Willkommen"
+
+#: glassine_hwsamples/pages.py
+msgid "Try one"
+msgstr "Probier eins"
+
+#: glassine_hwsamples/pages.py
+msgid "Your samples"
+msgstr "Deine Proben"
+
+#: glassine_hwsamples/pages.py
+msgid "Contributing"
+msgstr "Beitragen"
+
+#: glassine_hwsamples/pages.py
+msgid "Today, %H:%M"
+msgstr "Heute, %H:%M"
+
+#: glassine_hwsamples/pages.py
+msgid "today at %H:%M"
+msgstr "heute um %H:%M"
+
+#: glassine_hwsamples/pages.py
+msgid "on %A"
+msgstr "am %A"
+
+#: glassine_hwsamples/pages.py
+msgid "on %-d %b"
+msgstr "am %-d. %b"
+
+#: glassine_hwsamples/pages.py
+msgid "A guest’s session"
+msgstr "Sitzung eines Gastes"
+
+#: glassine_hwsamples/pages.py
+msgid "a guest’s session"
+msgstr "Sitzung eines Gastes"
+
+#: glassine_hwsamples/pages.py
+msgid "Finish"
+msgstr "Fertig"
+
+#: glassine_hwsamples/pages.py
+msgid "The quick one"
+msgstr "Die schnelle"
+
+#: glassine_hwsamples/pages.py
+msgid "Saved. Now write it carefully."
+msgstr "Gespeichert. Jetzt sorgfältig."
+
+#: glassine_hwsamples/pages.py
+msgid "Kept"
+msgstr "Behalten"
+
+#: glassine_hwsamples/pages.py
+msgid " · in the contribution"
+msgstr " · im Beitrag"
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing read"
+msgstr "Nichts gelesen"
+
+#: glassine_hwsamples/pages.py
+msgid "Read as “%s”"
+msgstr "Gelesen: „%s“"
+
+#: glassine_hwsamples/pages.py
+msgid "Saved as %s · no reading yet"
+msgstr "Als %s gespeichert · ungelesen"
+
+#: glassine_hwsamples/pages.py
+msgid "Not saved: learning is off"
+msgstr "Nicht gespeichert: Lernen ist aus"
+
+#: glassine_hwsamples/pages.py
+msgid "Not kept"
+msgstr "Nicht behalten"
+
+#: glassine_hwsamples/pages.py
+msgid "Redo"
+msgstr "Neu"
+
+#: glassine_hwsamples/pages.py
+msgid "This doesn’t look like “%s”."
+msgstr "Das sieht nicht nach „%s“ aus."
+
+#: glassine_hwsamples/pages.py
+msgid "The tablet couldn’t read it. "
+msgstr "Das Tablet konnte es nicht lesen. "
+
+#: glassine_hwsamples/pages.py
+msgid "The tablet read “%s”. "
+msgstr "Das Tablet hat „%s“ gelesen. "
+
+#: glassine_hwsamples/pages.py
+msgid "It isn’t saved. The old one is unchanged."
+msgstr "Es wird nicht gespeichert. Das alte bleibt unverändert."
+
+#: glassine_hwsamples/pages.py
+msgid "The tablet read “%s”. That may be its mistake: if you wrote “%s”, keep it."
+msgstr "Das Tablet hat „%s“ gelesen. Das kann sein Fehler sein: Wenn du „%s“ geschrieben hast, behalte es."
+
+#: glassine_hwsamples/pages.py
+msgid "The tablet couldn’t read it. That may be its mistake: if you wrote “%s”, keep it."
+msgstr "Das Tablet konnte es nicht lesen. Das kann sein Fehler sein: Wenn du „%s“ geschrieben hast, behalte es."
+
+#: glassine_hwsamples/pages.py
+msgid "Write it again"
+msgstr "Noch einmal schreiben"
+
+#: glassine_hwsamples/pages.py
+msgid "Skip"
+msgstr "Später"
+
+#: glassine_hwsamples/pages.py
+msgid "Getting started"
+msgstr "Erste Schritte"
+
+#: glassine_hwsamples/pages.py
+msgid "getting started"
+msgstr "erste Schritte"
+
+#: glassine_hwsamples/pages.py
+msgid "Your best"
+msgstr "Dein Bestes"
+
+#: glassine_hwsamples/pages.py
+msgid "your best"
+msgstr "dein Bestes"
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing to write in this set."
+msgstr "In dieser Auswahl gibt es nichts zu schreiben."
+
+#: glassine_hwsamples/pages.py
+msgid " Add your own words."
+msgstr " Füge eigene Wörter hinzu."
+
+#: glassine_hwsamples/pages.py
+msgid "Quick sample"
+msgstr "Schnelle Probe"
+
+#: glassine_hwsamples/pages.py
+msgid "Careful sample"
+msgstr "Sorgfältige Probe"
+
+#: glassine_hwsamples/pages.py
+msgid "1 Quick"
+msgstr "1 Schnell"
+
+#: glassine_hwsamples/pages.py
+msgid "2 Careful"
+msgstr "2 Sorgfältig"
+
+#: glassine_hwsamples/pages.py
+msgid "First write it quickly, as you would in a note."
+msgstr "Schreib es zuerst schnell, wie in einer Notiz."
+
+#: glassine_hwsamples/pages.py
+msgid "Now again, slowly. Write it the way you like it best."
+msgstr "Jetzt noch einmal, langsam. So, wie du es am liebsten schreibst."
+
+#: glassine_hwsamples/pages.py
+msgid "Write it the way you like it best."
+msgstr "Schreib es so, wie du es am liebsten schreibst."
+
+#: glassine_hwsamples/pages.py
+msgid "%s: no reading yet"
+msgstr "%s: ungelesen"
+
+#: glassine_hwsamples/pages.py
+msgid "This tablet has no %s reader. Your writing is saved as %s, but nothing is learned from it until one is installed."
+msgstr "Auf diesem Tablet gibt es keine Erkennung für %s. Deine Schrift wird als %s gespeichert, aber daraus wird erst gelernt, wenn eine installiert ist."
+
+#: glassine_hwsamples/pages.py
+msgid "Today %d · %d in all"
+msgstr "Heute %d · insgesamt %d"
+
+#: glassine_hwsamples/pages.py
+msgid "Today %d · %d in all · %d new to learn from"
+msgstr "Heute %d, alle %d, neu %d"
+
+#: glassine_hwsamples/pages.py
+msgid "Next: careful"
+msgstr "Weiter: sorgfältig"
+
+#: glassine_hwsamples/pages.py
+msgid "Next"
+msgstr "Weiter"
+
+#: glassine_hwsamples/pages.py
+msgid "Try one now"
+msgstr "Probier eins aus"
+
+#: glassine_hwsamples/pages.py
+msgid "Write the word on the line below, as you normally write."
+msgstr "Schreib das Wort auf die Linie unten, so wie du normalerweise schreibst."
+
+#: glassine_hwsamples/pages.py
+msgid "That’s your first sample."
+msgstr "Das ist deine erste Probe."
+
+#: glassine_hwsamples/pages.py
+msgid "Read as “%s”. That’s your first sample."
+msgstr "Gelesen als „%s“. Das ist deine erste Probe."
+
+#: glassine_hwsamples/pages.py
+msgid "Written, but not saved: learning is off."
+msgstr "Geschrieben, aber nicht gespeichert: Lernen ist aus."
+
+#: glassine_hwsamples/pages.py
+msgid "Written, but not saved."
+msgstr "Geschrieben, aber nicht gespeichert."
+
+#: glassine_hwsamples/pages.py
+msgid "In a real round the next word would already be up. Here, Continue goes on."
+msgstr "In einer echten Runde stünde schon das nächste Wort da. Hier geht es mit Weiter voran."
+
+#: glassine_hwsamples/pages.py
+msgid "Reading it…"
+msgstr "Wird gelesen…"
+
+#: glassine_hwsamples/pages.py
+msgid "When you’re done, pause or tap Next."
+msgstr "Wenn du fertig bist, halte inne oder tippe auf Weiter."
+
+#: glassine_hwsamples/pages.py
+msgid "Made a mistake? Clear starts again. After Next, the last one stays on screen with Redo."
+msgstr "Verschrieben? Leeren fängt neu an. Nach Weiter bleibt die letzte Probe mit Neu auf dem Bildschirm."
+
+#: glassine_hwsamples/pages.py
+msgid "If what you wrote doesn’t look like the word, you choose: Keep it, Redo or Skip."
+msgstr "Wenn das Geschriebene nicht nach dem Wort aussieht, entscheidest du: Behalten, Neu oder Später."
+
+#: glassine_hwsamples/pages.py
+msgid "Hello"
+msgstr "Hallo"
+
+#: glassine_hwsamples/pages.py
+msgid "Either answer is fine. You can change it later in Contribute."
+msgstr "Beides geht. Später unter Beitragen änderbar."
+
+#: glassine_hwsamples/pages.py
+msgid "Your choice"
+msgstr "Deine Wahl"
+
+#: glassine_hwsamples/pages.py
+msgid "Pick one to go on"
+msgstr "Wähle eines, um fortzufahren"
+
+#: glassine_hwsamples/pages.py
+msgid "Continue to the licence"
+msgstr "Weiter zur Lizenz"
+
+#: glassine_hwsamples/pages.py
+msgid "Contribute with this licence"
+msgstr "Unter dieser Lizenz beitragen"
+
+#: glassine_hwsamples/pages.py
+msgid "Yes, I’d like to contribute"
+msgstr "Ja, ich möchte beitragen"
+
+#: glassine_hwsamples/pages.py
+msgid "You can change this later in Contribute."
+msgstr "Du kannst das später unter Beitragen ändern."
+
+#: glassine_hwsamples/pages.py
+msgid "Begin"
+msgstr "Anfangen"
+
+#: glassine_hwsamples/pages.py
+msgid "Start writing"
+msgstr "Jetzt schreiben"
+
+#: glassine_hwsamples/pages.py
+msgid "Teach this tablet your handwriting"
+msgstr "Bring diesem Tablet deine Handschrift bei"
+
+#: glassine_hwsamples/pages.py
+msgid "You write a few words it shows you. It learns how you write and reads you better wherever you use the pen."
+msgstr "Du schreibst ein paar Wörter, die es dir zeigt. Es lernt, wie du schreibst, und liest dich besser, wo immer du den Stift nutzt."
+
+#: glassine_hwsamples/pages.py
+msgid "One word at a time, on lines like the keyboard’s writing area."
+msgstr "Wort für Wort, auf Linien wie bei der Tastatur."
+
+#: glassine_hwsamples/pages.py
+msgid "Write what it shows"
+msgstr "Schreib, was es zeigt"
+
+#: glassine_hwsamples/pages.py
+msgid "Letters, words and short sentences, one at a time. A few minutes now and then is enough."
+msgstr "Buchstaben, Wörter und kurze Sätze, eines nach dem anderen. Ein paar Minuten hin und wieder genügen."
+
+#: glassine_hwsamples/pages.py
+msgid "It learns your handwriting"
+msgstr "Es lernt deine Handschrift"
+
+#: glassine_hwsamples/pages.py
+msgid "It reads your writing better over time, here and in the keyboard’s writing area."
+msgstr "Mit der Zeit liest es deine Schrift besser, hier und in der Schreibfläche der Tastatur."
+
+#: glassine_hwsamples/pages.py
+msgid "It stays on this tablet"
+msgstr "Es bleibt auf diesem Tablet"
+
+#: glassine_hwsamples/pages.py
+msgid "Your writing is saved here and nowhere else, unless you export or contribute it."
+msgstr "Deine Schrift wird nur hier gespeichert, außer du exportierst oder trägst sie bei."
+
+#: glassine_hwsamples/pages.py
+msgid "Your samples stay here"
+msgstr "Deine Proben bleiben hier"
+
+#: glassine_hwsamples/pages.py
+msgid "Each word you write is saved as a sample. The samples are yours."
+msgstr "Jedes Wort, das du schreibst, wird als Probe gespeichert. Die Proben gehören dir."
+
+#: glassine_hwsamples/pages.py
+msgid "Saved on this tablet only. The app doesn’t use the internet."
+msgstr "Nur auf diesem Tablet gespeichert. Die App nutzt das Internet nicht."
+
+#: glassine_hwsamples/pages.py
+msgid "Look at any sample"
+msgstr "Jede Probe ansehen"
+
+#: glassine_hwsamples/pages.py
+msgid "Samples, in Learn, lists everything you have written here."
+msgstr "Unter Lernen listet Proben alles auf, was du hier geschrieben hast."
+
+#: glassine_hwsamples/pages.py
+msgid "Delete what you don’t want"
+msgstr "Löschen, was du nicht willst"
+
+#: glassine_hwsamples/pages.py
+msgid "One at a time, or all at once."
+msgstr "Einzeln oder alles auf einmal."
+
+#: glassine_hwsamples/pages.py
+msgid "Take a copy with you"
+msgstr "Eine Kopie mitnehmen"
+
+#: glassine_hwsamples/pages.py
+msgid "Export saves them all as one file in your Documents."
+msgstr "Export speichert alle als eine Datei in deinen Dokumenten."
+
+#: glassine_hwsamples/pages.py
+msgid "Share only if you want to"
+msgstr "Teilen nur, wenn du willst"
+
+#: glassine_hwsamples/pages.py
+msgid "Next you can decide about contributing. It is off unless you turn it on."
+msgstr "Als Nächstes entscheidest du über das Beitragen. Es ist aus, bis du es einschaltest."
+
+#: glassine_hwsamples/pages.py
+msgid "Learning is automatic"
+msgstr "Das Lernen geht von selbst"
+
+#: glassine_hwsamples/pages.py
+msgid "You write. The tablet learns on its own later."
+msgstr "Du schreibst. Das Tablet lernt später von allein."
+
+#: glassine_hwsamples/pages.py
+msgid "It learns while the tablet is charging. There’s nothing to start and nothing to wait for."
+msgstr "Es lernt, während das Tablet lädt. Du musst nichts starten und auf nichts warten."
+
+#: glassine_hwsamples/pages.py
+msgid "About five minutes of writing, over as many days as you like."
+msgstr "Etwa fünf Minuten Schreiben, verteilt auf so viele Tage, wie du magst."
+
+#: glassine_hwsamples/pages.py
+msgid "Learning starts after about %d samples"
+msgstr "Das Lernen beginnt nach etwa %d Proben"
+
+#: glassine_hwsamples/pages.py
+msgid "It checks the result first"
+msgstr "Es prüft zuerst das Ergebnis"
+
+#: glassine_hwsamples/pages.py
+msgid "It holds back a few of your samples and only keeps the new version if it reads those better."
+msgstr "Es hält ein paar deiner Proben zurück und behält die neue Version nur, wenn sie diese besser liest."
+
+#: glassine_hwsamples/pages.py
+msgid "You can always go back"
+msgstr "Du kannst immer zurück"
+
+#: glassine_hwsamples/pages.py
+msgid "Learn shows how it’s going and keeps the earlier version so you can return to it."
+msgstr "Lernen zeigt, wie es vorangeht, und bewahrt die frühere Version auf, damit du zu ihr zurückkehren kannst."
+
+#: glassine_hwsamples/pages.py
+msgid "Would you like to contribute your samples?"
+msgstr "Möchtest du deine Proben beitragen?"
+
+#: glassine_hwsamples/pages.py
+msgid "The handwriting reader in GlassineOS is open source. It learns from handwriting that people choose to contribute. Your samples could help it."
+msgstr "Die Handschrifterkennung in GlassineOS ist quelloffen. Sie lernt aus Handschrift, die Menschen freiwillig beitragen. Deine Proben könnten ihr helfen."
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing is sent automatically. Contributing saves a copy on the tablet. When you like, the app saves it as one file in your Documents, and you send that file to the project yourself."
+msgstr "Nichts wird automatisch gesendet. Beitragen speichert eine Kopie auf dem Tablet. Wann du willst, speichert die App sie als eine Datei in deinen Dokumenten, und du schickst diese Datei selbst an das Projekt."
+
+#: glassine_hwsamples/pages.py
+msgid "How may others use your samples?"
+msgstr "Wie dürfen andere deine Proben nutzen?"
+
+#: glassine_hwsamples/pages.py
+msgid "Pick a licence for your contribution. Both let anyone use it. You choose once."
+msgstr "Wähle eine Lizenz für deinen Beitrag. Beide erlauben allen, ihn zu nutzen. Du wählst einmal."
+
+#: glassine_hwsamples/pages.py
+msgid "Ready."
+msgstr "Fertig."
+
+#: glassine_hwsamples/pages.py
+msgid "Write a few words whenever you like. A few today and a few tomorrow work as well as many at once."
+msgstr "Schreib ein paar Wörter, wann immer du magst. Ein paar heute und ein paar morgen wirken so gut wie viele auf einmal."
+
+#: glassine_hwsamples/pages.py
+msgid "On · %s (%s)"
+msgstr "An · %s (%s)"
+
+#: glassine_hwsamples/pages.py
+msgid "Off · you can turn it on in Contribute"
+msgstr "Aus · du kannst es unter Beitragen einschalten"
+
+#: glassine_hwsamples/pages.py
+msgid "Automatic, while the tablet charges"
+msgstr "Automatisch, während das Tablet lädt"
+
+#: glassine_hwsamples/pages.py
+msgid "Saved on this tablet"
+msgstr "Auf diesem Tablet gespeichert"
+
+#: glassine_hwsamples/pages.py
+msgid "Autograph, your handwriting as a font, gets better as you write."
+msgstr "Autograph, deine Handschrift als Schrift, wird besser, während du schreibst."
+
+#: glassine_hwsamples/pages.py
+msgid "Hello, %s"
+msgstr "Hallo, %s"
+
+#: glassine_hwsamples/pages.py
+msgid "The tablet’s owner asked you to write a few words here. This is what happens to them."
+msgstr "Der Besitzer des Tablets hat dich gebeten, hier ein paar Wörter zu schreiben. Das passiert damit."
+
+#: glassine_hwsamples/pages.py
+msgid "This is %s’s session. What you write here is kept separate from the owner’s writing."
+msgstr "Dies ist die Sitzung von %s. Was du hier schreibst, wird getrennt von der Schrift des Besitzers gespeichert."
+
+#: glassine_hwsamples/pages.py
+msgid "A word or a short sentence at a time. Stop whenever you like: Finish, at the top, hands the tablet back to its owner."
+msgstr "Jeweils ein Wort oder ein kurzer Satz. Hör auf, wann du willst: Fertig, oben, gibt das Tablet an den Besitzer zurück."
+
+#: glassine_hwsamples/pages.py
+msgid "Your samples stay separate"
+msgstr "Deine Proben bleiben getrennt"
+
+#: glassine_hwsamples/pages.py
+msgid "They are saved on this tablet, apart from the owner’s and everyone else’s."
+msgstr "Sie werden auf diesem Tablet gespeichert, getrennt von denen des Besitzers und aller anderen."
+
+#: glassine_hwsamples/pages.py
+msgid "The tablet doesn’t learn from them"
+msgstr "Das Tablet lernt nicht aus ihnen"
+
+#: glassine_hwsamples/pages.py
+msgid "Your writing isn’t used to teach the tablet to read anyone’s handwriting."
+msgstr "Mit deiner Schrift wird dem Tablet nicht beigebracht, irgendeine Handschrift zu lesen."
+
+#: glassine_hwsamples/pages.py
+msgid "The owner can open them"
+msgstr "Der Besitzer kann sie öffnen"
+
+#: glassine_hwsamples/pages.py
+msgid "There is no password. The tablet’s owner can open your session and samples without you, and delete them."
+msgstr "Es gibt kein Passwort. Der Besitzer des Tablets kann deine Sitzung und deine Proben ohne dich öffnen und sie löschen."
+
+#: glassine_hwsamples/pages.py
+msgid "Contributing is your choice"
+msgstr "Beitragen ist deine Entscheidung"
+
+#: glassine_hwsamples/pages.py
+msgid "Next you can choose whether to contribute your samples. It is off unless you turn it on."
+msgstr "Als Nächstes entscheidest du, ob du deine Proben beiträgst. Es ist aus, bis du es einschaltest."
+
+#: glassine_hwsamples/pages.py
+msgid "Are you 18 or older?"
+msgstr "Bist du 18 oder älter?"
+
+#: glassine_hwsamples/pages.py
+msgid "Please answer this yourself, before you choose a licence."
+msgstr "Bitte beantworte das selbst, bevor du eine Lizenz wählst."
+
+#: glassine_hwsamples/pages.py
+msgid "Only an adult can agree to a licence for their handwriting."
+msgstr "Nur Erwachsene können einer Lizenz für ihre Handschrift zustimmen."
+
+#: glassine_hwsamples/pages.py
+msgid "I am 18 or older"
+msgstr "Ich bin 18 oder älter"
+
+#: glassine_hwsamples/pages.py
+msgid "Your answer isn’t saved"
+msgstr "Deine Antwort wird nicht gespeichert"
+
+#: glassine_hwsamples/pages.py
+msgid "It is asked once, here, and saved nowhere, not with your samples and not in a contribution."
+msgstr "Sie wird nur einmal, hier, erfragt und nirgends gespeichert, weder bei deinen Proben noch in einem Beitrag."
+
+#: glassine_hwsamples/pages.py
+msgid "Younger, or not sure?"
+msgstr "Jünger oder unsicher?"
+
+#: glassine_hwsamples/pages.py
+msgid "Choose Not now. You can keep writing as before. Nothing of yours is contributed."
+msgstr "Wähle Nicht jetzt. Du kannst weiter schreiben wie bisher. Von dir wird nichts beigetragen."
+
+#: glassine_hwsamples/pages.py
+msgid "You can come back to it"
+msgstr "Du kannst darauf zurückkommen"
+
+#: glassine_hwsamples/pages.py
+msgid "Contribute asks this question again whenever you like."
+msgstr "Beitragen stellt diese Frage wieder, wann immer du willst."
+
+#: glassine_hwsamples/pages.py
+msgid "The handwriting reader in GlassineOS is open source. It learns from handwriting that people choose to contribute. Only you can say yes for your samples."
+msgstr "Die Handschrifterkennung in GlassineOS ist quelloffen. Sie lernt aus Handschrift, die Menschen freiwillig beitragen. Für deine Proben kannst nur du Ja sagen."
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing is sent automatically. Contributing saves a copy on the tablet. Finish, or Save as a file, puts it in one file in this tablet’s Documents, and the owner sends it to the project."
+msgstr "Nichts wird automatisch gesendet. Beitragen speichert eine Kopie auf dem Tablet. Fertig oder Als Datei speichern legt sie in eine Datei in den Dokumenten dieses Tablets, und der Besitzer schickt sie an das Projekt."
+
+#: glassine_hwsamples/pages.py
+msgid "What a contribution holds"
+msgstr "Das enthält ein Beitrag"
+
+#: glassine_hwsamples/pages.py
+msgid "What it never holds"
+msgstr "Das enthält er nie"
+
+#: glassine_hwsamples/pages.py
+msgid "To pick the other licence later, erase your contribution in Contribute and start a new one."
+msgstr "Um später die andere Lizenz zu wählen, lösche deinen Beitrag unter Beitragen und fange einen neuen an."
+
+#: glassine_hwsamples/pages.py
+msgid "What to write"
+msgstr "Was schreiben"
+
+#: glassine_hwsamples/pages.py
+msgid "Choose what the prompts are made of. “What needs practice” mixes everything and favours the letters you have written least"
+msgstr "Wähle, woraus die Vorgaben bestehen. „Was Übung braucht“ mischt alles und bevorzugt die Buchstaben, die du am seltensten geschrieben hast"
+
+#: glassine_hwsamples/pages.py
+msgid ", or that it reads wrong most often."
+msgstr ", oder die es am häufigsten falsch liest."
+
+#: glassine_hwsamples/pages.py
+msgid "Learning, the font, neatening and the word list belong to the owner, not to guests."
+msgstr "Lernen, Schrift, Glätten und die Wortliste gehören dem Besitzer, nicht den Gästen."
+
+#: glassine_hwsamples/pages.py
+msgid "Your own words are in %s, one per line."
+msgstr "Deine eigenen Wörter stehen in %s, eines pro Zeile."
+
+#: glassine_hwsamples/pages.py
+msgid "Language of the prompts"
+msgstr "Sprache der Vorgaben"
+
+#: glassine_hwsamples/pages.py
+msgid "The language you write in. Each sample is saved with the language of its prompt."
+msgstr "Die Sprache, in der du schreibst. Jede Probe wird mit der Sprache ihrer Vorgabe gespeichert."
+
+#: glassine_hwsamples/pages.py
+msgid "Read by this tablet"
+msgstr "Wird von diesem Tablet gelesen"
+
+#: glassine_hwsamples/pages.py
+msgid "No reading yet. Your writing is saved"
+msgstr "Noch nicht gelesen. Deine Schrift wird gespeichert"
+
+#: glassine_hwsamples/pages.py
+msgid "%d sample"
+msgid_plural "%d samples"
+msgstr[0] "%d Probe"
+msgstr[1] "%d Proben"
+
+#: glassine_hwsamples/pages.py
+msgid "Each language has its own prompts, rounds and coverage. Switching back picks up where you left off. What you write trains the reader for that language."
+msgstr "Jede Sprache hat eigene Vorgaben, Runden und Abdeckung. Beim Zurückwechseln geht es dort weiter, wo du warst. Was du schreibst, trainiert die Erkennung für diese Sprache."
+
+#: glassine_hwsamples/pages.py
+msgid "Left out"
+msgstr "Ausgelassen"
+
+#: glassine_hwsamples/pages.py
+msgid "Everything you have written here, newest first. Tap one to look at it or delete it."
+msgstr "Alles, was du hier geschrieben hast, das Neueste zuerst. Tippe auf eine Probe, um sie anzusehen oder zu löschen."
+
+#: glassine_hwsamples/pages.py
+msgid " Export takes a copy of them with you, as one file."
+msgstr " Export nimmt eine Kopie davon als eine Datei mit."
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing written yet. Tap Write to see the first prompt."
+msgstr "Noch nichts geschrieben. Tippe auf Schreiben, um die erste Vorgabe zu sehen."
+
+#: glassine_hwsamples/pages.py
+msgid "Import"
+msgstr "Import"
+
+#: glassine_hwsamples/pages.py
+msgid "Export"
+msgstr "Export"
+
+#: glassine_hwsamples/pages.py glassine_hwsamples/ui.py
+msgid "Erase all"
+msgstr "Alle löschen"
+
+#: glassine_hwsamples/pages.py
+msgid "Only your samples. Other writers’ samples are kept separate."
+msgstr "Nur deine Proben. Die der anderen werden getrennt gespeichert."
+
+#: glassine_hwsamples/pages.py
+msgid "upright"
+msgstr "aufrecht"
+
+#: glassine_hwsamples/pages.py
+msgid "turned to the right"
+msgstr "nach rechts gedreht"
+
+#: glassine_hwsamples/pages.py
+msgid "upside down"
+msgstr "auf dem Kopf"
+
+#: glassine_hwsamples/pages.py
+msgid "turned to the left"
+msgstr "nach links gedreht"
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing"
+msgstr "Nichts"
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing: no %s reader yet"
+msgstr "Nichts: noch keine Erkennung für %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Written for"
+msgstr "Geschrieben für"
+
+#: glassine_hwsamples/pages.py
+msgid "In"
+msgstr "In"
+
+#: glassine_hwsamples/pages.py
+msgid "The tablet read"
+msgstr "Das Tablet las"
+
+#: glassine_hwsamples/pages.py
+msgid "Written"
+msgstr "Geschrieben"
+
+#: glassine_hwsamples/pages.py
+msgid "Written as"
+msgstr "Geschrieben als"
+
+#: glassine_hwsamples/pages.py
+msgid "A careful sample"
+msgstr "Eine sorgfältige Probe"
+
+#: glassine_hwsamples/pages.py
+msgid "A quick sample"
+msgstr "Eine schnelle Probe"
+
+#: glassine_hwsamples/pages.py
+msgid "Add"
+msgstr "Hinzufügen"
+
+#: glassine_hwsamples/pages.py
+msgid "Contribution"
+msgstr "Beitrag"
+
+#: glassine_hwsamples/pages.py
+msgid "In your contribution"
+msgstr "In deinem Beitrag"
+
+#: glassine_hwsamples/pages.py
+msgid "Not in your contribution"
+msgstr "Nicht in deinem Beitrag"
+
+#: glassine_hwsamples/pages.py
+msgid "It is deleted from your samples and your contribution for good."
+msgstr "Sie wird endgültig aus deinen Proben und deinem Beitrag gelöscht."
+
+#: glassine_hwsamples/pages.py
+msgid "It is deleted from your samples for good."
+msgstr "Sie wird endgültig aus deinen Proben gelöscht."
+
+#: glassine_hwsamples/pages.py
+msgid " What the tablet already learned from it stays until it learns again."
+msgstr " Was das Tablet schon daraus gelernt hat, bleibt, bis es neu lernt."
+
+#: glassine_hwsamples/pages.py
+msgid "Delete this sample?"
+msgstr "Diese Probe löschen?"
+
+#: glassine_hwsamples/pages.py
+msgid "Delete"
+msgstr "Löschen"
+
+#: glassine_hwsamples/pages.py
+msgid "All samples"
+msgstr "Alle Proben"
+
+#: glassine_hwsamples/pages.py
+msgid "Small letters"
+msgstr "Kleine Buchstaben"
+
+#: glassine_hwsamples/pages.py
+msgid "Digits and marks"
+msgstr "Ziffern und Zeichen"
+
+#: glassine_hwsamples/pages.py
+msgid "How much you have written of each character"
+msgstr "Wie viel du von jedem Zeichen geschrieben hast"
+
+#: glassine_hwsamples/pages.py
+msgid "The number is how many of your %s samples have it. Shaded ones need more. Nothing is read yet, so there are no dots."
+msgstr "Die Zahl zeigt, wie viele deiner Proben (%s) es enthalten. Grau hinterlegte brauchen mehr. Noch wird nichts gelesen, darum gibt es keine Punkte."
+
+#: glassine_hwsamples/pages.py
+msgid "The number is how many samples you have of it. Shaded ones need more. A dot marks letters it often reads wrong."
+msgstr "Die Zahl zeigt, wie viele Proben du davon hast. Grau hinterlegte brauchen mehr. Ein Punkt markiert Buchstaben, die oft falsch gelesen werden."
+
+#: glassine_hwsamples/pages.py
+msgid "Plenty"
+msgstr "Reichlich"
+
+#: glassine_hwsamples/pages.py
+msgid "A few"
+msgstr "Ein paar"
+
+#: glassine_hwsamples/pages.py
+msgid "None yet"
+msgstr "Noch keine"
+
+#: glassine_hwsamples/pages.py
+msgid "Often read wrong"
+msgstr "Oft falsch gelesen"
+
+#: glassine_hwsamples/pages.py
+msgid "Practise these"
+msgstr "Diese üben"
+
+#: glassine_hwsamples/pages.py
+msgid "How learning is going"
+msgstr "Wie das Lernen vorangeht"
+
+#: glassine_hwsamples/pages.py
+msgid "today"
+msgstr "heute"
+
+#: glassine_hwsamples/pages.py
+msgid "in all"
+msgstr "insgesamt"
+
+#: glassine_hwsamples/pages.py
+msgid "new since the last time it learned"
+msgstr "neu seit letztem Lernen"
+
+#: glassine_hwsamples/pages.py
+msgid "Waiting for a %s reader"
+msgstr "Wartet auf eine Erkennung für %s"
+
+#: glassine_hwsamples/pages.py
+msgid "This tablet has no %s reader yet. Your %s writing is saved, but nothing is learned from it until one is installed. Then your saved samples count."
+msgstr "Auf diesem Tablet gibt es noch keine Erkennung für %s. Deine Schrift (%s) wird gespeichert, aber daraus wird erst gelernt, wenn eine installiert ist. Dann zählen deine gespeicherten Proben."
+
+#: glassine_hwsamples/pages.py
+msgid "Keep writing"
+msgstr "Schreib weiter"
+
+#: glassine_hwsamples/pages.py
+msgid "Learning starts at about %d samples. You need %d more."
+msgstr "Das Lernen beginnt bei etwa %d Proben. Du brauchst noch %d."
+
+#: glassine_hwsamples/pages.py
+msgid "%d of about %d"
+msgstr "%d von etwa %d"
+
+#: glassine_hwsamples/pages.py
+msgid "Write more"
+msgstr "Mehr schreiben"
+
+#: glassine_hwsamples/pages.py
+msgid "Ready to learn from %d new sample"
+msgid_plural "Ready to learn from %d new samples"
+msgstr[0] "Bereit, aus %d neuen Probe zu lernen"
+msgstr[1] "Bereit, aus %d neuen Proben zu lernen"
+
+#: glassine_hwsamples/pages.py
+msgid "It starts by itself the next time the tablet charges. You don’t need to do anything."
+msgstr "Es beginnt von selbst, sobald das Tablet das nächste Mal lädt. Du musst nichts tun."
+
+#: glassine_hwsamples/pages.py
+msgid "It starts as soon as you plug in the charger."
+msgstr "Es beginnt, sobald du das Ladegerät anschließt."
+
+#: glassine_hwsamples/pages.py
+msgid "Learn now starts as soon as you plug in the charger."
+msgstr "Beginnt am Ladegerät."
+
+#: glassine_hwsamples/pages.py
+msgid "Learn now"
+msgstr "Jetzt lernen"
+
+#: glassine_hwsamples/pages.py
+msgid "Learning from your handwriting"
+msgstr "Lernt aus deiner Handschrift"
+
+#: glassine_hwsamples/pages.py
+msgid "From %d of your samples. %d others are held back to check the result. You can keep using the tablet."
+msgstr "Aus %d deiner Proben. %d weitere werden zurückgehalten, um das Ergebnis zu prüfen. Du kannst das Tablet weiter benutzen."
+
+#: glassine_hwsamples/pages.py
+msgid "You can keep using the tablet."
+msgstr "Du kannst das Tablet weiter benutzen."
+
+#: glassine_hwsamples/pages.py
+msgid "Round %d of %d"
+msgstr "Runde %d von %d"
+
+#: glassine_hwsamples/pages.py
+msgid "If you unplug the charger, it stops and tries again later."
+msgstr "Ziehst du das Ladegerät, hört es auf und versucht es später wieder."
+
+#: glassine_hwsamples/pages.py
+msgid "It reads you better now"
+msgstr "Jetzt liest es dich besser"
+
+#: glassine_hwsamples/pages.py
+msgid "On the samples held back for checking, it used to misread %d letters in 100. Now it misreads %d. It uses the new version from now on."
+msgstr "Bei den zurückgehaltenen Proben las es vorher %d von 100 Buchstaben falsch, jetzt %d. Ab jetzt gilt die neue Version."
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing changed"
+msgstr "Nichts hat sich geändert"
+
+#: glassine_hwsamples/pages.py
+msgid "The new version didn’t read you better (%d letters in 100 misread before, %d with the new version), so the old one stays. More samples usually help."
+msgstr "Die neue Version las dich nicht besser (vorher %d von 100 Buchstaben falsch, neu %d), darum bleibt die alte. Mehr Proben helfen meist."
+
+#: glassine_hwsamples/pages.py
+msgid "The last try stopped because the charger was unplugged."
+msgstr "Der letzte Versuch brach ab, weil das Ladegerät gezogen wurde."
+
+#: glassine_hwsamples/pages.py
+msgid "The tablet isn’t charging."
+msgstr "Das Tablet lädt nicht."
+
+#: glassine_hwsamples/pages.py
+msgid "Learning is off in Settings."
+msgstr "Lernen ist in den Einstellungen aus."
+
+#: glassine_hwsamples/pages.py
+msgid "Learning is off in Settings. Nothing is learned or saved."
+msgstr "Lernen ist in den Einstellungen aus. Es wird nichts gelernt und nichts gespeichert."
+
+#: glassine_hwsamples/pages.py
+msgid "What reads it"
+msgstr "Was es liest"
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing yet. You can install a %s model under Models."
+msgstr "Noch nichts. Unter Modelle kannst du ein Modell für %s installieren."
+
+#: glassine_hwsamples/pages.py
+msgid "What it uses now"
+msgstr "Was es jetzt nutzt"
+
+#: glassine_hwsamples/pages.py
+msgid "What it learned %s, until this finishes"
+msgstr "Was es %s gelernt hat, bis dies fertig ist"
+
+#: glassine_hwsamples/pages.py
+msgid "What it learned from your handwriting, %s"
+msgstr "Was es aus deiner Handschrift gelernt hat, %s"
+
+#: glassine_hwsamples/pages.py
+msgid "What it knows from other people’s handwriting. Nothing learned from yours yet."
+msgstr "Was es aus der Handschrift anderer Menschen weiß. Aus deiner ist noch nichts gelernt."
+
+#: glassine_hwsamples/pages.py
+msgid "The earlier version"
+msgstr "Die frühere Version"
+
+#: glassine_hwsamples/pages.py
+msgid "Saved in case you want to go back"
+msgstr "Aufbewahrt, falls du zurückwillst"
+
+#: glassine_hwsamples/pages.py
+msgid "Go back to the earlier version"
+msgstr "Zurück zur früheren Version"
+
+#: glassine_hwsamples/pages.py
+msgid "%d, newest first. Look at one, delete or export them"
+msgstr "%d. Ansehen, löschen, exportieren"
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing written yet"
+msgstr "Noch nichts geschrieben"
+
+#: glassine_hwsamples/pages.py
+msgid "The built-in models, or one you installed"
+msgstr "Die eingebauten Modelle oder ein selbst installiertes"
+
+#: glassine_hwsamples/pages.py
+msgid "Tap the one you like better."
+msgstr "Tippe auf das, das dir besser gefällt."
+
+#: glassine_hwsamples/pages.py
+msgid "Looking for two versions…"
+msgstr "Zwei Versionen werden gesucht…"
+
+#: glassine_hwsamples/pages.py
+msgid "Not enough to choose from yet. Write a few more words and two versions of the same letter will show up here."
+msgstr "Noch nicht genug zur Auswahl. Schreib noch ein paar Wörter, dann tauchen hier zwei Versionen desselben Buchstabens auf."
+
+#: glassine_hwsamples/pages.py
+msgid "Both fine"
+msgstr "Beide gut"
+
+#: glassine_hwsamples/pages.py
+msgid "One is yours, one is the tablet’s imitation of your writing. Tap the one you wrote."
+msgstr "Eines ist von dir, eines ist die Nachahmung deiner Schrift durch das Tablet. Tippe auf das, das du geschrieben hast."
+
+#: glassine_hwsamples/pages.py
+msgid "A pair set is a folder of pairs: each pair is one text written twice, once by you and once as the tablet’s imitation of your hand. It is made on a computer, from your own writing, and copied onto this tablet. Without one there is nothing to show here."
+msgstr "Ein Paarsatz ist ein Ordner mit Paaren: Jedes Paar ist ein Text, zweimal geschrieben, einmal von dir und einmal als Nachahmung deiner Schrift durch das Tablet. Er wird an einem Computer aus deiner Schrift erstellt und auf dieses Tablet kopiert. Ohne einen gibt es hier nichts zu zeigen."
+
+#: glassine_hwsamples/pages.py
+msgid "About half means the imitation can’t be told from your own hand; nearly all means it can. Twelve pairs are only a hint; many rounds are a measure. Nothing here teaches the tablet anything."
+msgstr "Etwa die Hälfte heißt, die Nachahmung lässt sich nicht von deiner Schrift unterscheiden; fast alle heißt, sie lässt sich unterscheiden. Zwölf Paare sind nur ein Anhaltspunkt, viele Runden sind eine Messung. Hier lernt das Tablet nichts."
+
+#: glassine_hwsamples/pages.py
+msgid "Left"
+msgstr "Links"
+
+#: glassine_hwsamples/pages.py
+msgid "Right"
+msgstr "Rechts"
+
+#: glassine_hwsamples/pages.py
+msgid "Can’t tell"
+msgstr "Weiß nicht"
+
+#: glassine_hwsamples/pages.py
+msgid "Undo"
+msgstr "Rückgängig"
+
+#: glassine_hwsamples/pages.py
+msgctxt "day and month"
+msgid "%-d %B"
+msgstr "%-d. %B"
+
+#: glassine_hwsamples/pages.py
+msgid "Your round"
+msgstr "Deine Runde"
+
+#: glassine_hwsamples/pages.py
+msgid "Looking for pair sets…"
+msgstr "Paarsätze werden gesucht…"
+
+#: glassine_hwsamples/pages.py
+msgid "No pair set on this tablet"
+msgstr "Kein Paarsatz auf diesem Tablet"
+
+#: glassine_hwsamples/pages.py
+msgid "Not used: %s"
+msgstr "Nicht genutzt: %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Put the folder in %s, the pair set folder of this app. This page checks it every time you open it. Nothing in it leaves the tablet."
+msgstr "Lege den Ordner in %s, den Paarsatz-Ordner dieser App. Diese Seite prüft ihn bei jedem Öffnen. Nichts darin verlässt das Tablet."
+
+#: glassine_hwsamples/pages.py
+msgid "%d of %d"
+msgstr "%d von %d"
+
+#: glassine_hwsamples/pages.py
+msgid "none decided"
+msgstr "keines entschieden"
+
+#: glassine_hwsamples/pages.py
+msgid "%d of %d own"
+msgstr "%d von %d deine"
+
+#: glassine_hwsamples/pages.py
+msgid " · %d couldn’t tell"
+msgstr " · %d unentschieden"
+
+#: glassine_hwsamples/pages.py
+msgid "you picked your own"
+msgstr "deine gewählt"
+
+#: glassine_hwsamples/pages.py
+msgid "you picked the imitation"
+msgstr "die Nachahmung gewählt"
+
+#: glassine_hwsamples/pages.py
+msgid "you couldn’t tell"
+msgstr "nicht erkannt"
+
+#: glassine_hwsamples/pages.py
+msgid "All rounds with this set: your own one in %d of %d (%d %%)."
+msgstr "Alle Runden mit diesem Satz: dein eigenes in %d von %d (%d %%)."
+
+#: glassine_hwsamples/pages.py
+msgid "All rounds with this set: no answers yet."
+msgstr "Alle Runden mit diesem Satz: noch keine Antworten."
+
+#: glassine_hwsamples/pages.py
+msgid " Only first answers to a pair count"
+msgstr " Nur erste Antworten zu einem Paar zählen"
+
+#: glassine_hwsamples/pages.py
+msgid "; %d repeat is kept apart."
+msgid_plural "; %d repeats are kept apart."
+msgstr[0] "; %d Wiederholung wird getrennt gezählt."
+msgstr[1] "; %d Wiederholungen werden getrennt gezählt."
+
+#: glassine_hwsamples/pages.py
+msgid "Pair set “%s”, made %s, generator %s"
+msgstr "Paarsatz „%s“, erstellt am %s, Generator %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing leaves the tablet unless you export the counts."
+msgstr "Nichts verlässt das Tablet, außer du exportierst die Zählwerte."
+
+#: glassine_hwsamples/pages.py
+msgid "Done"
+msgstr "Fertig"
+
+#: glassine_hwsamples/pages.py
+msgid "Erase these answers"
+msgstr "Diese Antworten löschen"
+
+#: glassine_hwsamples/pages.py
+msgid "Export the counts"
+msgstr "Zählwerte exportieren"
+
+#: glassine_hwsamples/pages.py
+msgid "New round"
+msgstr "Neue Runde"
+
+#: glassine_hwsamples/pages.py
+msgid "Limit"
+msgstr "Limit"
+
+#: glassine_hwsamples/pages.py
+msgid "Only while the tablet is charging. Turning it off keeps the lines already made."
+msgstr "Nur während das Tablet lädt. Ausschalten behält die bereits geschriebenen Zeilen."
+
+#: glassine_hwsamples/pages.py
+msgid "Make lines in the background"
+msgstr "Zeilen im Hintergrund schreiben"
+
+#: glassine_hwsamples/pages.py
+msgid "Generated lines"
+msgstr "Generierte Zeilen"
+
+#: glassine_hwsamples/pages.py
+msgid "Looking at the generated lines…"
+msgstr "Die generierten Zeilen werden geladen…"
+
+#: glassine_hwsamples/pages.py
+msgid "The generated lines couldn’t be read."
+msgstr "Die generierten Zeilen konnten nicht gelesen werden."
+
+#: glassine_hwsamples/pages.py
+msgid "Look at the lines"
+msgstr "Zeilen ansehen"
+
+#: glassine_hwsamples/pages.py
+msgid "%d generated line"
+msgid_plural "%d generated lines"
+msgstr[0] "%d generierte Zeile"
+msgstr[1] "%d generierte Zeilen"
+
+#: glassine_hwsamples/pages.py
+msgid "No generated lines."
+msgstr "Keine generierten Zeilen."
+
+#: glassine_hwsamples/pages.py
+msgid "Digit %s"
+msgstr "Ziffer %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Capital %s"
+msgstr "Großes %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Small %s"
+msgstr "Kleines %s"
+
+#: glassine_hwsamples/pages.py
+msgid "The mark %s"
+msgstr "Das Zeichen %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Learning your letters… %d%%"
+msgstr "Wird gelernt… %d%%"
+
+#: glassine_hwsamples/pages.py
+msgid "Learning %s again… %d%%"
+msgstr "%s neu… %d%%"
+
+#: glassine_hwsamples/pages.py
+msgid "You have written more since"
+msgstr "Du hast seitdem mehr geschrieben"
+
+#: glassine_hwsamples/pages.py
+msgid "Newer than your installed font"
+msgstr "Neuer als deine installierte Schrift"
+
+#: glassine_hwsamples/pages.py
+msgid "Plain letters are still the standard ones"
+msgstr "Noch Standard"
+
+#: glassine_hwsamples/pages.py
+msgid "The preview appears when this is done. You can keep using the tablet."
+msgstr "Die Vorschau erscheint, wenn das fertig ist. Du kannst das Tablet weiter benutzen."
+
+#: glassine_hwsamples/pages.py
+msgid "Autograph isn’t there to preview."
+msgstr "Es gibt noch kein Autograph für die Vorschau."
+
+#: glassine_hwsamples/pages.py
+msgid "The preview shows the new %s when this is done."
+msgstr "Die Vorschau zeigt das neue %s, wenn das fertig ist."
+
+#: glassine_hwsamples/pages.py
+msgid "You have written more since. Tap Update letters, or the tablet updates them while charging."
+msgstr "Seither mehr geschrieben: Tippe auf Aktualisieren, sonst beim Laden."
+
+#: glassine_hwsamples/pages.py
+msgid "Preview"
+msgstr "Vorschau"
+
+#: glassine_hwsamples/pages.py
+msgid "Update letters"
+msgstr "Aktualisieren"
+
+#: glassine_hwsamples/pages.py
+msgid "Or the tablet does it while charging."
+msgstr "Oder das Tablet tut es beim Laden."
+
+#: glassine_hwsamples/pages.py
+msgid "Updating Autograph…"
+msgstr "Autograph wird aktualisiert…"
+
+#: glassine_hwsamples/pages.py
+msgid "Autograph is updated once the tablet has learned %s again."
+msgstr "Autograph wird aktualisiert, sobald das Tablet %s neu gelernt hat."
+
+#: glassine_hwsamples/pages.py
+msgid "the letter"
+msgstr "den Buchstaben"
+
+#: glassine_hwsamples/pages.py
+msgid "Not installed yet"
+msgstr "Noch nicht installiert"
+
+#: glassine_hwsamples/pages.py
+msgid "it is installed in a moment. Only you have it, and it is never contributed."
+msgstr "es wird gleich installiert. Nur du hast es, und es wird nie beigetragen."
+
+#: glassine_hwsamples/pages.py
+msgid "Version %d"
+msgstr "Version %d"
+
+#: glassine_hwsamples/pages.py
+msgid "It gets your new letters while the tablet charges, or now with Update."
+msgstr "Deine neuen Buchstaben kommen beim Laden dazu, oder jetzt mit Aktualisieren."
+
+#: glassine_hwsamples/pages.py
+msgid "Update applies the new nib angle."
+msgstr "Aktualisieren übernimmt den neuen Federwinkel."
+
+#: glassine_hwsamples/pages.py
+msgid "Apps list it as Autograph, in all three styles. Only you have it. Export saves a copy under a name you choose."
+msgstr "Apps führen es als Autograph, in allen drei Stilen. Nur du hast es. Export speichert eine Kopie unter einem Namen deiner Wahl."
+
+#: glassine_hwsamples/pages.py
+msgid "Name"
+msgstr "Name"
+
+#: glassine_hwsamples/pages.py
+msgid "Update"
+msgstr "Aktualisieren"
+
+#: glassine_hwsamples/pages.py
+msgid "Nib angle"
+msgstr "Federwinkel"
+
+#: glassine_hwsamples/pages.py
+msgid "Your handwriting as a font"
+msgstr "Deine Handschrift als Schrift"
+
+#: glassine_hwsamples/pages.py
+msgid "Your letters where you have written them, the standard ones where you haven’t."
+msgstr "Deine Buchstaben, wo du sie geschrieben hast, sonst die Standardbuchstaben."
+
+#: glassine_hwsamples/pages.py
+msgid "Counting your letters…"
+msgstr "Deine Buchstaben werden gezählt…"
+
+#: glassine_hwsamples/pages.py
+msgid "Write along"
+msgstr "Mitschreiben"
+
+#: glassine_hwsamples/pages.py
+msgid "The preview shows what you wrote in Autograph."
+msgstr "Die Vorschau zeigt in Autograph, was du geschrieben hast."
+
+#: glassine_hwsamples/pages.py
+msgid "Write anything and the preview shows it in Autograph."
+msgstr "Schreib etwas, und die Vorschau zeigt es in Autograph."
+
+#: glassine_hwsamples/pages.py
+msgid "Write these now"
+msgstr "Jetzt schreiben"
+
+#: glassine_hwsamples/pages.py
+msgid "Every letter is yours."
+msgstr "Jeder Buchstabe ist von dir."
+
+#: glassine_hwsamples/pages.py
+msgid "Letters, German letters, digits and marks · %d still standard"
+msgstr "Buchstaben, Umlaute, Ziffern, Zeichen · %d Standard"
+
+#: glassine_hwsamples/pages.py
+msgid "Alphabet · %d of %d in your hand"
+msgstr "Alphabet · %d von %d eigene"
+
+#: glassine_hwsamples/pages.py
+msgid "Alphabet"
+msgstr "Alphabet"
+
+#: glassine_hwsamples/pages.py
+msgid "%d of %d in your hand"
+msgstr "%d/%d eigene"
+
+#: glassine_hwsamples/pages.py
+msgid "%d of %d in your hand%s"
+msgstr "%d von %d in deiner Schrift%s"
+
+#: glassine_hwsamples/pages.py
+msgid " · ä ö ü ß and their capitals"
+msgstr " · ä ö ü ß und ihre Großbuchstaben"
+
+#: glassine_hwsamples/pages.py
+msgid " · standard letters for other languages"
+msgstr " · Standardbuchstaben für andere Sprachen"
+
+#: glassine_hwsamples/pages.py
+msgid "Plain keys are in your hand; shaded ones have a sample or two, outlined ones none. Tap a key to see how you write it."
+msgstr "Weiß: von dir. Grau: ein, zwei Proben. Umrandet: keine. Tippe eine Taste an."
+
+#: glassine_hwsamples/pages.py
+msgid "Export saves Autograph’s three styles under this name in Documents › Handwriting, to keep or install elsewhere. The installed Autograph stays as it is."
+msgstr "Export speichert die drei Stile von Autograph unter diesem Namen in Dokumente › Handwriting, zum Behalten oder anderswo Installieren. Das installierte Autograph bleibt, wie es ist."
+
+#: glassine_hwsamples/pages.py
+msgid "Export Autograph as"
+msgstr "Autograph exportieren als"
+
+#: glassine_hwsamples/pages.py
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: glassine_hwsamples/pages.py
+msgid "In your hand · %d samples%s"
+msgstr "Deins · %d Proben%s"
+
+#: glassine_hwsamples/pages.py
+msgid " · %d ways you write it"
+msgstr " · %d Arten"
+
+#: glassine_hwsamples/pages.py
+msgid "Standard letter · %d of %d samples"
+msgstr "Standard · %d/%d Proben"
+
+#: glassine_hwsamples/pages.py
+msgid "Standard letter · %d samples"
+msgstr "Standard · %d Proben"
+
+#: glassine_hwsamples/pages.py
+msgid "Close"
+msgstr "Schließen"
+
+#: glassine_hwsamples/pages.py
+msgid "Versions"
+msgstr "Versionen"
+
+#: glassine_hwsamples/pages.py
+msgctxt "character tab"
+msgid "Write more"
+msgstr "Schreiben"
+
+#: glassine_hwsamples/pages.py
+msgid "Compare"
+msgstr "Vergleichen"
+
+#: glassine_hwsamples/pages.py
+msgid "What you write here counts at once. Once %s has 3 samples, the tablet learns it in the background and shows it in the preview."
+msgstr "Was du hier schreibst, zählt sofort. Sobald %s 3 Proben hat, lernt es das Tablet im Hintergrund und zeigt es in der Vorschau."
+
+#: glassine_hwsamples/pages.py
+msgid "When you close this, the tablet learns %s again in the background and the preview shows it. Autograph gets it while the tablet charges, or now with Update."
+msgstr "Wenn du das schließt, lernt das Tablet %s im Hintergrund neu, und die Vorschau zeigt es. Autograph erhält es beim Laden, oder jetzt mit Aktualisieren."
+
+#: glassine_hwsamples/pages.py
+msgid "Not in your font. Its %d sample stay in Samples."
+msgid_plural "Not in your font. Its %d samples stay in Samples."
+msgstr[0] "Nicht in deiner Schrift. %d Probe bleibt."
+msgstr[1] "Nicht in deiner Schrift. %d Proben bleiben."
+
+#: glassine_hwsamples/pages.py
+msgid "%d in 10"
+msgstr "%d von 10"
+
+#: glassine_hwsamples/pages.py
+msgid "Favourite"
+msgstr "Bevorzugt"
+
+#: glassine_hwsamples/pages.py
+msgid "Put back"
+msgstr "Zurücklegen"
+
+#: glassine_hwsamples/pages.py
+msgid "Leave out"
+msgstr "Auslassen"
+
+#: glassine_hwsamples/pages.py
+msgid "Show its samples"
+msgstr "Ihre Proben zeigen"
+
+#: glassine_hwsamples/pages.py
+msgid "Autograph uses each way you write %s about as often as you do. A favourite is used more. Leaving one out doesn’t delete it."
+msgstr "Autograph nutzt jede Art, wie du %s schreibst, etwa so oft wie du. Eine bevorzugte wird öfter genutzt. Auslassen löscht nichts."
+
+#: glassine_hwsamples/pages.py
+msgid "Counts"
+msgstr "Zählt"
+
+#: glassine_hwsamples/pages.py
+msgid "Version %s"
+msgstr "Version %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Version left out"
+msgstr "Version ausgelassen"
+
+#: glassine_hwsamples/pages.py
+msgid "Version %s, left out"
+msgstr "Version %s, ausgelassen"
+
+#: glassine_hwsamples/pages.py
+msgid "Joined to the next letter"
+msgstr "Mit nächstem verbunden"
+
+#: glassine_hwsamples/pages.py
+msgid "Joined to the next %s"
+msgstr "Mit %s danach"
+
+#: glassine_hwsamples/pages.py
+msgid "Joined to the letter before"
+msgstr "Mit vorigem verbunden"
+
+#: glassine_hwsamples/pages.py
+msgid "Joined to the %s before"
+msgstr "Mit %s davor"
+
+#: glassine_hwsamples/pages.py
+msgid "Different in size from the rest"
+msgstr "Andere Größe als der Rest"
+
+#: glassine_hwsamples/pages.py
+msgid "Word not read clearly"
+msgstr "Wort nicht klar gelesen"
+
+#: glassine_hwsamples/pages.py
+msgid "Reading its samples…"
+msgstr "Proben werden gelesen…"
+
+#: glassine_hwsamples/pages.py
+msgid "No sample has %s yet. Tap Write more to add some."
+msgstr "Noch hat keine Probe %s. Tippe auf Mehr schreiben, um welche hinzuzufügen."
+
+#: glassine_hwsamples/pages.py
+msgid "%d of %d samples count towards %s"
+msgstr "%d von %d Proben zählen für %s"
+
+#: glassine_hwsamples/pages.py
+msgid "%d can’t be used"
+msgstr "%d nicht nutzbar"
+
+#: glassine_hwsamples/pages.py
+msgid "%d left out"
+msgstr "%d ausgelassen"
+
+#: glassine_hwsamples/pages.py
+msgid "Tap a sample to see it whole: write it again, delete it, or leave it out of your font."
+msgstr "Tippe auf eine Probe, um sie ganz zu sehen: neu schreiben, löschen oder aus deiner Schrift auslassen."
+
+#: glassine_hwsamples/pages.py
+msgid "“%s” is left out of your font. It isn’t deleted. It stays in Samples and still helps the tablet read you."
+msgstr "„%s“ ist ausgelassen, nicht gelöscht. Es bleibt unter Proben und hilft beim Lesen."
+
+#: glassine_hwsamples/pages.py
+msgid "Two of the ways you write %s. Tap the one you like better."
+msgstr "Zwei Arten, wie du %s schreibst. Tippe auf die, die dir besser gefällt."
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing to compare yet: %s needs samples written in two ways."
+msgstr "Noch nichts zu vergleichen: %s braucht Proben in zwei Schreibweisen."
+
+#: glassine_hwsamples/pages.py
+msgid "%d pick for %s so far"
+msgid_plural "%d picks for %s so far"
+msgstr[0] "Bisher %d Wahl für %s"
+msgstr[1] "Bisher %d Wahlen für %s"
+
+#: glassine_hwsamples/pages.py
+msgid " · version %s"
+msgstr " · Version %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Counts for %s%s"
+msgstr "Zählt für %s%s"
+
+#: glassine_hwsamples/pages.py
+msgid "Can’t be used: %s"
+msgstr "Nicht nutzbar: %s"
+
+#: glassine_hwsamples/pages.py
+msgctxt "how a sample was written"
+msgid "careful"
+msgstr "sorgfältig"
+
+#: glassine_hwsamples/pages.py
+msgctxt "how a sample was written"
+msgid "quick"
+msgstr "schnell"
+
+#: glassine_hwsamples/pages.py
+msgid "In your font"
+msgstr "In deiner Schrift"
+
+#: glassine_hwsamples/pages.py
+msgid "Left out, not deleted. It still helps the tablet read you. Put back adds it to your font again."
+msgstr "Ausgelassen, nicht gelöscht. Sie hilft dem Tablet weiter, dich zu lesen. Zurücklegen fügt sie deiner Schrift wieder hinzu."
+
+#: glassine_hwsamples/pages.py
+msgid "This version is left out of your font. Tap Put back to use it again."
+msgstr "Diese Version ist aus deiner Schrift ausgelassen. Tippe auf Zurücklegen, um sie wieder zu nutzen."
+
+#: glassine_hwsamples/pages.py
+msgid "Write it again to make it count."
+msgstr "Schreib es noch einmal, damit es zählt."
+
+#: glassine_hwsamples/pages.py
+msgid "Leaving it out of your font doesn’t delete it. It stays in Samples and still helps the tablet read you."
+msgstr "Auslassen löscht nichts. Die Probe bleibt unter Proben und hilft dem Tablet weiter, dich zu lesen."
+
+#: glassine_hwsamples/pages.py
+msgid "Written again. The new “%s” replaces the old one."
+msgstr "Neu geschrieben. Das neue „%s“ ersetzt das alte."
+
+#: glassine_hwsamples/pages.py
+msgid "Leave out of the font"
+msgstr "Auslassen"
+
+#: glassine_hwsamples/pages.py
+msgid "The whole word “%s” is deleted for good, with all its letters: from your font, from what the tablet learned about you, and from your contribution. It’s the same as deleting it in Samples."
+msgstr "Das ganze Wort „%s“ wird endgültig gelöscht, mit allen Buchstaben: aus deiner Schrift, aus dem, was das Tablet über dich gelernt hat, und aus deinem Beitrag. Es ist dasselbe wie Löschen unter Proben."
+
+#: glassine_hwsamples/pages.py
+msgid "The whole sample “%s” is deleted for good, with all its letters: from your font, from what the tablet learned about you, and from your contribution. It’s the same as deleting it in Samples."
+msgstr "Die ganze Probe „%s“ wird endgültig gelöscht, mit allen Buchstaben: aus deiner Schrift, aus dem, was das Tablet über dich gelernt hat, und aus deinem Beitrag. Es ist dasselbe wie Löschen unter Proben."
+
+#: glassine_hwsamples/pages.py
+msgid "Version %s · left out"
+msgstr "Version %s · ausgelassen"
+
+#: glassine_hwsamples/pages.py
+msgid "Version %s · %d in 10"
+msgstr "Version %s · %d von 10"
+
+#: glassine_hwsamples/pages.py
+msgid "The samples that make this way of writing it. Tap one to see it whole: write it again, delete it, or leave it out of your font."
+msgstr "Die Proben, die diese Schreibweise ausmachen. Tippe auf eine, um sie ganz zu sehen: neu schreiben, löschen oder aus deiner Schrift auslassen."
+
+#: glassine_hwsamples/pages.py
+msgid "Write the same letter again, slowly and carefully. The old one stays until you keep this one."
+msgstr "Schreib denselben Buchstaben noch einmal, langsam und sorgfältig. Der alte bleibt, bis du diesen behältst."
+
+#: glassine_hwsamples/pages.py
+msgid "Write the same word again, slowly and carefully. The old one stays until you keep this one."
+msgstr "Schreib dasselbe Wort noch einmal, langsam und sorgfältig. Das alte bleibt, bis du dieses behältst."
+
+#: glassine_hwsamples/pages.py
+msgid "Write the same text again, slowly and carefully. The old one stays until you keep this one."
+msgstr "Schreib denselben Text noch einmal, langsam und sorgfältig. Der alte bleibt, bis du diesen behältst."
+
+#: glassine_hwsamples/pages.py
+msgid "Checking it…"
+msgstr "Wird geprüft…"
+
+#: glassine_hwsamples/pages.py
+msgid "It is checked before it is saved"
+msgstr "Vor dem Speichern wird es geprüft"
+
+#: glassine_hwsamples/pages.py
+msgid "%d more, and %s is in your hand"
+msgstr "Noch %d für dein %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Write it carefully, on its own or in a word. Until then, Autograph uses the standard %s."
+msgstr "Schreib es sorgfältig, allein oder in einem Wort. Bis dahin nutzt Autograph das Standard-%s."
+
+#: glassine_hwsamples/pages.py
+msgid "All %d written. Each counts for %s now."
+msgstr "Alle %d geschrieben. Jedes zählt jetzt für %s."
+
+#: glassine_hwsamples/pages.py
+msgid "On its own, slowly and with care."
+msgstr "Für sich allein, langsam und sorgfältig."
+
+#: glassine_hwsamples/pages.py
+msgid "In a word, slowly and with care."
+msgstr "In einem Wort, langsam und sorgfältig."
+
+#: glassine_hwsamples/pages.py
+msgid "Prompt %d of %d · each is saved as a careful sample"
+msgstr "Vorgabe %d von %d · jede zählt als sorgfältige Probe"
+
+#: glassine_hwsamples/pages.py
+msgid "First redo it, keep it, or skip it."
+msgstr "Erst neu schreiben, behalten oder überspringen."
+
+#: glassine_hwsamples/pages.py
+msgid "Turn on contributing"
+msgstr "Beitragen einschalten"
+
+#: glassine_hwsamples/pages.py
+msgid "Help the reader work for everyone"
+msgstr "Hilf, die Erkennung für alle zu verbessern"
+
+#: glassine_hwsamples/pages.py
+msgid "The handwriting reader is open source. It learns from handwriting people choose to contribute. Contributing is off unless you turn it on"
+msgstr "Die Handschrifterkennung ist quelloffen. Sie lernt aus Handschrift, die Menschen freiwillig beitragen. Beitragen ist aus, bis du es einschaltest"
+
+#: glassine_hwsamples/pages.py
+msgid ", here."
+msgstr ", und zwar hier."
+
+#: glassine_hwsamples/pages.py
+msgid "Contributing is off"
+msgstr "Beitragen ist aus"
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing is copied for contributing. Your samples stay in your session."
+msgstr "Zum Beitragen wird nichts kopiert. Deine Proben bleiben in der Sitzung."
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing is copied for contributing. Your samples stay yours."
+msgstr "Zum Beitragen wird nichts kopiert. Deine Proben bleiben deine."
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing is sent automatically. When you choose, your contribution is saved as one file in this tablet’s Documents, and the owner sends it to the project."
+msgstr "Nichts wird automatisch gesendet. Wenn du dich entscheidest, wird dein Beitrag als eine Datei in den Dokumenten dieses Tablets gespeichert, und der Besitzer schickt sie an das Projekt."
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing is sent automatically. When you choose, the app saves your contribution as one file in your Documents, and you send it yourself."
+msgstr "Nichts wird automatisch gesendet. Wenn du dich entscheidest, speichert die App deinen Beitrag als eine Datei in deinen Dokumenten, und du schickst sie selbst."
+
+#: glassine_hwsamples/pages.py
+msgid ". Look at one, delete or export them."
+msgstr ". Eine ansehen, löschen oder exportieren."
+
+#: glassine_hwsamples/pages.py
+msgid "Turn on…"
+msgstr "Einschalten…"
+
+#: glassine_hwsamples/pages.py
+msgid "Thank you for contributing"
+msgstr "Danke für deinen Beitrag"
+
+#: glassine_hwsamples/pages.py
+msgid "Every sample you save for a prompt the app shows is added. You can add earlier samples below."
+msgstr "Jede Probe, die du für eine Vorgabe der App speicherst, kommt dazu. Frühere Proben kannst du unten hinzufügen."
+
+#: glassine_hwsamples/pages.py
+msgid "Saved as %s, for %s"
+msgstr "%s, für %s gespeichert"
+
+#: glassine_hwsamples/pages.py
+msgid "Saved as %s"
+msgstr "Als %s gespeichert"
+
+#: glassine_hwsamples/pages.py
+msgid "In Documents › %s, next to the owner’s. Your next contribution starts empty, with the same licence and number."
+msgstr "In Dokumente › %s, neben denen des Besitzers. Dein nächster Beitrag beginnt leer, mit derselben Lizenz und Nummer."
+
+#: glassine_hwsamples/pages.py
+msgid "In Documents › %s. Send it to the project when you like."
+msgstr "In Dokumente › %s. Schick sie an das Projekt, wann du willst."
+
+#: glassine_hwsamples/pages.py
+msgid "%s (%s). New samples are added as you write"
+msgstr "%s (%s). Neue Proben kommen beim Schreiben dazu"
+
+#: glassine_hwsamples/pages.py
+msgid "; Finish saves them."
+msgstr "; Fertig speichert sie."
+
+#: glassine_hwsamples/pages.py
+msgid "Contributing is on"
+msgstr "Beitragen ist an"
+
+#: glassine_hwsamples/pages.py
+msgid "sample"
+msgid_plural "samples"
+msgstr[0] "Probe"
+msgstr[1] "Proben"
+
+#: glassine_hwsamples/pages.py
+msgid "Erase contribution"
+msgstr "Beitrag löschen"
+
+#: glassine_hwsamples/pages.py
+msgid "Turn off"
+msgstr "Ausschalten"
+
+#: glassine_hwsamples/pages.py
+msgid "Save as a file"
+msgstr "Als Datei speichern"
+
+#: glassine_hwsamples/pages.py
+msgid "%d. Look at, delete or export them."
+msgstr "%d. Ansehen, löschen oder exportieren."
+
+#: glassine_hwsamples/pages.py
+msgid "Add earlier samples"
+msgstr "Ältere hinzufügen"
+
+#: glassine_hwsamples/pages.py
+msgid "%d sample written before contributing is not in it. Look through them, if you like."
+msgid_plural "%d samples written before contributing are not in it. Look through them, if you like."
+msgstr[0] "%d vor dem Beitragen geschriebene Probe ist nicht darin. Sieh sie dir an, wenn du magst."
+msgstr[1] "%d vor dem Beitragen geschriebene Proben sind nicht darin. Sieh sie dir an, wenn du magst."
+
+#: glassine_hwsamples/pages.py
+msgid "Your contributions carry this number instead of your name. It says nothing about you."
+msgstr "Deine Beiträge tragen diese Nummer statt deines Namens. Sie sagt nichts über dich."
+
+#: glassine_hwsamples/pages.py glassine_hwsamples/ui.py
+msgid "Get a new one"
+msgstr "Neue holen"
+
+#: glassine_hwsamples/pages.py
+msgid "Your contributor number"
+msgstr "Deine Beitragsnummer"
+
+#: glassine_hwsamples/pages.py
+msgid "Add your earlier samples too?"
+msgstr "Auch frühere Proben hinzufügen?"
+
+#: glassine_hwsamples/pages.py
+msgid "You have already written %d sample for the app’s prompts. Tap any you want to leave out. If you choose Not now, none are added. You can come back here later."
+msgid_plural "You have already written %d samples for the app’s prompts. Tap any you want to leave out. If you choose Not now, none are added. You can come back here later."
+msgstr[0] "Du hast schon %d Probe für die Vorgaben der App geschrieben. Tippe an, was du auslassen willst. Wählst du Nicht jetzt, kommt keine dazu. Du kannst später hierher zurückkehren."
+msgstr[1] "Du hast schon %d Proben für die Vorgaben der App geschrieben. Tippe an, was du auslassen willst. Wählst du Nicht jetzt, kommt keine dazu. Du kannst später hierher zurückkehren."
+
+#: glassine_hwsamples/pages.py
+msgid "%d of %d to add"
+msgstr "%d von %d hinzufügen"
+
+#: glassine_hwsamples/pages.py
+msgid "Only samples written for the app’s prompts are listed here. Words from your own list and everyday writing can only be added one at a time in Samples."
+msgstr "Hier stehen nur Proben, die für die Vorgaben der App geschrieben wurden. Wörter aus deiner eigenen Liste und alltägliche Schrift lassen sich nur einzeln unter Proben hinzufügen."
+
+#: glassine_hwsamples/pages.py
+msgid "Add none"
+msgstr "Keine hinzufügen"
+
+#: glassine_hwsamples/pages.py
+msgid "Add %d sample"
+msgid_plural "Add %d samples"
+msgstr[0] "%d Probe hinzufügen"
+msgstr[1] "%d Proben hinzufügen"
+
+#: glassine_hwsamples/pages.py
+msgid "Kept apart"
+msgstr "Getrennt aufbewahrt"
+
+#: glassine_hwsamples/pages.py
+msgid "Their samples never mix with yours or anyone else’s, and the tablet does not learn from them."
+msgstr "Ihre Proben vermischen sich nie mit deinen oder denen anderer, und das Tablet lernt nicht aus ihnen."
+
+#: glassine_hwsamples/pages.py
+msgid "Contributing is their choice"
+msgstr "Beitragen ist ihre Entscheidung"
+
+#: glassine_hwsamples/pages.py
+msgid "Only the writer can turn it on, in their own session."
+msgstr "Nur die schreibende Person kann es einschalten, in ihrer eigenen Sitzung."
+
+#: glassine_hwsamples/pages.py
+msgid "The name stays on this tablet"
+msgstr "Name bleibt auf dem Tablet"
+
+#: glassine_hwsamples/pages.py
+msgid "It only appears in this list, never in a sample, export or contribution."
+msgstr "Er erscheint nur in dieser Liste, nie in einer Probe, einem Export oder Beitrag."
+
+#: glassine_hwsamples/pages.py
+msgid "No password"
+msgstr "Kein Passwort"
+
+#: glassine_hwsamples/pages.py
+msgid "Anyone holding the tablet can open any writer’s session. Finish, in their session, returns to yours."
+msgstr "Wer das Tablet hat, kann jede Sitzung öffnen. Fertig in ihrer Sitzung führt zurück zu deiner."
+
+#: glassine_hwsamples/pages.py
+msgid "No samples yet"
+msgstr "Noch keine Proben"
+
+#: glassine_hwsamples/pages.py
+msgid " · contributing"
+msgstr " · trägt bei"
+
+#: glassine_hwsamples/pages.py
+msgid "Other writers"
+msgstr "Weitere Schreibende"
+
+#: glassine_hwsamples/pages.py
+msgid "other writers"
+msgstr "weitere Schreibende"
+
+#: glassine_hwsamples/pages.py
+msgid "Let family or friends write here too. Each person has their own samples and contribution, separate from yours."
+msgstr "Lass hier auch Familie oder Freunde schreiben. Jede Person hat ihre eigenen Proben und Beiträge, getrennt von deinen."
+
+#: glassine_hwsamples/pages.py
+msgid "Writers"
+msgstr "Schreibende"
+
+#: glassine_hwsamples/pages.py
+msgid "%d besides you"
+msgstr "%d außer dir"
+
+#: glassine_hwsamples/pages.py
+msgid "Add a writer whenever someone wants to write here."
+msgstr "Füge jemanden hinzu, wenn jemand hier schreiben möchte."
+
+#: glassine_hwsamples/pages.py
+msgid "No other writers yet"
+msgstr "Noch niemand sonst"
+
+#: glassine_hwsamples/pages.py
+msgid "and %d more"
+msgstr "und %d weitere"
+
+#: glassine_hwsamples/pages.py
+msgid "Add a writer"
+msgstr "Person hinzufügen"
+
+#: glassine_hwsamples/pages.py
+msgid "Back to your writing"
+msgstr "Zurück zu deinem Schreiben"
+
+#: glassine_hwsamples/pages.py
+msgid "There’s already a writer called “%s”. Pick another name."
+msgstr "Es gibt schon eine Person namens „%s“. Wähle einen anderen Namen."
+
+#: glassine_hwsamples/pages.py
+msgid "That’s more than 40 characters. Pick a shorter name."
+msgstr "Das sind mehr als 40 Zeichen. Wähle einen kürzeren Namen."
+
+#: glassine_hwsamples/pages.py
+msgid "Only the name changes. Their samples, contribution and number stay the same."
+msgstr "Nur der Name ändert sich. Proben, Beitrag und Nummer bleiben."
+
+#: glassine_hwsamples/pages.py
+msgid "1 to 40 characters. It only appears in this list, never in a sample, export or contribution."
+msgstr "1 bis 40 Zeichen. Er erscheint nur in dieser Liste, nie in einer Probe, einem Export oder Beitrag."
+
+#: glassine_hwsamples/pages.py
+msgid "A new writer"
+msgstr "Neue Person"
+
+#: glassine_hwsamples/pages.py
+msgid "Rename %s"
+msgstr "%s umbenennen"
+
+#: glassine_hwsamples/pages.py
+msgid "Private"
+msgstr "Privat"
+
+#: glassine_hwsamples/pages.py
+msgid "Use this name"
+msgstr "Diesen Namen nehmen"
+
+#: glassine_hwsamples/pages.py
+msgid "Add writer"
+msgstr "Person hinzufügen"
+
+#: glassine_hwsamples/pages.py
+msgid "The keyboard opens here as it does for a password:"
+msgstr "Die Tastatur öffnet hier wie bei einem Passwort:"
+
+#: glassine_hwsamples/pages.py
+msgid "it gives no suggestions and learns nothing from what you type."
+msgstr "Sie macht keine Vorschläge und lernt nichts aus deinen Eingaben."
+
+#: glassine_hwsamples/pages.py
+msgid "Their %d sample"
+msgid_plural "Their %d samples"
+msgstr[0] "Die %d Probe dieser Person"
+msgstr[1] "Die %d Proben dieser Person"
+
+#: glassine_hwsamples/pages.py
+msgid "Their samples (none yet)"
+msgstr "Proben dieser Person (noch keine)"
+
+#: glassine_hwsamples/pages.py
+msgid "Their contribution is not saved as a file yet: %s"
+msgstr "Ihr Beitrag ist noch nicht als Datei gespeichert: %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Their contributor number"
+msgstr "Ihre Beitragsnummer"
+
+#: glassine_hwsamples/pages.py
+msgid "How far they are through the prompts"
+msgstr "Wie weit sie mit den Vorgaben ist"
+
+#: glassine_hwsamples/pages.py
+msgid "The %d contribution file already saved for them in Documents › %s"
+msgid_plural "The %d contribution files already saved for them in Documents › %s"
+msgstr[0] "Die %d Beitragsdatei, die schon für sie in Dokumente › %s liegt"
+msgstr[1] "Die %d Beitragsdateien, die schon für sie in Dokumente › %s liegen"
+
+#: glassine_hwsamples/pages.py
+msgid "Your own samples, and every other writer’s"
+msgstr "Deine eigenen Proben und die aller anderen Schreibenden"
+
+#: glassine_hwsamples/pages.py
+msgid "Contribution files saved earlier, in Documents › %s"
+msgstr "Früher gespeicherte Beitragsdateien, in Dokumente › %s"
+
+#: glassine_hwsamples/pages.py
+msgid "Saved %s for %s in Documents › %s."
+msgstr "%s für %s in Dokumente › %s gespeichert."
+
+#: glassine_hwsamples/pages.py
+msgid "Save their contribution first"
+msgstr "Zuerst den Beitrag speichern"
+
+#: glassine_hwsamples/pages.py
+msgid "Remove %s?"
+msgstr "%s entfernen?"
+
+#: glassine_hwsamples/pages.py
+msgid "Goes for good"
+msgstr "Endgültig weg"
+
+#: glassine_hwsamples/pages.py
+msgid "Stays as it is"
+msgstr "Bleibt, wie es ist"
+
+#: glassine_hwsamples/pages.py
+msgid "Saving what %s wrote…"
+msgstr "Wird gespeichert, was %s geschrieben hat…"
+
+#: glassine_hwsamples/pages.py
+msgid "Their contribution couldn’t be saved: %s. %s stays for next time."
+msgstr "Ihr Beitrag konnte nicht gespeichert werden: %s. %s bleibt fürs nächste Mal."
+
+#: glassine_hwsamples/pages.py
+msgid "Saved %s for %s in Documents › %s. %s stays for next time."
+msgstr "%s für %s in Dokumente › %s gespeichert. %s bleibt fürs nächste Mal."
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing to save. "
+msgstr "Nichts zu speichern. "
+
+#: glassine_hwsamples/pages.py
+msgid "Nothing to save: %s isn’t contributing. "
+msgstr "Nichts zu speichern: %s trägt nicht bei. "
+
+#: glassine_hwsamples/pages.py
+msgid "Their %d sample is saved for next time."
+msgid_plural "Their %d samples are saved for next time."
+msgstr[0] "Ihre %d Probe ist fürs nächste Mal gespeichert."
+msgstr[1] "Ihre %d Proben sind fürs nächste Mal gespeichert."
+
+#: glassine_hwsamples/pages.py
+msgid "OK"
+msgstr "OK"
+
+#: glassine_hwsamples/pages.py
+msgid "%s has finished"
+msgstr "%s ist fertig"
+
+#: glassine_hwsamples/pages.py
+msgid "Loading…"
+msgstr "Wird geladen…"
+
+#: glassine_hwsamples/spot.py
+msgid "Characters"
+msgstr "Zeichen"
+
+#: glassine_hwsamples/spot.py
+msgid "made for a newer version of this app"
+msgstr "für eine neuere Version dieser App gemacht"
+
+#: glassine_hwsamples/spot.py
+msgid "it can't be read, or is not complete"
+msgstr "nicht lesbar oder unvollständig"
+
+#: glassine_hwsamples/spot.py
+msgid "it doesn't say which of your samples were held back"
+msgstr "es sagt nicht, welche deiner Proben zurückgehalten wurden"
+
+#: glassine_hwsamples/spot.py
+msgid "only %d usable pair, at least %d are needed"
+msgid_plural "only %d usable pairs, at least %d are needed"
+msgstr[0] "nur %d nutzbares Paar, mindestens %d sind nötig"
+msgstr[1] "nur %d nutzbare Paare, mindestens %d sind nötig"
+
+#: glassine_hwsamples/spot.py
+msgid " (%d skipped: not drawable, or the same ink twice)"
+msgstr " (%d übersprungen: nicht zeichenbar oder dieselbe Tinte doppelt)"
+
+#: glassine_hwsamples/spot.py
+msgid "under %d"
+msgstr "unter %d"
+
+#: glassine_hwsamples/tokens.py
+msgid "ready"
+msgstr "fertig"
+
+#: glassine_hwsamples/tokens.py
+msgid "write this"
+msgstr "schreib das"
+
+#: glassine_hwsamples/tokens.py
+msgid "All set"
+msgstr "Alles bereit"
+
+#: glassine_hwsamples/tokens.py
+msgid "Write this"
+msgstr "Schreib das"
+
+#: glassine_hwsamples/ui.py
+msgid "Something went wrong: %s"
+msgstr "Etwas ist schiefgegangen: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "This one couldn’t be saved. Try again."
+msgstr "Das konnte nicht gespeichert werden. Versuch es noch einmal."
+
+#: glassine_hwsamples/ui.py
+msgid "Couldn’t read it: %s"
+msgstr "Konnte es nicht lesen: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "The generator couldn’t be started."
+msgstr "Der Generator ließ sich nicht starten."
+
+#: glassine_hwsamples/ui.py
+msgid "Saved in Documents › %s."
+msgstr "In Dokumente › %s gespeichert."
+
+#: glassine_hwsamples/ui.py
+msgid "It couldn’t be saved: %s"
+msgstr "Es konnte nicht gespeichert werden: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "%s was removed."
+msgstr "%s wurde entfernt."
+
+#: glassine_hwsamples/ui.py
+msgid "Keep, skip or redo the sample above first."
+msgstr "Behalte, überspringe oder wiederhole zuerst die Probe oben."
+
+#: glassine_hwsamples/ui.py
+msgid "They are deleted from this tablet for good. Your contribution keeps its copies until you erase it in Contribute."
+msgstr "Sie werden endgültig von diesem Tablet gelöscht. Dein Beitrag behält seine Kopien, bis du ihn unter Beitragen löschst."
+
+#: glassine_hwsamples/ui.py
+msgid " What the tablet already learned from them stays until it learns again. Other writers’ samples are not touched."
+msgstr " Was das Tablet schon aus ihnen gelernt hat, bleibt, bis es neu lernt. Die Proben anderer Schreibender bleiben unberührt."
+
+#: glassine_hwsamples/ui.py
+msgid " Your answers in Which one did you write? go too; pair sets are kept."
+msgstr " Deine Antworten in Welches hast du geschrieben? gehen mit; Paarsätze bleiben."
+
+#: glassine_hwsamples/ui.py
+msgid "Erase all %d samples?"
+msgstr "Alle %d Proben löschen?"
+
+#: glassine_hwsamples/ui.py
+msgid "%d samples erased."
+msgstr "%d Proben gelöscht."
+
+#: glassine_hwsamples/ui.py
+msgid "Saved in Documents › Handwriting as "
+msgstr "In Dokumente › Handwriting gespeichert als "
+
+#: glassine_hwsamples/ui.py
+msgid "No saved samples in Documents › Handwriting."
+msgstr "Keine gespeicherten Proben in Dokumente › Handwriting."
+
+#: glassine_hwsamples/ui.py
+msgid "%d samples added from %s"
+msgstr "%d Proben aus %s hinzugefügt"
+
+#: glassine_hwsamples/ui.py
+msgid "Added to your contribution."
+msgstr "Zu deinem Beitrag hinzugefügt."
+
+#: glassine_hwsamples/ui.py
+msgid "Go back to the earlier version?"
+msgstr "Zur früheren Version zurück?"
+
+#: glassine_hwsamples/ui.py
+msgid "The tablet goes back to what it knew before it last learned. What it learned last is dropped."
+msgstr "Das Tablet kehrt zu dem zurück, was es vor dem letzten Lernen wusste. Das zuletzt Gelernte wird verworfen."
+
+#: glassine_hwsamples/ui.py
+msgid "Use it"
+msgstr "Verwenden"
+
+#: glassine_hwsamples/ui.py
+msgid "Your letters couldn’t be read: %s"
+msgstr "Deine Buchstaben konnten nicht gelesen werden: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "Your letters couldn’t be learned: %s"
+msgstr "Deine Buchstaben konnten nicht gelernt werden: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "The font couldn’t be made: %s"
+msgstr "Die Schrift konnte nicht erstellt werden: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "%s is updated, version %d. Apps that use it show the new letters."
+msgstr "%s ist aktualisiert, Version %d. Apps, die es nutzen, zeigen die neuen Buchstaben."
+
+#: glassine_hwsamples/ui.py
+msgid "Saved in Documents › Handwriting as %s, in all three styles."
+msgstr "In Dokumente › Handwriting als %s gespeichert, in allen drei Stilen."
+
+#: glassine_hwsamples/ui.py
+msgid "Autograph couldn’t be exported."
+msgstr "Autograph ließ sich nicht exportieren."
+
+#: glassine_hwsamples/ui.py
+msgid "Its samples couldn’t be read: %s"
+msgstr "Die Proben konnten nicht gelesen werden: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "%s couldn’t be learned again: %s"
+msgstr "%s konnte nicht neu gelernt werden: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "Something went wrong: %s. The old one is unchanged."
+msgstr "Etwas ist schiefgegangen: %s. Das alte bleibt unverändert."
+
+#: glassine_hwsamples/ui.py
+msgid "Not saved: learning is off. The old one is unchanged."
+msgstr "Nicht gespeichert: Lernen ist aus. Das alte bleibt unverändert."
+
+#: glassine_hwsamples/ui.py
+msgid "Not saved. The old one is unchanged."
+msgstr "Nicht gespeichert. Das alte bleibt unverändert."
+
+#: glassine_hwsamples/ui.py
+msgid "Couldn’t neaten it: %s"
+msgstr "Konnte es nicht glätten: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "Couldn’t keep that answer: %s"
+msgstr "Konnte die Antwort nicht behalten: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "Couldn’t save the counts: %s"
+msgstr "Konnte die Zählwerte nicht speichern: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "Erase these answers?"
+msgstr "Diese Antworten löschen?"
+
+#: glassine_hwsamples/ui.py
+msgid "The answers to this pair set are deleted from this tablet. The pair set itself stays."
+msgstr "Die Antworten zu diesem Paarsatz werden von diesem Tablet gelöscht. Der Paarsatz selbst bleibt."
+
+#: glassine_hwsamples/ui.py
+msgid "Erase answers"
+msgstr "Antworten löschen"
+
+#: glassine_hwsamples/ui.py
+msgid "The answers to this pair set are erased."
+msgstr "Die Antworten zu diesem Paarsatz sind gelöscht."
+
+#: glassine_hwsamples/ui.py
+msgid "The generated lines couldn’t be read: %s"
+msgstr "Die generierten Zeilen konnten nicht gelesen werden: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "The run couldn’t start: %s"
+msgstr "Der Lauf konnte nicht starten: %s"
+
+#: glassine_hwsamples/ui.py
+msgid "The run ended with an error."
+msgstr "Der Lauf endete mit einem Fehler."
+
+#: glassine_hwsamples/ui.py
+msgid "%d earlier samples added to your contribution."
+msgstr "%d frühere Proben zu deinem Beitrag hinzugefügt."
+
+#: glassine_hwsamples/ui.py
+msgid "Get a new contributor number?"
+msgstr "Neue Beitragsnummer holen?"
+
+#: glassine_hwsamples/ui.py
+msgid "Your next contributions will count as another writer’s. The ones you already sent keep the old number."
+msgstr "Deine nächsten Beiträge zählen als die einer anderen Person. Die schon geschickten behalten die alte Nummer."
+
+#: glassine_hwsamples/ui.py
+msgid "Erase your contribution?"
+msgstr "Deinen Beitrag löschen?"
+
+#: glassine_hwsamples/ui.py
+msgid "Your contribution copy is deleted. Your own samples stay."
+msgstr "Die Kopie deines Beitrags wird gelöscht. Deine eigenen Proben bleiben."
+
+#: glassine_hwsamples/ui.py
+msgid "Erase"
+msgstr "Löschen"
+
+#: glassine_hwsamples/warm.py
+msgid "two"
+msgstr "zwei"
+
+#: glassine_hwsamples/warm.py
+msgid "three"
+msgstr "drei"
+
+#: glassine_hwsamples/warm.py
+msgid "four"
+msgstr "vier"
+
+#: glassine_hwsamples/warm.py
+msgid "five"
+msgstr "fünf"
+
+#: glassine_hwsamples/warm.py
+msgid "six"
+msgstr "sechs"
+
+#: glassine_hwsamples/warm.py
+msgid "seven"
+msgstr "sieben"
+
+#: glassine_hwsamples/warm.py
+msgid "eight"
+msgstr "acht"
+
+#: glassine_hwsamples/warm.py
+msgid "nine"
+msgstr "neun"
+
+#: glassine_hwsamples/warm.py
+msgid "ten"
+msgstr "zehn"
+
+#: glassine_hwsamples/warm.py
+msgid "eleven"
+msgstr "elf"
+
+#: glassine_hwsamples/warm.py
+msgid "twelve"
+msgstr "zwölf"
+
+#: glassine_hwsamples/warm.py
+msgid "thirteen"
+msgstr "dreizehn"
+
+#: glassine_hwsamples/warm.py
+msgid "fourteen"
+msgstr "vierzehn"
+
+#: glassine_hwsamples/warm.py
+msgid "fifteen"
+msgstr "fünfzehn"
+
+#: glassine_hwsamples/warm.py
+msgid "sixteen"
+msgstr "sechzehn"
+
+#: glassine_hwsamples/warm.py
+msgid "seventeen"
+msgstr "siebzehn"
+
+#: glassine_hwsamples/warm.py
+msgid "eighteen"
+msgstr "achtzehn"
+
+#: glassine_hwsamples/warm.py
+msgid "nineteen"
+msgstr "neunzehn"
+
+#: glassine_hwsamples/warm.py
+msgid "twenty"
+msgstr "zwanzig"
+
+#: glassine_hwsamples/warm.py
+msgid "twenty-one"
+msgstr "einundzwanzig"
+
+#: glassine_hwsamples/warm.py
+msgid "twenty-two"
+msgstr "zweiundzwanzig"
+
+#: glassine_hwsamples/warm.py
+msgid "twenty-three"
+msgstr "dreiundzwanzig"
+
+#: glassine_hwsamples/warm.py
+msgid "twenty-four"
+msgstr "vierundzwanzig"
+
+#: glassine_hwsamples/warm.py
+msgid "twenty-five"
+msgstr "fünfundzwanzig"
+
+#: glassine_hwsamples/warm.py
+msgid "Good morning. Write whenever you like."
+msgstr "Guten Morgen. Schreib, wann immer du magst."
+
+#: glassine_hwsamples/warm.py
+msgid "Good morning. There is no hurry."
+msgstr "Guten Morgen. Nichts eilt."
+
+#: glassine_hwsamples/warm.py
+msgid "Hello again. Write whenever you like."
+msgstr "Wieder da. Schreib, wann immer du magst."
+
+#: glassine_hwsamples/warm.py
+msgid "Welcome back. Write now or later."
+msgstr "Willkommen zurück. Schreib jetzt oder später."
+
+#: glassine_hwsamples/warm.py
+msgid "Good evening. Write something if you like."
+msgstr "Guten Abend. Schreib etwas, wenn du magst."
+
+#: glassine_hwsamples/warm.py
+msgid "Good evening. Write something."
+msgstr "Guten Abend. Schreib etwas."
+
+#: glassine_hwsamples/warm.py
+msgid "Hello. Write whatever you like."
+msgstr "Hallo. Schreib, was du magst."
+
+#: glassine_hwsamples/warm.py
+msgid "Hello. Write at your own pace."
+msgstr "Hallo. Schreib in deinem Tempo."
+
+#: glassine_hwsamples/warm.py
+msgid "Good morning, and welcome back."
+msgstr "Guten Morgen und willkommen zurück."
+
+#: glassine_hwsamples/warm.py
+msgid "Good morning. Everything is where you left it."
+msgstr "Guten Morgen. Alles ist, wo du es gelassen hast."
+
+#: glassine_hwsamples/warm.py
+msgid "Welcome back."
+msgstr "Willkommen zurück."
+
+#: glassine_hwsamples/warm.py
+msgid "Hello, and welcome back."
+msgstr "Hallo und willkommen zurück."
+
+#: glassine_hwsamples/warm.py
+msgid "Good evening, and welcome back."
+msgstr "Guten Abend und willkommen zurück."
+
+#: glassine_hwsamples/warm.py
+msgid "Welcome back. Nothing is due."
+msgstr "Willkommen zurück. Nichts ist fällig."
+
+#: glassine_hwsamples/warm.py
+msgid "Welcome back. Write something tonight."
+msgstr "Willkommen zurück. Schreib heute Abend etwas."
+
+#: glassine_hwsamples/warm.py
+msgid "Hello again. Write something."
+msgstr "Wieder da. Schreib etwas."
+
+#: glassine_hwsamples/warm.py
+msgid "Good morning, and welcome back. It has been a while."
+msgstr "Guten Morgen und willkommen zurück. Es ist eine Weile her."
+
+#: glassine_hwsamples/warm.py
+msgid "Good morning. Everything is still here."
+msgstr "Guten Morgen. Alles ist noch da."
+
+#: glassine_hwsamples/warm.py
+msgid "Welcome back. It has been a while."
+msgstr "Willkommen zurück. Es ist eine Weile her."
+
+#: glassine_hwsamples/warm.py
+msgid "Hello. Everything is where you left it."
+msgstr "Hallo. Alles ist, wo du es gelassen hast."
+
+#: glassine_hwsamples/warm.py
+msgid "Good evening, and welcome back. It has been a while."
+msgstr "Guten Abend und willkommen zurück. Es ist eine Weile her."
+
+#: glassine_hwsamples/warm.py
+msgid "Welcome back. Nothing is waiting on you."
+msgstr "Willkommen zurück. Nichts wartet auf dich."
+
+#: glassine_hwsamples/warm.py
+msgid "Hello again."
+msgstr "Wieder da."
+
+#: glassine_hwsamples/warm.py
+msgid "Welcome. Write a little, whenever you like."
+msgstr "Willkommen. Schreib ein wenig, wann immer du magst."
+
+#: glassine_hwsamples/warm.py
+msgid "Welcome. Pick up the pen when you like."
+msgstr "Willkommen. Nimm den Stift, wann du magst."
+
+#: glassine_hwsamples/warm.py
+msgid "Welcome. Write whatever you like."
+msgstr "Willkommen. Schreib, was du magst."
+
+#: glassine_hwsamples/warm.py
+msgid "Hello. Write whenever you are ready."
+msgstr "Hallo. Schreib, sobald du bereit bist."
+
+#: glassine_hwsamples/warm.py
+msgid "Neaten a few lines?"
+msgstr "Ein paar Zeilen glätten?"
+
+#: glassine_hwsamples/warm.py
+msgid "Write anything and see it neatened, still in your hand."
+msgstr "Schreib etwas und sieh es geglättet, noch in deiner Schrift."
+
+#: glassine_hwsamples/warm.py
+msgid "Want to write a few lines?"
+msgstr "Magst du ein paar Zeilen schreiben?"
+
+#: glassine_hwsamples/warm.py
+msgid "A line of verse, a tongue twister or a blank page."
+msgstr "Eine Verszeile, ein Zungenbrecher oder ein leeres Blatt."
+
+#: glassine_hwsamples/warm.py
+msgid "See some words in your hand?"
+msgstr "Ein paar Wörter in deiner Schrift sehen?"
+
+#: glassine_hwsamples/warm.py
+msgid "Write anything and see it in your hand. You can fix what it got wrong."
+msgstr "Schreib etwas und sieh es in deiner Schrift. Was falsch gelesen wurde, kannst du verbessern."
+
+#: glassine_hwsamples/warm.py
+msgid "Which of your letters looks better?"
+msgstr "Welcher deiner Buchstaben sieht besser aus?"
+
+#: glassine_hwsamples/warm.py
+msgid "Two of yours side by side. Tap the one you like."
+msgstr "Zwei von deinen nebeneinander. Tippe auf den, der dir gefällt."
+
+#: glassine_hwsamples/warm.py
+msgid "You haven’t written {chars} much. Want to write {them} now?"
+msgstr "{chars} hast du noch selten geschrieben. Magst du {them} jetzt schreiben?"
+
+#: glassine_hwsamples/warm.py
+msgid "A few slow ones are enough. The tablet reads you better after."
+msgstr "Ein paar langsame genügen. Danach liest das Tablet dich besser."
+
+#: glassine_hwsamples/warm.py
+msgid "Original"
+msgstr "Original"
+
+#: glassine_hwsamples/warm.py
+msgid "Redraw in my hand"
+msgstr "Meine Schrift"
+
+#: glassine_hwsamples/warm.py
+msgid "Generator"
+msgstr "Generator"
+
+#: glassine_hwsamples/warm.py
+msgid "The generator opens when it is installed and you have written enough prompts."
+msgstr "Der Generator wird frei, wenn er installiert ist und du genug Vorgaben geschrieben hast."
+
+#: glassine_hwsamples/warm.py
+msgid "Starting the generator…"
+msgstr "Der Generator startet…"
+
+#: glassine_hwsamples/warm.py
+msgid "The generator couldn’t be checked. Tap Generator to try again."
+msgstr "Der Generator ließ sich nicht prüfen. Tippe auf Generator, um es erneut zu versuchen."
+
+#: glassine_hwsamples/warm.py
+msgid "Loading your letters…"
+msgstr "Deine Buchstaben werden geladen…"
+
+#: glassine_hwsamples/warm.py
+msgid "Neat, or in your own hand"
+msgstr "Sauber oder in deiner eigenen Schrift"
+
+#: glassine_hwsamples/warm.py
+msgid "Write anything and see it neatened."
+msgstr "Schreib etwas und sieh es geglättet."
+
+#: glassine_hwsamples/warm.py
+msgid "Your alphabet, letter by letter"
+msgstr "Dein Alphabet, Buchstabe für Buchstabe"
+
+#: glassine_hwsamples/warm.py
+msgid "Your letters, once you have written them."
+msgstr "Deine Buchstaben, sobald du sie geschrieben hast."
+
+#: glassine_hwsamples/warm.py
+msgid "What you write stays on this tablet. Nothing leaves it unless you contribute."
+msgstr "Was du schreibst, bleibt auf diesem Tablet. Nichts verlässt es, außer du trägst bei."
+
+#: glassine_hwsamples/warm.py
+msgid "What you write helps this tablet read you and write like you. You can delete it in the workshop."
+msgstr "Was du schreibst, hilft diesem Tablet, dich zu lesen und wie du zu schreiben. Du kannst es in der Werkstatt löschen."
+
+#: glassine_hwsamples/warm.py
+msgid "Nothing you write is saved right now. You can still write and neaten."
+msgstr "Gerade wird nichts von dem gespeichert, was du schreibst. Du kannst trotzdem schreiben und glätten."
+
+#: glassine_hwsamples/warm.py
+msgid "Nothing you write is saved right now, so your letters are not kept. They stay on this page only while you write."
+msgstr "Gerade wird nichts von dem gespeichert, was du schreibst, darum werden deine Buchstaben nicht behalten. Sie bleiben nur auf dieser Seite, während du schreibst."
+
+#: glassine_hwsamples/warm.py
+msgid "Three times each, as you always write"
+msgstr "Je dreimal, so wie du immer schreibst"
+
+#: glassine_hwsamples/warm.py
+msgid "Faint letters still need writing"
+msgstr "Blasse Buchstaben müssen noch geschrieben werden"
+
+#: glassine_hwsamples/warm.py
+msgid "Your whole alphabet"
+msgstr "Dein ganzes Alphabet"
+
+#: glassine_hwsamples/warm.py
+msgid "Tap a letter to write it, or to write it again."
+msgstr "Tippe auf einen Buchstaben, um ihn zu schreiben oder neu zu schreiben."
+
+#: glassine_hwsamples/warm.py
+msgid "Tap a letter to write it again."
+msgstr "Tippe auf einen Buchstaben, um ihn neu zu schreiben."
+
+#: glassine_hwsamples/warm.py
+msgid "You have written the whole alphabet. “Redraw in my hand” and the prompts are now open."
+msgstr "Du hast das ganze Alphabet geschrieben. „Meine Schrift“ und die Vorgaben sind jetzt frei."
+
+#: glassine_hwsamples/warm.py
+msgid "It now misreads {gain} less often."
+msgstr "Jetzt liest es {gain} seltener falsch."
+
+#: glassine_hwsamples/warm.py
+msgid "Your font now has your new letters."
+msgstr "Deine Schrift hat jetzt deine neuen Buchstaben."
+
+#: glassine_hwsamples/warm.py
+msgid "Your font now uses the versions you picked."
+msgstr "Deine Schrift nutzt jetzt die Versionen, die du gewählt hast."
+
+#: glassine_hwsamples/warm.py
+msgid "Your font now has your new letters and the versions you picked."
+msgstr "Deine Schrift hat jetzt deine neuen Buchstaben und die Versionen, die du gewählt hast."
+
+#: glassine_hwsamples/warm.py
+msgid "Nothing is learned (learning is off)."
+msgstr "Es wird nichts gelernt (Lernen ist aus)."
+
+#: glassine_hwsamples/warm.py
+msgid "Nothing written yet."
+msgstr "Noch nichts geschrieben."
+
+#: glassine_hwsamples/warm.py
+msgid "Keeps %d word."
+msgid_plural "Keeps %d words."
+msgstr[0] "Behält %d Wort."
+msgstr[1] "Behält %d Wörter."
+
+#: glassine_hwsamples/warm.py
+msgid "Learns %d word."
+msgid_plural "Learns %d words."
+msgstr[0] "Lernt %d Wort."
+msgstr[1] "Lernt %d Wörter."
+
+#: glassine_hwsamples/warm.py
+msgid "Nothing to keep yet."
+msgstr "Noch nichts zu behalten."
+
+#: glassine_hwsamples/warm.py
+msgid "Nothing to learn yet."
+msgstr "Noch nichts zu lernen."
+
+#: glassine_hwsamples/warm.py
+msgid "%d unsure word is skipped."
+msgid_plural "%d unsure words are skipped."
+msgstr[0] "Ohne %d unsicheres."
+msgstr[1] "Ohne %d unsichere."
+
+#: glassine_hwsamples/warm.py
+msgid "nearly everything"
+msgstr "fast alles"
+
+#: glassine_hwsamples/warm.py
+msgid "about one letter in %s"
+msgstr "etwa einen von %s Buchstaben"
+
+#: glassine_hwsamples/warm.py
+msgid "%s and %s"
+msgstr "%s und %s"
+
+#: glassine_hwsamples/warm.py
+msgctxt "one letter"
+msgid "it"
+msgstr "es"
+
+#: glassine_hwsamples/warm.py
+msgctxt "letters"
+msgid "them"
+msgstr "sie"
+
+#: glassine_hwsamples/warm.py
+msgid "Copy this out."
+msgstr "Schreib das ab."
+
+#: glassine_hwsamples/warm.py
+msgid "Write out this tongue twister."
+msgstr "Schreib diesen Zungenbrecher."
+
+#: glassine_hwsamples/warm.py
+msgid "Write what you think it means."
+msgstr "Schreib, was es deiner Meinung nach bedeutet."
+
+#: glassine_hwsamples/warm.py
+msgid "Write a short list."
+msgstr "Schreib eine kurze Liste."
+
+#: glassine_hwsamples/warm.py
+msgid "Write these slowly."
+msgstr "Schreib diese langsam."
+
+#: glassine_hwsamples/warm.py
+msgid "A blank sheet. Write or draw anything."
+msgstr "Ein leeres Blatt. Schreib oder zeichne, was du magst."

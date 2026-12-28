@@ -10,6 +10,7 @@ import json
 import math
 import sys
 import unicodedata
+from .i18n import tr, N_, C_
 
 TARGET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 MIN = 3                                  # usable samples for a character to be in the font
@@ -18,9 +19,9 @@ PREVIEW = "The quick brown fox jumps over the lazy dog."
 ALONG_MAX = 90                           # the write-along text's length the preview takes (spec 003 FR-047)
 
 # the alphabet's groups (spec 003 FR-048), in the order they are shown: id, name, short name
-GROUPS = (("lower", "Lowercase", "Lowercase"), ("upper", "Capitals", "Capitals"), ("german", "German letters", "German"),
-          ("digits", "Digits", "Digits"), ("punct", "Punctuation", "Punctuation"), ("symbols", "Symbols", "Symbols"),
-          ("accents", "More letters", "More"))
+GROUPS = (("lower", N_("Lowercase"), N_("Lowercase")), ("upper", N_("Capitals"), N_("Capitals")), ("german", N_("German letters"), N_("German")),
+          ("digits", N_("Digits"), N_("Digits")), ("punct", N_("Punctuation"), N_("Punctuation")), ("symbols", N_("Symbols"), N_("Symbols")),
+          ("accents", N_("More letters"), N_("More")))
 GERMAN = "äöüÄÖÜß"
 PUNCT = ".,:;!?'\"„“”‚‘’«»()[]{}-–—…/\\_¿¡"
 SYMBOLS = "@#$%&*+=<>~^`|§°€"
@@ -452,10 +453,18 @@ def in_ten(d, v):
     return slots(d).count(v) if d.get("variants") else 0
 
 
+def short_name(gid):
+    """a group's name on its tab (GROUPS' short one), in the interface's language"""
+    return {"lower": C_("letters tab", "Lowercase"), "upper": C_("letters tab", "Capitals"),
+            "german": C_("letters tab", "German"), "digits": C_("letters tab", "Digits"),
+            "punct": C_("letters tab", "Punctuation"), "symbols": C_("letters tab", "Symbols"),
+            "accents": C_("letters tab", "More")}[gid]
+
+
 def strokes_desc(var):
     """how a variant is written, in plain words"""
     n = len(var.get("strokes") or [])
-    return "In one go" if n == 1 else "In %d strokes" % n
+    return tr("In one go") if n == 1 else tr("In %d strokes") % n
 
 
 def layout(model, text):
@@ -531,7 +540,7 @@ def pending(model, chars=TARGET, status=None):
 # The rules of ttf.c (hw_font_widths and the outlines; docs/recognizer.md), so the preview
 # draws a style as the font has it.
 
-STYLES = (("regular", "Regular"), ("calligraphy", "Calligraphy"), ("brush", "Brush"))
+STYLES = (("regular", N_("Regular")), ("calligraphy", N_("Calligraphy")), ("brush", N_("Brush")))
 NIB, NIB_MIN, NIB_MAX, NIB_STEP = 35, 10, 60, 5         # the nib angle's stepper, degrees
 PROFILE = 16                    # letters.h HW_LETTERS_PROFILE
 

@@ -10,12 +10,15 @@ can build, in each voice, upright and turned, on the least supported window and 
   * the writing area does not change size or place when choices, messages or notes appear and go,
   * the decorations stay inside their surface and under the content (they are never touch targets).
 
-Synthetic data only.
+Synthetic data only. The pages are laid out in English and once more in German (spec 011 FR-036).
 
     python3 tests/test_layout.py        (needs GTK, cairo and glassine_ui, else it is skipped)"""
 
+import importlib.machinery
+import importlib.util
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -27,7 +30,7 @@ try:
     import cairo
     import gi
     gi.require_version("Gtk", "4.0")
-    from glassine_hwsamples import assist as AS, ui as U, warm as W, prompts as P, deco as DC
+    from glassine_hwsamples import assist as AS, ui as U, warm as W, prompts as P, deco as DC, i18n
 except (ImportError, ValueError) as e:
     raise unittest.SkipTest("no GTK, cairo or glassine_ui: %s" % e)
 
@@ -562,7 +565,7 @@ class Doors(unittest.TestCase):
         shown = {d[0]: d[2] for d in home.door_list(u)}
         for did, name, phrase, empty in W.DOORS:
             if not have.get(did, True):
-                self.assertEqual(shown[did], empty)
+                self.assertEqual(shown[did], i18n.tr(empty))
 
 
 class Decorations(unittest.TestCase):
@@ -624,6 +627,40 @@ class Decorations(unittest.TestCase):
     def test_home_carries_decorations_in_the_voices_that_have_them(self):
         k = U.Look("editorial")
         self.assertTrue(DC.watermark(cairo.Context(cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)), k, "corner", 0, 0, 300, 200))
+
+
+class German:
+    """the same checks with the interface in German: its longer words fit too"""
+
+    @classmethod
+    def setUpClass(cls):
+        loader = importlib.machinery.SourceFileLoader("i18n_tool", str(ROOT / "tools" / "i18n"))
+        tool = importlib.util.module_from_spec(importlib.util.spec_from_loader("i18n_tool", loader))
+        loader.exec_module(tool)
+        head, words, _, plurals = tool.read(str(ROOT / "po" / "de.po"))
+        with tempfile.TemporaryDirectory() as d:
+            tool.compile_(os.path.join(d, "de", "LC_MESSAGES", tool.DOMAIN + ".mo"), head, words, plurals)
+            cls.was, i18n._cat = i18n._cat, i18n.load({"LANG": "de_DE.UTF-8", "GLASSINE_LOCALEDIR": d})
+
+    @classmethod
+    def tearDownClass(cls):
+        i18n._cat = cls.was
+
+
+class EveryPageGerman(German, EveryPage):
+    pass
+
+
+class WorkshopGerman(German, Workshop):
+    pass
+
+
+class WritingAreaGerman(German, WritingArea):
+    pass
+
+
+class DoorsGerman(German, Doors):
+    pass
 
 
 if __name__ == "__main__":

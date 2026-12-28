@@ -1,5 +1,6 @@
 # glassine-handwriting-samples: the handwriting samples app (spec 002)
 # Runs on python3, PyGObject with GTK 4, pycairo and glassine_ui (py3-glassine-ui).
+# make install needs python3 too: tools/i18n compiles the translations (po/*.po).
 # make check runs the toolkit-free part against the recognizer (HW_BIN, default the one
 # built in ../recognizer) with python3 alone.
 PREFIX ?= /usr
@@ -8,11 +9,15 @@ MODELS = $(PREFIX)/share/glassine/handwriting
 PY ?= python3
 HW_BIN ?= ../recognizer/glassine-handwriting
 LANGS = $(notdir $(wildcard prompts/*))
+LOCALE = $(PREFIX)/share/locale
 
 all:
 
+check: export LC_ALL = C.UTF-8
 check:
-	$(PY) -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' glassine_hwsamples/*.py glassine-handwriting-samples tests/*.py
+	$(PY) -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' glassine_hwsamples/*.py glassine-handwriting-samples tools/i18n tests/*.py
+	$(PY) tools/i18n check
+	$(PY) tests/test_i18n.py
 	HW_BIN=$(HW_BIN) $(PY) tests/test_samples.py
 	HW_BIN=$(HW_BIN) $(PY) tests/test_warm.py
 	HW_BIN=$(HW_BIN) $(PY) tests/test_letters.py
@@ -32,5 +37,6 @@ install:
 		install -m644 prompts/$$l/* $(DESTDIR)$(MODELS)/$$l/prompts/; \
 	done
 	install -Dm644 org.glassine.HandwritingSamples.desktop $(DESTDIR)$(PREFIX)/share/applications/org.glassine.HandwritingSamples.desktop
+	$(PY) tools/i18n compile $(DESTDIR)$(LOCALE)
 
 .PHONY: all check install

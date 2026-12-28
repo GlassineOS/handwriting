@@ -357,6 +357,9 @@ stays on this device and nothing leaves it unless they choose to contribute (spe
   shows what the door is for (a quill for writing, letterforms for letters), not the same mark on every tile. A voice
   that declines a decoration gets none. Decorations are never touch targets and never carry text or
   information.
+- **FR-036**: The app speaks the device's language where a translation exists, else English. The language of
+  the writing stays the person's separate choice (spec 002 FR-027), and stored and contributed data do not
+  change with the interface's language.
 
 ### Choosing and writing letters
 

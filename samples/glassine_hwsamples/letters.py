@@ -16,6 +16,7 @@ import math
 import os
 
 from . import prompts as P
+from .i18n import tr, N_
 
 ALPHABET_FILE = "alphabet.txt"
 MIN_VERSIONS = 3                  # lone samples that fill a place: as many as make a character covered (spec 003 FR-007)
@@ -379,12 +380,12 @@ def divide(strokes, per_mm, char=None):
     return [], REASON_UNCLEAR
 
 
-REASON_UNCLEAR = "Hard to tell them apart. Leave a little more room between them."
+REASON_UNCLEAR = N_("Hard to tell them apart. Leave a little more room between them.")
 
 
 def reason_few(n):
     """what a space with n versions (1 or 2) says: the rest is for a place to be filled"""
-    return {1: "Once more, and once more after that.", 2: "One more, a little apart."}.get(n, "")
+    return {1: tr("Once more, and once more after that."), 2: tr("One more, a little apart.")}.get(n, "")
 
 
 # ---------------------------------------------------------------- where a stored sample sits in a space

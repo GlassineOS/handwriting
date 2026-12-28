@@ -44,9 +44,8 @@ _spec = importlib.util.spec_from_file_location("eval_neaten", HERE.parent / "too
 EV = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(EV)
 # the font's choice of glyphs as the preview has it (the same as ttf.c and neaten.c)
-_spec = importlib.util.spec_from_file_location("fontview", HERE.parent.parent / "samples" / "glassine_hwsamples" / "fontview.py")
-FV = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(FV)
+sys.path.insert(0, str(HERE.parent.parent / "samples"))
+from glassine_hwsamples import fontview as FV  # noqa: E402
 
 
 def points(stroke):

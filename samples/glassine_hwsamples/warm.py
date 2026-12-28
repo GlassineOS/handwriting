@@ -19,6 +19,7 @@ import random
 import time
 
 from . import flow
+from .i18n import tr, N_, P_, C_
 
 # ---------------------------------------------------------------- thresholds (spec 011 FR-025)
 # Set on the host from recorded writing and never shown to the person. Provisional values until
@@ -46,9 +47,30 @@ def state_path(writer=None):
 
 # ---------------------------------------------------------------- words (English; the app's voice)
 
-ONES = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
-TENS = ("", "", "twenty", "thirty", "forty", "fifty")
+ONES = ("zero", "one", N_("two"), N_("three"), N_("four"), N_("five"), N_("six"), N_("seven"), N_("eight"),
+        N_("nine"), N_("ten"), N_("eleven"), N_("twelve"), N_("thirteen"), N_("fourteen"), N_("fifteen"),
+        N_("sixteen"), N_("seventeen"), N_("eighteen"), N_("nineteen"))
+TENS = ("", "", N_("twenty"), "thirty", "forty", "fifty")
+# the other words a gain can have (GAIN_MIN_IN): number_word() joins them, a translation has each whole
+GAIN_WORDS = (N_("twenty-one"), N_("twenty-two"), N_("twenty-three"), N_("twenty-four"), N_("twenty-five"))
+
+
+def shown(text):
+    """a note's or a log line's stored words (English, as written to warm.json) in the interface's language;
+    a text this version doesn't know is shown as it is"""
+    head, tail = NOTE_RECOGNIZER.split("{gain}")
+    if text.startswith(head) and text.endswith(tail):
+        gain = text[len(head):len(text) - len(tail)]
+        one = "about one letter in %s"
+        word = gain[len(one) - 2:]
+        if gain == "nearly everything":
+            gain = tr(gain)
+        elif gain.startswith(one[:-2]):
+            gain = tr(one) % (tr(word) if word in ONES + TENS + GAIN_WORDS else word)
+        else:
+            return text
+        return tr(NOTE_RECOGNIZER).format(gain=gain)
+    return tr(text)
 
 
 def number_word(n):
@@ -64,103 +86,104 @@ def number_word(n):
 PARTS = ("morning", "day", "evening", "night")
 AWAY = ("again", "back", "longer")          # today before, a few days, a long while
 GREET = {
-    ("morning", "again"): ("Good morning. Write whenever you like.",
-                           "Good morning. There is no hurry."),
-    ("day", "again"): ("Hello again. Write whenever you like.",
-                       "Welcome back. Write now or later."),
-    ("evening", "again"): ("Good evening. Write something if you like.",
-                           "Good evening. Write something."),
-    ("night", "again"): ("Hello. Write whatever you like.",
-                         "Hello. Write at your own pace."),
-    ("morning", "back"): ("Good morning, and welcome back.",
-                          "Good morning. Everything is where you left it."),
-    ("day", "back"): ("Welcome back.",
-                      "Hello, and welcome back."),
-    ("evening", "back"): ("Good evening, and welcome back.",
-                          "Welcome back. Nothing is due."),
-    ("night", "back"): ("Welcome back. Write something tonight.",
-                        "Hello again. Write something."),
-    ("morning", "longer"): ("Good morning, and welcome back. It has been a while.",
-                            "Good morning. Everything is still here."),
-    ("day", "longer"): ("Welcome back. It has been a while.",
-                        "Hello. Everything is where you left it."),
-    ("evening", "longer"): ("Good evening, and welcome back. It has been a while.",
-                            "Welcome back. Nothing is waiting on you."),
-    ("night", "longer"): ("Welcome back. It has been a while.",
-                          "Hello again."),
+    ("morning", "again"): (N_("Good morning. Write whenever you like."),
+                           N_("Good morning. There is no hurry.")),
+    ("day", "again"): (N_("Hello again. Write whenever you like."),
+                       N_("Welcome back. Write now or later.")),
+    ("evening", "again"): (N_("Good evening. Write something if you like."),
+                           N_("Good evening. Write something.")),
+    ("night", "again"): (N_("Hello. Write whatever you like."),
+                         N_("Hello. Write at your own pace.")),
+    ("morning", "back"): (N_("Good morning, and welcome back."),
+                          N_("Good morning. Everything is where you left it.")),
+    ("day", "back"): (N_("Welcome back."),
+                      N_("Hello, and welcome back.")),
+    ("evening", "back"): (N_("Good evening, and welcome back."),
+                          N_("Welcome back. Nothing is due.")),
+    ("night", "back"): (N_("Welcome back. Write something tonight."),
+                        N_("Hello again. Write something.")),
+    ("morning", "longer"): (N_("Good morning, and welcome back. It has been a while."),
+                            N_("Good morning. Everything is still here.")),
+    ("day", "longer"): (N_("Welcome back. It has been a while."),
+                        N_("Hello. Everything is where you left it.")),
+    ("evening", "longer"): (N_("Good evening, and welcome back. It has been a while."),
+                            N_("Welcome back. Nothing is waiting on you.")),
+    ("night", "longer"): (N_("Welcome back. It has been a while."),
+                          N_("Hello again.")),
 }
-FIRST = ("Welcome. Write a little, whenever you like.",
-         "Welcome. Pick up the pen when you like.")
-GUEST = ("Welcome. Write whatever you like.",
-         "Hello. Write whenever you are ready.")
+FIRST = (N_("Welcome. Write a little, whenever you like."),
+         N_("Welcome. Pick up the pen when you like."))
+GUEST = (N_("Welcome. Write whatever you like."),
+         N_("Hello. Write whenever you are ready."))
 
 # the open invitations: id, door, text, reason. The doors do not rotate; the invitation does
 OPEN = (
-    ("neat", "write", "Neaten a few lines?", "Write anything and see it neatened, still in your hand."),
-    ("write", "prompt", "Want to write a few lines?", "A line of verse, a tongue twister or a blank page."),
-    ("see", "hand", "See some words in your hand?", "Write anything and see it in your hand. You can fix what it got wrong."),
-    ("nicer", "nicer", "Which of your letters looks better?", "Two of yours side by side. Tap the one you like."),
+    ("neat", "write", N_("Neaten a few lines?"), N_("Write anything and see it neatened, still in your hand.")),
+    ("write", "prompt", N_("Want to write a few lines?"), N_("A line of verse, a tongue twister or a blank page.")),
+    ("see", "hand", N_("See some words in your hand?"), N_("Write anything and see it in your hand. You can fix what it got wrong.")),
+    ("nicer", "nicer", N_("Which of your letters looks better?"), N_("Two of yours side by side. Tap the one you like.")),
 )
 FIRST_OPEN = ("neat", "write")              # before there is anything of theirs (edge case: first visit)
-NEED = "You haven’t written {chars} much. Want to write {them} now?"
-NEED_REASON = "A few slow ones are enough. The tablet reads you better after."
+NEED = N_("You haven’t written {chars} much. Want to write {them} now?")
+NEED_REASON = N_("A few slow ones are enough. The tablet reads you better after.")
 NEED_ID = "need"
 
 # the Write page's strength steps (FR-006): id, name, the neatening strength (None: not neatened / drawn in the hand)
 WRITE_STEPS = ("original", "light", "medium", "strong", "neatest")
-WRITE_STEP_NAMES = {"original": "Original", "light": "Light", "medium": "Medium", "strong": "Strong",
-                    "neatest": "Neatest"}
-REDRAW_NAME = "Redraw in my hand"               # the switch beside the steps
-GEN_NAME = "Generator"                          # the second switch: the text written by the handwriting generator
-GEN_LOCKED = "The generator opens when it is installed and you have written enough prompts."
-GEN_WAIT = "Starting the generator…"                   # the result area while the generator's needs are asked
-GEN_FAILED = "The generator couldn’t be checked. Tap Generator to try again."
-HAND_WAIT = "Loading your letters…"                     # the result area while the person's font loads
+WRITE_STEP_NAMES = {"original": N_("Original"), "light": N_("Light"), "medium": N_("Medium"), "strong": N_("Strong"),
+                    "neatest": N_("Neatest")}
+REDRAW_NAME = N_("Redraw in my hand")               # the switch beside the steps
+GEN_NAME = N_("Generator")                          # the second switch: the text written by the handwriting generator
+GEN_LOCKED = N_("The generator opens when it is installed and you have written enough prompts.")
+GEN_WAIT = N_("Starting the generator…")                   # the result area while the generator's needs are asked
+GEN_FAILED = N_("The generator couldn’t be checked. Tap Generator to try again.")
+HAND_WAIT = N_("Loading your letters…")                     # the result area while the person's font loads
 WRITE_STRENGTH = {"light": 0.25, "medium": 0.5, "strong": 0.75, "neatest": 1.0}
 
 # the doors, in order (FR-004): id, name, the short human phrase behind it, what it will hold
 DOORS = (
-    ("write", "Write", "Neat, or in your own hand", "Write anything and see it neatened."),
-    ("letters", "My letters", "Your alphabet, letter by letter", "Your letters, once you have written them."),
+    ("write", N_("Write"), N_("Neat, or in your own hand"), N_("Write anything and see it neatened.")),
+    ("letters", N_("My letters"), N_("Your alphabet, letter by letter"), N_("Your letters, once you have written them.")),
 )
 DOOR_NEEDS = {"letters": "letters"}      # what a door needs from the device, else it says what it will do
 
-QUIET = "What you write stays on this tablet. Nothing leaves it unless you contribute."
-LEARN_ONCE = ("What you write helps this tablet read you and write like you. You can delete it in the workshop.")
-NOLEARN_ONCE = "Nothing you write is saved right now. You can still write and neaten."
+QUIET = N_("What you write stays on this tablet. Nothing leaves it unless you contribute.")
+LEARN_ONCE = (N_("What you write helps this tablet read you and write like you. You can delete it in the workshop."))
+NOLEARN_ONCE = N_("Nothing you write is saved right now. You can still write and neaten.")
 
 # My letters (spec 011 FR-009, FR-031, FR-034, FR-035): the writing pages and the overview
-LETTERS_NOLEARN = "Nothing you write is saved right now, so your letters are not kept. They stay on this page only while you write."
-LETTERS_SUB = "Three times each, as you always write"
-LETTERS_ALL_SUB = "Faint letters still need writing"
-LETTERS_ALL_SUB_FULL = "Your whole alphabet"
-LETTERS_ALL_HINT = "Tap a letter to write it, or to write it again."
-LETTERS_ALL_HINT_FULL = "Tap a letter to write it again."
-LETTERS_OPENED = "You have written the whole alphabet. “Redraw in my hand” and the prompts are now open."
-LETTERS_LOADING = "Loading your letters…"
+LETTERS_NOLEARN = N_("Nothing you write is saved right now, so your letters are not kept. They stay on this page only while you write.")
+LETTERS_SUB = N_("Three times each, as you always write")
+LETTERS_ALL_SUB = N_("Faint letters still need writing")
+LETTERS_ALL_SUB_FULL = N_("Your whole alphabet")
+LETTERS_ALL_HINT = N_("Tap a letter to write it, or to write it again.")
+LETTERS_ALL_HINT_FULL = N_("Tap a letter to write it again.")
+LETTERS_OPENED = N_("You have written the whole alphabet. “Redraw in my hand” and the prompts are now open.")
+LETTERS_LOADING = N_("Loading your letters…")
 
 # notes
-NOTE_RECOGNIZER = "It now misreads {gain} less often."
-NOTE_LETTERS_NEW = "Your font now has your new letters."
-NOTE_LETTERS_CHANGED = "Your font now uses the versions you picked."
-NOTE_LETTERS_BOTH = "Your font now has your new letters and the versions you picked."
+NOTE_RECOGNIZER = N_("It now misreads {gain} less often.")
+NOTE_LETTERS_NEW = N_("Your font now has your new letters.")
+NOTE_LETTERS_CHANGED = N_("Your font now uses the versions you picked.")
+NOTE_LETTERS_BOTH = N_("Your font now has your new letters and the versions you picked.")
 
 
-LEARN_OFF = "Nothing is learned (learning is off)."
+LEARN_OFF = N_("Nothing is learned (learning is off).")
 
 
 def learn_line(plan, has_ink=True, guest=False):
     """the line under the strip (FR-020): what will be learned from the page, in plain words. plan: play.plan()"""
     if plan.get("off"):
-        return LEARN_OFF
+        return tr(LEARN_OFF)
     n, s = plan.get("learn", 0), plan.get("skip", 0)
     if not has_ink:
-        return "Nothing written yet."
-    verb = "Keeps" if guest else "Learns"
-    out = ["%s %d word%s." % (verb, n, "" if n == 1 else "s") if n else
-           ("Nothing to keep yet." if guest else "Nothing to learn yet.")]
+        return tr("Nothing written yet.")
+    if n:
+        out = [(P_(n, "Keeps %d word.", "Keeps %d words.") if guest else P_(n, "Learns %d word.", "Learns %d words.")) % n]
+    else:
+        out = [tr("Nothing to keep yet.") if guest else tr("Nothing to learn yet.")]
     if s:
-        out.append("%d unsure word%s skipped." % (s, " is" if s == 1 else "s are"))
+        out.append(P_(s, "%d unsure word is skipped.", "%d unsure words are skipped.") % s)
     return " ".join(out)
 
 
@@ -178,8 +201,8 @@ def gain_phrase(before, after):
     if k > GAIN_MIN_IN:
         return None
     if k <= 1:
-        return "nearly everything"
-    return "about one letter in %s" % number_word(k)
+        return N_("nearly everything")
+    return N_("about one letter in %s") % number_word(k)
 
 
 # ---------------------------------------------------------------- the file
@@ -396,7 +419,8 @@ def greeting(last_open, now, last_id=None, guest=False, rng=None):
         key = (part_of(now), away_of(last_open, now))
         pool = [("%s-%s-%d" % (key + (i,)), t) for i, t in enumerate(GREET[key])]
     fresh = [p for p in pool if p[0] != last_id]
-    return rng.choice(fresh or pool)
+    key, text = rng.choice(fresh or pool)
+    return key, tr(text)
 
 
 def chars_phrase(chars):
@@ -404,7 +428,7 @@ def chars_phrase(chars):
     cs = list(chars)
     if len(cs) == 1:
         return cs[0]
-    return ", ".join(cs[:-1]) + " and " + cs[-1]
+    return tr("%s and %s") % (", ".join(cs[:-1]), cs[-1])
 
 
 def invitation(state, now, weak=(), font_ready=True, first=False, guest=False, last_id=None, rng=None):
@@ -418,19 +442,19 @@ def invitation(state, now, weak=(), font_ready=True, first=False, guest=False, l
         chars = [c for c in weak if not state.cooling(c, now)][:WEAK_CHARS]
         if chars:
             one = len(chars) == 1
-            return {"id": NEED_ID, "door": "need", "chars": tuple(chars), "reason": NEED_REASON,
-                    "text": NEED.format(chars=chars_phrase(chars), verb="is" if one else "are", them="it" if one else "them")}
+            said = tr(NEED).format(chars=chars_phrase(chars), them=C_("one letter", "it") if one else C_("letters", "them"))
+            return {"id": NEED_ID, "door": "need", "chars": tuple(chars), "reason": tr(NEED_REASON), "text": said}
     pool = [o for o in OPEN if (not first or o[0] in FIRST_OPEN) and (font_ready or o[0] not in ("see", "nicer"))]
     fresh = [o for o in pool if o[0] != last_id] or pool
     i, door, text, reason = rng.choice(fresh)
-    return {"id": i, "door": door, "text": text, "reason": reason, "chars": ()}
+    return {"id": i, "door": door, "text": tr(text), "reason": tr(reason), "chars": ()}
 
 
 def door_hint(door_id, have):
     """a door's phrase: what is behind it, or what it will hold when it opens"""
     for i, name, phrase, empty in DOORS:
         if i == door_id:
-            return phrase if have.get(door_id, True) else empty
+            return tr(phrase if have.get(door_id, True) else empty)
     return ""
 
 
@@ -438,12 +462,12 @@ def door_hint(door_id, have):
 
 PROMPT_KINDS = ("copy", "twister", "word", "list", "slow", "open")
 # what each kind asks, in words (the text of a copy or twister is the line itself)
-ASK = {"copy": "Copy this out.",
-       "twister": "Write out this tongue twister.",
-       "word": "Write what you think it means.",
-       "list": "Write a short list.",
-       "slow": "Write these slowly.",
-       "open": "A blank sheet. Write or draw anything."}
+ASK = {"copy": N_("Copy this out."),
+       "twister": N_("Write out this tongue twister."),
+       "word": N_("Write what you think it means."),
+       "list": N_("Write a short list."),
+       "slow": N_("Write these slowly."),
+       "open": N_("A blank sheet. Write or draw anything.")}
 OPEN_PROMPT = ("open", "")
 
 

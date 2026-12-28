@@ -37,6 +37,15 @@ of their own, such as non-commercial use, carries those terms.
 
 The first spec is [`specs/001-recognizer`](specs/001-recognizer/spec.md).
 
+## Languages
+
+The samples app speaks the device's language (`LC_ALL`, `LC_MESSAGES`, `LANG`) where a
+translation exists, today German, else English. The language you write in is your own choice
+in the app and does not follow it. The English text in the source is the key; the catalogues
+are `samples/po/*.po`: `samples/tools/i18n update` brings them up to the source,
+`samples/tools/i18n check` (part of `make -C samples check`) fails on a missing text or a
+changed placeholder. `make -C samples install` compiles them, so it needs python3.
+
 ## What is here
 
 - [`recognizer/`](recognizer): `glassine-handwriting`, the recognizer (C, no runtime

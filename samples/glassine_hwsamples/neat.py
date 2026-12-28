@@ -9,8 +9,9 @@ person's font at once, a word read wrongly set as what it was read as (FR-043)."
 import math
 import os
 import sys
+from .i18n import N_
 
-STRENGTHS = ((0.25, "Light"), (0.5, "Medium"), (0.75, "Strong"), (1.0, "Neatest"))
+STRENGTHS = ((0.25, N_("Light")), (0.5, N_("Medium")), (0.75, N_("Strong")), (1.0, N_("Neatest")))
 DEFAULT = 0.5
 ALONG_STRENGTH = 0.25           # the write-along field reads and straightens nothing it shows: Light
 SESSION = "neaten"

@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The interface's texts and their translations.
+  tools/i18n update         brings po/*.po up to the source: new texts empty, texts no longer used removed
+  tools/i18n check          fails when a catalogue lacks a text, has one too many, or changes a placeholder
+  tools/i18n compile DIR    writes DIR/LANG/LC_MESSAGES/glassine-handwriting-samples.mo
+  tools/i18n mark DIR       the test language "zz": every text between ⟦ and ⟧
+The texts are what stands in tr() N_() P_() C_() of glassine_hwsamples/ (glassine_hwsamples/i18n.py).
+GlassineOS/home's tools/i18n is the same for its program."""
+import ast
+import glob
+import os
+import re
+import struct
+import sys
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+DOMAIN = "glassine-handwriting-samples"
+
+
+def put_together(a):
+    """whether tr()'s argument makes a text no catalogue can hold: an f-string, strings added or filled in,
+    or a choice of literals (those are written tr("a") if x else tr("b"))"""
+    if isinstance(a, (ast.JoinedStr, ast.BinOp, ast.Constant)):
+        return True
+    if isinstance(a, ast.Call):
+        return isinstance(a.func, ast.Attribute) and a.func.attr in ("format", "join")
+    if isinstance(a, ast.IfExp):
+        return put_together(a.body) or put_together(a.orelse)
+    if isinstance(a, ast.BoolOp):
+        return any(put_together(v) for v in a.values)
+    return False
+
+
+def texts(src, where):
+    """[(key, plural or None, line)] of one file; key is gettext's: context, \\4, text. Raises ValueError for a
+    call whose text can't be read out of the source"""
+    out = []
+    for n in ast.walk(ast.parse(src, where)):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("tr", "N_", "P_", "C_")):
+            continue
+        name = n.func.id
+        args = n.args[1:] if name == "P_" else n.args
+        if len(args) != (2 if name in ("P_", "C_") else 1):
+            raise ValueError("%s:%d: %s() with other arguments than it takes" % (where, n.lineno, name))
+        words = [a.value for a in args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+        if len(words) == len(args):
+            out.append((words[0] + "\4" + words[1] if name == "C_" else words[0],
+                        words[1] if name == "P_" else None, n.lineno))
+        # tr(name), tr(row[1]) show a text marked with N_ elsewhere; anything put together would be lost
+        elif name != "tr" or put_together(args[0]):
+            raise ValueError("%s:%d: %s() takes one whole text, not one put together" % (where, n.lineno, name))
+    return out
+
+
+def source():
+    """key -> (plural or None, [(file, line)])"""
+    found = {}
+    for path in sorted(glob.glob(ROOT + "/glassine_hwsamples/*.py")):
+        where = os.path.relpath(path, ROOT)
+        try:
+            with open(path, encoding="utf-8") as f:
+                l = texts(f.read(), where)
+        except ValueError as e:
+            sys.exit(str(e))
+        for key, plural, line in sorted(l, key=lambda x: x[2]):
+            found.setdefault(key, (plural, []))[1].append((where, line))
+    return found
+
+
+def quote(s):
+    return '"%s"' % s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t")
+
+
+def read(path):
+    """(the head, {key: translation, or [one, many]}, {key: comment lines}, {key: plural})"""
+    words, notes, plurals, cur, note = {}, {}, {}, {}, []
+
+    def end():
+        if "msgid" in cur:
+            key = (cur["msgctxt"] + "\4" if "msgctxt" in cur else "") + cur["msgid"]
+            if "msgid_plural" in cur:
+                plurals[key] = cur["msgid_plural"]
+                words[key] = [cur.get("msgstr[0]", ""), cur.get("msgstr[1]", "")]
+            else:
+                words[key] = cur.get("msgstr", "")
+            notes[key] = list(note)
+        cur.clear()
+        note.clear()
+
+    field = None
+    with open(path, encoding="utf-8") as f:
+        lines = f.readlines()
+    for line in lines:
+        line = line.rstrip("\n")
+        if not line:
+            end()
+        elif line.startswith("#"):
+            if line.startswith("# "):
+                note.append(line)
+        else:
+            m = re.match(r'(msgctxt|msgid_plural|msgid|msgstr\[[01]\]|msgstr)?\s*(".*")$', line)
+            field = m[1] or field
+            cur[field] = cur.get(field, "") + ast.literal_eval(m[2])
+    end()
+    return words.pop("", ""), words, notes, plurals
+
+
+def write(path, head, words, notes, found):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('# SPDX-License-Identifier: GPL-2.0-or-later\nmsgid ""\nmsgstr ""\n' +
+                "".join(quote(l) + "\n" for l in head.splitlines(True)))
+        for key, (plural, where) in sorted(found.items(), key=lambda x: x[1][1][0]):
+            ctx, _, text = key.rpartition("\4")
+            f.write("\n")
+            f.writelines(n + "\n" for n in notes.get(key, []))
+            f.write("#: %s\n" % " ".join(sorted({w for w, _ in where})))
+            if ctx:
+                f.write("msgctxt %s\n" % quote(ctx))
+            f.write("msgid %s\n" % quote(text))
+            old = words.get(key, "")
+            if plural is None:
+                f.write("msgstr %s\n" % quote(old if isinstance(old, str) else ""))
+            else:
+                old = old if isinstance(old, list) else ["", ""]
+                f.write("msgid_plural %s\nmsgstr[0] %s\nmsgstr[1] %s\n" % (quote(plural), quote(old[0]), quote(old[1])))
+
+
+def holes(s):
+    """the placeholders: named ones in any order, unnamed ones in the text's order"""
+    named = re.compile(r"\{\w*\}|%\(\w+\)[-+0#]*[\d.]*[a-zA-Z]")
+    return sorted(named.findall(s)), re.findall(r"%(?:%|[-+0#]*[\d.*]*[a-zA-Z])", named.sub("", s))
+
+
+def problems(found, words, plurals):
+    """what is wrong with a catalogue: [str]"""
+    out = ["to translate: " + quote(k) for k in found if k not in words or not all(
+        [words[k]] if isinstance(words[k], str) else words[k])]
+    out += ["not in the source: " + quote(k) for k in words if k not in found]
+    for k, v in words.items():
+        if k not in found:
+            continue
+        plural, t = found[k][0], k.rpartition("\4")[2]
+        if plurals.get(k) != plural:
+            out.append("other plural: " + quote(t))
+            continue
+        # a plural's one may say "one" for the number: it is held against the text for many
+        for text, got in ((t, v),) if plural is None else ((t, v[0]), (plural, v[1])):
+            if not got:
+                continue
+            if holes(text) != holes(got) and not (plural and text == t and holes(plural) == holes(got)):
+                out.append("other placeholders: " + quote(text))
+            if (text[:1].isspace(), text[-1:].isspace()) != (got[:1].isspace(), got[-1:].isspace()):
+                out.append("other space at an end: " + quote(text))
+    return out
+
+
+def compile_(to, head, words, plurals):
+    table = {"": head or "Content-Type: text/plain; charset=UTF-8\n"}
+    for k, v in words.items():
+        if k in plurals:
+            if all(v):
+                table[k + "\0" + plurals[k]] = "\0".join(v)
+        elif v:
+            table[k] = v
+    items = sorted((k.encode(), v.encode()) for k, v in table.items())
+    n, data = len(items), b""
+    base, tables = 28 + 16 * n, [[], []]
+    for t in (0, 1):
+        for it in items:
+            tables[t] += [len(it[t]), base + len(data)]
+            data += it[t] + b"\0"
+    os.makedirs(os.path.dirname(to), exist_ok=True)
+    with open(to, "wb") as f:
+        f.write(struct.pack("<7I", 0x950412DE, 0, n, 28, 28 + 8 * n, 0, 0) +
+                struct.pack("<%dI" % (4 * n), *tables[0], *tables[1]) + data)
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) > 1 else ""
+    pos = sorted(glob.glob(ROOT + "/po/*.po"))
+    mo = "%s/%s/LC_MESSAGES/" + DOMAIN + ".mo"
+    if what == "compile" and len(sys.argv) > 2:
+        for p in pos:
+            head, words, _, plurals = read(p)
+            compile_(mo % (sys.argv[2], os.path.basename(p)[:-3]), head, words, plurals)
+    elif what == "mark" and len(sys.argv) > 2:
+        found = source()
+        plurals = {k: p for k, (p, _) in found.items() if p is not None}
+        words = {k: ["⟦%s⟧" % k, "⟦%s⟧" % plurals[k]] if k in plurals else "⟦%s⟧" % k.rpartition("\4")[2]
+                 for k in found}
+        compile_(mo % (sys.argv[2], "zz"), "", words, plurals)
+    elif what == "update":
+        found = source()
+        for p in pos:
+            head, words, notes, _ = read(p)
+            write(p, head, words, notes, found)
+            print("%s: %d texts, %d to translate" % (os.path.basename(p), len(found),
+                                                   sum(not words.get(k) for k in found)))
+    elif what == "check":
+        found, bad = source(), 0
+        for p in pos:
+            _, words, _, plurals = read(p)
+            l = problems(found, words, plurals)
+            bad += len(l)
+            print("\n".join("FAIL %s: %s" % (os.path.basename(p), x) for x in l) or
+                  "ok   %s: %d texts" % (os.path.basename(p), len(words)))
+        sys.exit(bad > 0)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()
