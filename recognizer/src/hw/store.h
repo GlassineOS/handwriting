@@ -48,6 +48,11 @@ int hw_store_replace(const char *rel, const char *data, size_t len);
 /* settings: $XDG_CONFIG_HOME/glassine/handwriting.conf, KEY = VALUE, last one wins */
 int hw_local_models_dir(char *out, size_t n);   /* $XDG_DATA_HOME/glassine/handwriting-models */
 int hw_conf_get(const char *key, char *out, size_t n);         /* 1 found, 0 not */
+/* the set of base models chosen instead of the built-in one: the person's setting `models`,
+ * else the system's (/etc/glassine/handwriting.conf); only a full path of a directory that
+ * is there. 1 found, 0 the built-in set */
+int hw_conf_models(char *out, size_t n);
+const char *hw_models_builtin(void);    /* /usr/share/glassine/handwriting */
 /* The languages a request without its own reads in (`LANGS` - or empty): the setting
  * `languages`, else the locale's language, else `en`; into out, comma-separated. */
 void hw_default_langs(char *out, size_t n);

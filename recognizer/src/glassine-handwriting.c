@@ -1357,7 +1357,7 @@ static int shipped_prompt_of(const char *lang, const char *text)
 	char d[4200], pa[4400], pb[4400];
 	snprintf(d, sizeof d, "%s/%s", hw_models_dir(), lang);
 	snprintf(pa, sizeof pa, "%s/prompts.txt", d);
-	snprintf(pb, sizeof pb, "%s/prompts", d);
+	hw_prompts_dir(pb, sizeof pb, lang);
 	struct stat a, b;
 	if (stat(pa, &a)) memset(&a, 0, sizeof a);
 	if (stat(pb, &b)) memset(&b, 0, sizeof b);

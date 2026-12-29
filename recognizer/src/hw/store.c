@@ -227,17 +227,17 @@ int hw_store_path(char *out, size_t n, const char *rel)
 	return r < 0 || (size_t)r >= n ? -1 : 0;
 }
 
-/* the adaptations of another set of base models (the setting `models`) are kept apart, in
+/* the adaptations of another set of base models (the setting `models`, the person's or the system's) are kept apart, in
  * adaptation/LANG@NAME with NAME the set's directory name, so the default set's head stays
  * as it is and is used again when the setting goes back */
 void hw_store_adaptation_dir(char *rel, size_t n, const char *lang)
 {
 	char conf[4000], name[64] = "";
 	const char *e = getenv("GLASSINE_HANDWRITING_MODELS");
-	if (!(e && *e) && hw_conf_get("models", conf, sizeof conf) && conf[0] == '/') {
+	if (!(e && *e) && hw_conf_models(conf, sizeof conf)) {
 		size_t k = strlen(conf);
 		while (k > 1 && conf[k - 1] == '/') conf[--k] = 0;
-		if (strcmp(conf, "/usr/share/glassine/handwriting")) {
+		if (strcmp(conf, hw_models_builtin())) {
 			const char *b = strrchr(conf, '/') + 1;
 			size_t j = 0;
 			for (; *b && j + 1 < sizeof name; b++)
@@ -340,10 +340,9 @@ static int conf_path(char *out, size_t n, const char *name)
 	return r < 0 || (size_t)r >= n ? -1 : 0;
 }
 
-static int conf_read(const char *name, const char *key, char *out, size_t n)
+static int file_read(const char *p, const char *key, char *out, size_t n)
 {
-	char p[4096], line[1024];
-	if (conf_path(p, sizeof p, name)) return 0;
+	char line[1024];
 	FILE *f = fopen(p, "re");
 	if (!f) return 0;
 	int found = 0;
@@ -368,9 +367,36 @@ static int conf_read(const char *name, const char *key, char *out, size_t n)
 	return found;
 }
 
+static int conf_read(const char *name, const char *key, char *out, size_t n)
+{
+	char p[4096];
+	return conf_path(p, sizeof p, name) ? 0 : file_read(p, key, out, n);
+}
+
 int hw_conf_get(const char *key, char *out, size_t n)
 {
 	return conf_read("handwriting.conf", key, out, n);
+}
+
+const char *hw_models_builtin(void)
+{
+	const char *d = getenv("GLASSINE_HANDWRITING_BUILTIN");
+	return d && *d ? d : "/usr/share/glassine/handwriting";
+}
+
+/* a directory that is not there (its package was removed, a new system came without it) is
+ * passed over, so a setting left behind never leaves a person without a model */
+static int is_models(const char *d)
+{
+	struct stat st;
+	return d[0] == '/' && !stat(d, &st) && S_ISDIR(st.st_mode);
+}
+
+int hw_conf_models(char *out, size_t n)
+{
+	if (hw_conf_get("models", out, n) && is_models(out)) return 1;
+	const char *s = getenv("GLASSINE_HANDWRITING_SYSTEM_CONF");
+	return file_read(s && *s ? s : "/etc/glassine/handwriting.conf", "models", out, n) && is_models(out);
 }
 
 void hw_default_langs(char *out, size_t n)
