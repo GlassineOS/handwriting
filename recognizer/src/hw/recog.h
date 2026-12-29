@@ -24,8 +24,12 @@ struct hw_lang {
 	struct hw_resolved res;         /* which file, as it was when read (local.h) */
 };
 
-/* The model directory: $GLASSINE_HANDWRITING_MODELS or /usr/share/glassine/handwriting. */
+/* The model directory: $GLASSINE_HANDWRITING_MODELS, else the setting `models` (the person's,
+ * then the system's), else /usr/share/glassine/handwriting. */
 const char *hw_models_dir(void);
+/* The samples app's prompt sets of a language (LANG/prompts): the model directory's, else the
+ * built-in one's, where the app installs them. */
+void hw_prompts_dir(char *out, size_t n, const char *lang);
 /* The language's model (loaded on first use, adaptation re-read when its file changed);
  * NULL when there is no usable model for it. */
 struct hw_lang *hw_lang_get(const char *lang);

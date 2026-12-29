@@ -754,7 +754,7 @@ static void prompts_of(struct cands *cs, const char *lang)
 	char p[4700];
 	snprintf(p, sizeof p, "%.2000s/%.60s/prompts.txt", hw_models_dir(), lang);
 	prompts_read(cs, p, lang);
-	snprintf(p, sizeof p, "%.2000s/%.60s/prompts", hw_models_dir(), lang);
+	hw_prompts_dir(p, sizeof p, lang);
 	DIR *d = opendir(p);
 	struct dirent *e;
 	char names[256][256];
@@ -767,7 +767,7 @@ static void prompts_of(struct cands *cs, const char *lang)
 	qsort(names, (size_t)nn, 256, (int (*)(const void *, const void *))strcmp);
 	for (int i = 0; i < nn; i++) {
 		char q[5000];
-		snprintf(q, sizeof q, "%.2000s/%.60s/prompts/%.255s", hw_models_dir(), lang, names[i]);
+		snprintf(q, sizeof q, "%s/%.255s", p, names[i]);
 		prompts_read(cs, q, lang);
 	}
 }

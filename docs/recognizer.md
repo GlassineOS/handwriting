@@ -903,7 +903,7 @@ letters, `_` and `,` is `bad-field`.
 | `readers` | client names, comma-separated, that may read every client's samples | none |
 | `words` | `off`: readings without learned words (Words) | on |
 | `chars` | `off`: readings without the character model (Characters) | on |
-| `models` | a full path: the base models' directory instead of `/usr/share/glassine/handwriting` (another set installed beside the default one, Base models); taken at the next request | unset |
+| `models` | a full path: the base models' directory instead of `/usr/share/glassine/handwriting` (another set installed beside the default one, Base models); taken at the next request; a directory that isn't there is passed over | unset: the system's `models` in `/etc/glassine/handwriting.conf` (the only key read there), then the built-in directory |
 | `recognizer` | `local`: the person's installed recognizer where one is usable (Installed models) | `shipped` |
 | `aligner` | `local`: the person's installed aligner where one is usable (Installed models) | `shipped` |
 
@@ -1818,18 +1818,19 @@ none exists.
 ## Base models
 
 One directory per language: `/usr/share/glassine/handwriting/LANG/` (or
-`$GLASSINE_HANDWRITING_MODELS/LANG/`, else the setting `models`'s `LANG/`) with `recognizer.ghm` (the model), `chars.gclm` (the
+`$GLASSINE_HANDWRITING_MODELS/LANG/`, else the setting `models`'s `LANG/`, the person's before the system's) with `recognizer.ghm` (the model), `chars.gclm` (the
 character model, optional; Characters) with `chars.json` (its recipe) and `CHARS-LICENSE`,
 `calibration` (the base model's temperature, optional; Calibration), `aligner.ghm` (the point aligner, optional; Neatening, Ownership), `README` (the recipe and data sources), `LICENSES` and `prompts.txt` (texts for prompted writing and donation, one per
 line), and `prompts/` with the handwriting samples app's prompt sets (`*.txt`, one per line, and
-`SOURCES` with their sources and licences), shipped with the app. A directory with only `chars.gclm` (with its `chars.json` and `CHARS-LICENSE`) is a language of the base model in use (Several languages). `recognizer/tools/onnx2ghm.py` converts the trainer's ONNX export (`--kind recognizer`, the
+`SOURCES` with their sources and licences), shipped with the app in the built-in directory and read from there when the set in use has none. A directory with only `chars.gclm` (with its `chars.json` and `CHARS-LICENSE`) is a language of the base model in use (Several languages). `recognizer/tools/onnx2ghm.py` converts the trainer's ONNX export (`--kind recognizer`, the
 default, or `--kind aligner`, recorded in the file);
 `glassine-train release` makes the whole directory as a release tarball
 ([`models/README.md`](../models/README.md)).
 
 A model under trial is installed beside the default one in a directory of its own (for
 example `/usr/share/glassine/handwriting-model-4/LANG/`); the setting `models` switches to it
-and back. An adaptation belongs to one model file (Adaptation), so the adaptations made
+and back. A system image makes such a set its default with one line, `models = PATH`, in
+`/etc/glassine/handwriting.conf`; a person's own setting comes first. An adaptation belongs to one model file (Adaptation), so the adaptations made
 while the setting names another set are kept apart, in `adaptation/LANG@NAME/` (`NAME` the
 set's directory name); the default set's stay in `adaptation/LANG/`, untouched, and are used
 again when the setting goes back. Until the person's samples have trained the other set's
@@ -1980,6 +1981,8 @@ afterwards is used only after `model use KIND local`. In a writer's store `model
 | `GLASSINE_HANDWRITING_GENERATOR` | the generator package's directory (Generated lines) instead of the user's and the system's |
 | `GLASSINE_HANDWRITING_KIT_SLOW` | for tests: milliseconds a kit run waits before each piece |
 | `GLASSINE_HANDWRITING_MODELS` | the base models' directory instead of `/usr/share/glassine/handwriting` |
+| `GLASSINE_HANDWRITING_SYSTEM_CONF` | for tests: a file instead of `/etc/glassine/handwriting.conf` |
+| `GLASSINE_HANDWRITING_BUILTIN` | for tests: a directory instead of the built-in `/usr/share/glassine/handwriting` |
 | `XDG_DATA_HOME`, `XDG_CONFIG_HOME` | the store, the writer stores' directory and the settings, as above; never which writer's store |
 | `GLASSINE_HANDWRITING_SYSFS` | for tests: a directory laid out like `/sys/class/power_supply` |
 | `GLASSINE_HANDWRITING_LOADAVG` | for tests: a file laid out like `/proc/loadavg` |

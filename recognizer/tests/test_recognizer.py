@@ -2318,6 +2318,40 @@ class ModelsSetting(unittest.TestCase):
         finally:
             env.close()
 
+    def test_system_default(self):
+        """/etc/glassine/handwriting.conf names the set when the person names none, or one that
+        isn't there"""
+        env = Env(REAL)
+        try:
+            def place(name):
+                d = env.dir / name
+                d.mkdir()
+                return d
+            mine, builtin, conf = place("mine"), place("builtin"), env.dir / "system.conf"
+            (mine / "en").mkdir()                       # sets without a model
+            del env.env["GLASSINE_HANDWRITING_MODELS"]
+            env.env["GLASSINE_HANDWRITING_BUILTIN"] = str(builtin)
+            env.env["GLASSINE_HANDWRITING_SYSTEM_CONF"] = str(conf)
+            stroke = pts(INK[13]["strokes"][0])
+            c = env.start("-i", "0")
+            c.ask("hello", "1", "org.example.test")
+
+            def reads():
+                return c.ask("recognize", "en", "normal", "em", "1", "", stroke)[0] == "recognize"
+
+            self.assertFalse(reads())                   # no system file: the built-in set, empty here
+            conf.write_text(f"models = {env.models}\nlearning = off\n")
+            self.assertTrue(reads())
+            env.conf_set("handwriting.conf", f"models = {mine}\n")
+            self.assertFalse(reads())                   # the person's own comes first
+            env.conf_set("handwriting.conf", f"models = {env.dir}/removed\n")
+            self.assertTrue(reads())                    # not there: the system's
+            conf.write_text(f"models = {env.dir}/removed\n")
+            self.assertFalse(reads())                   # neither there: the built-in set
+            c.close()
+        finally:
+            env.close()
+
 class Adaptation(unittest.TestCase):
     ARGS = ["-f", "--min-train", "20", "--min-held", "5", "--epochs", "20", "--lr", "1e-2"]
 

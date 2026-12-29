@@ -24,10 +24,19 @@ const char *hw_models_dir(void)
 {
 	const char *d = getenv("GLASSINE_HANDWRITING_MODELS");
 	if (d && *d) return d;
-	/* the setting: another set of base models installed beside the default one */
+	/* the person's setting, else the system's: another set of base models installed beside
+	 * the built-in one */
 	static char conf[4000];
-	if (hw_conf_get("models", conf, sizeof conf) && conf[0] == '/') return conf;
-	return "/usr/share/glassine/handwriting";
+	return hw_conf_models(conf, sizeof conf) ? conf : hw_models_builtin();
+}
+
+void hw_prompts_dir(char *out, size_t n, const char *lang)
+{
+	struct stat st;
+	const char *d = getenv("GLASSINE_HANDWRITING_MODELS");
+	snprintf(out, n, "%.2000s/%.60s/prompts", hw_models_dir(), lang);
+	if ((d && *d) || (!stat(out, &st) && S_ISDIR(st.st_mode))) return;
+	snprintf(out, n, "%.2000s/%.60s/prompts", hw_models_builtin(), lang);
 }
 
 static void refresh_adaptation(struct hw_lang *l)
