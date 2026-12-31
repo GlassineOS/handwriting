@@ -833,6 +833,52 @@ static int resample_stroke(struct rpts *out, const double *x, const double *y, c
 /* the data preparation's small letters (the writer's x-height and baseline are measured on them) */
 int hw_gen_is_xlet(unsigned c) { return c && c < 128 && strchr("acemnorsuvwxz", (int)c); }
 
+/* A crossbar written on into the next letter ("th", "fo": the stem, then one stroke that is the bar and the next letter).
+ * The samples give that stroke to the next letter alone, so the letter with the bar would be a bare stem and the next one
+ * would start with a bar. The bar's points get the letter they cross: the stroke starts left of the stem or on it (at most
+ * BAR_START x-heights behind it), runs on to the right at about one height, and the bar ends where the stroke turns
+ * away, at most BAR_PAST x-heights behind the stem.
+ * off0[i]: the first point of stroke i in lab. */
+#define BAR_LETTERS "tfTFAGHEJ"
+#define BAR_START 0.25
+#define BAR_PAST 0.6
+#define BAR_MIN 0.15
+#define BAR_LOOK 0.15
+static void bars_to_their_letters(const struct hw_sample *s, const struct sline *L, const size_t *off0, double xh, int *lab)
+{
+	if (!(xh > 0)) return;
+	for (size_t i = 1; i < s->nstrokes; i++) {
+		const struct hw_ink *k = &s->strokes[i];
+		int *l = lab + off0[i], n = k->n >= 4 ? l[0] : -1;
+		if (n < 1 || L->cps[n] == ' ' || L->cps[n - 1] >= 128 || !L->cps[n - 1] || !strchr(BAR_LETTERS, (int)L->cps[n - 1])) continue;
+		/* the letter before: its ink in earlier strokes, where it is nearest to the height the stroke starts at */
+		double sx = 0, bd = INFINITY, top = INFINITY, bot = -INFINITY;
+		for (size_t j = 0; j < i; j++)
+			for (size_t p = 0; p < s->strokes[j].n; p++) {
+				if (lab[off0[j] + p] != n - 1) continue;
+				double y = s->strokes[j].y[p], d = fabs(y - k->y[0]);
+				if (d < bd) { bd = d; sx = s->strokes[j].x[p]; }
+				if (y < top) top = y;
+				if (y > bot) bot = y;
+			}
+		if (!(bot - top > 0.8 * xh) || bd > 0.3 * xh || k->x[0] >= sx + BAR_START * xh) continue;
+		double from = fmax(sx, k->x[0] + BAR_MIN * xh);         /* no bar when it turns away before this */
+		size_t cut = 0;
+		for (size_t p = 0, q = 0; p < k->n && l[p] == n; p++) {
+			if (fabs(k->y[p] - k->y[0]) > 0.5 * xh) { cut = k->x[p] > from ? p : 0; break; }
+			if (k->x[p] <= from) continue;
+			if (k->x[p] > sx + BAR_PAST * xh) { cut = p; break; }
+			/* where it goes from here: away from the bar's direction, or the stroke ends */
+			if (q < p) q = p;
+			while (q + 1 < k->n && hypot(k->x[q] - k->x[p], k->y[q] - k->y[p]) < BAR_LOOK * xh) q++;
+			double dx = k->x[q] - k->x[p], dy = k->y[q] - k->y[p];
+			if (fabs(dy) > dx) { cut = p; break; }
+		}
+		if (cut < 2 || cut + 2 > k->n) continue;
+		for (size_t p = 0; p < cut; p++) l[p] = n - 1;
+	}
+}
+
 /* One sample's points as they are (y down, em), with the character each belongs to (-1: none; the
  * label of a character the model doesn't know stays), and what is measured on them as the data
  * preparation measured it (gen17: prep.build, stats.measure): the baseline = the median bottom of
@@ -946,6 +992,9 @@ int hw_gen_sample_points(const struct hw_sample *s, struct sline *L)
 	double xh = hw_gen_median(hs.v, hs.n);
 	L->xh = xh > 0 ? xh : NAN;
 	free(bs.v); free(hs.v);
+	off[0] = 0;
+	for (size_t i = 0; i < ns; i++) off[i + 1] = off[i] + s->strokes[i].n;
+	bars_to_their_letters(s, L, off, L->xh, lab);
 	free(own); free(no); free(all); free(off);
 	L->r = (struct rpts){ 0 };
 	L->use = 1;
