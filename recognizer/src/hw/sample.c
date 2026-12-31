@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Sample format version 1 (docs/samples.md), read and written with json-c.
+// Sample format version 1 (docs/samples.md), read and written with json-c; the strokes of a
+// line are read by strokes.c where it can.
 #include <json-c/json.h>
 #include <math.h>
 #include <stdio.h>
@@ -7,6 +8,11 @@
 #include <string.h>
 #include <strings.h>
 #include "sample.h"
+#include "strokes.h"
+
+#if defined(__ARM_NEON) && !defined(HW_NO_NEON) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#include <arm_neon.h>
+#endif
 
 void hw_ink_free(struct hw_ink *k)
 {
@@ -107,52 +113,97 @@ int hw_pair_ok(const char *p)
 	return n == 16;
 }
 
+/* the first of t[i..n) that is a or b, a letter in either case (fold 0x20; 0 for other
+ * bytes); n when there is none */
+static size_t find2(const char *t, size_t i, size_t n, char a, char b, char fold)
+{
+#if defined(__ARM_NEON) && !defined(HW_NO_NEON) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	for (; i + 16 <= n; i += 16) {
+		uint8x16_t v = vorrq_u8(vld1q_u8((const uint8_t *)t + i), vdupq_n_u8((uint8_t)fold));
+		uint8x16_t eq = vorrq_u8(vceqq_u8(v, vdupq_n_u8((uint8_t)a)), vceqq_u8(v, vdupq_n_u8((uint8_t)b)));
+		/* four bits per byte */
+		uint64_t m = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)), 0);
+		if (m) return i + (size_t)(__builtin_ctzll(m) >> 2);
+	}
+#endif
+	for (; i < n; i++) {
+		char c = (char)(t[i] | fold);
+		if (c == a || c == b) break;
+	}
+	return i;
+}
+
 /* A copy of a JSON text with each bare non-finite number (inf, -inf, nan as printf writes
  * them; not valid JSON) replaced by null; NULL when there is none (or out of memory). Lines
  * stored before readings dropped their impossible candidates have them. */
 char *hw_json_finite(const char *t)
 {
 	char *out = NULL;
-	size_t n = strlen(t), o = 0;
-	int instr = 0;
-	for (size_t i = 0; i < n; i++) {
-		char c = t[i];
-		if (instr) {
-			if (c == '\\' && i + 1 < n) { if (out) { out[o++] = c; out[o++] = t[i + 1]; } i++; continue; }
-			if (c == '"') instr = 0;
-			if (out) out[o++] = c;
+	size_t n = strlen(t), o = 0, done = 0;          /* t[0..done) is in out */
+	for (size_t i = 0; i < n;) {
+		/* outside strings only a quote, an i or an n matters ("i" | 0x20 is no quote: '"' has
+		 * the bit set already) */
+		size_t q = find2(t, i, n, '"', '"', 0);
+		size_t j = find2(t, i, q, 'i', 'n', 0x20);
+		if (j == q) {
+			if (q == n) break;
+			/* to the string's end */
+			for (i = q + 1; (i = find2(t, i, n, '"', '\\', 0)) < n && t[i] == '\\'; i = i + 2 < n ? i + 2 : n) {}
+			i += i < n;
 			continue;
 		}
-		if (c == '"') { instr = 1; if (out) out[o++] = c; continue; }
-		size_t k = i + (c == '-' || c == '+');
+		size_t s = j > i && (t[j - 1] == '-' || t[j - 1] == '+') ? j - 1 : j;
 		size_t m = 0;
-		if (!strncasecmp(t + k, "infinity", 8)) m = 8;
-		else if (!strncasecmp(t + k, "inf", 3) || !strncasecmp(t + k, "nan", 3)) m = 3;
-		if (m && (i == 0 || strchr(":,[ ", t[i - 1]))) {
-			if (!out) {
-				if (!(out = malloc(n + 5))) return NULL;
-				memcpy(out, t, i);
-				o = i;
-			}
-			memcpy(out + o, "null", 4);
-			o += 4;
-			i = k + m - 1;
-			continue;
-		}
-		if (out) out[o++] = c;
+		if (!strncasecmp(t + j, "infinity", 8)) m = 8;
+		else if (!strncasecmp(t + j, "inf", 3) || !strncasecmp(t + j, "nan", 3)) m = 3;
+		if (!m || (s && !strchr(":,[ ", t[s - 1]))) { i = j + 1; continue; }
+		if (!out && !(out = malloc(2 * n + 5))) return NULL;    /* "null" is one byte more than "nan" */
+		memcpy(out + o, t + done, s - done);
+		o += s - done;
+		memcpy(out + o, "null", 4);
+		o += 4;
+		i = done = j + m;
 	}
-	if (out) out[o] = 0;
+	if (out) {
+		memcpy(out + o, t + done, n - done);
+		out[o + n - done] = 0;
+	}
 	return out;
 }
 
 #define FAIL(...) do { snprintf(err, errlen, __VA_ARGS__); goto bad; } while (0)
 
-int hw_sample_parse(const char *line, struct hw_sample *s, char *err, size_t errlen)
+/* the line with [] for the strokes, which are already read; NULL when out of memory */
+static char *without_strokes(const char *line, size_t len, const struct hw_fast_strokes *f)
+{
+	char *r = malloc(f->from + 2 + (len - f->to) + 1);
+	if (!r) return NULL;
+	memcpy(r, line, f->from);
+	memcpy(r + f->from, "[]", 2);
+	memcpy(r + f->from + 2, line + f->to, len - f->to + 1);
+	return r;
+}
+
+static int parse(const char *line, struct hw_sample *s, char *err, size_t errlen, int quick)
 {
 	memset(s, 0, sizeof *s);
+	struct hw_fast_strokes f;
+	size_t len = strlen(line);
+	char *cut = NULL;
+	if (quick && (quick = hw_fast_strokes(line, len, &f))) {
+		if ((cut = without_strokes(line, len, &f))) {
+			line = cut;
+			s->strokes = f.strokes;         /* s owns them from here */
+			s->nstrokes = f.n;
+		} else {
+			hw_fast_strokes_free(&f);
+			quick = 0;
+		}
+	}
 	char *fixed = hw_json_finite(line);
 	json_object *o = json_tokener_parse(fixed ? fixed : line), *v, *st, *sp;
 	free(fixed);
+	free(cut);
 	if (!o || !json_object_is_type(o, json_type_object)) FAIL("not a JSON object");
 	if (!json_object_object_get_ex(o, "version", &v) || !json_object_is_type(v, json_type_int))
 		FAIL("no version");
@@ -178,11 +229,16 @@ int hw_sample_parse(const char *line, struct hw_sample *s, char *err, size_t err
 	if (json_object_object_get_ex(v, "rate", &u) && num(u, &s->units.rate)) FAIL("bad rate");
 	if (!json_object_object_get_ex(o, "strokes", &st) || !json_object_is_type(st, json_type_array)) FAIL("no strokes");
 	size_t ns = json_object_array_length(st);
-	s->strokes = calloc(ns + 1, sizeof *s->strokes);
-	if (!s->strokes) FAIL("out of memory");
-	s->nstrokes = ns;
 	int width = -1;
-	for (size_t i = 0; i < ns; i++) {
+	if (quick) {
+		ns = s->nstrokes;               /* the list in o is empty */
+		width = f.width;
+	} else {
+		s->strokes = calloc(ns + 1, sizeof *s->strokes);
+		if (!s->strokes) FAIL("out of memory");
+		s->nstrokes = ns;
+	}
+	for (size_t i = 0; !quick && i < ns; i++) {
 		json_object *q = json_object_array_get_idx(st, i);
 		if (!json_object_is_type(q, json_type_array)) FAIL("bad stroke");
 		size_t np = json_object_array_length(q);
@@ -193,7 +249,7 @@ int hw_sample_parse(const char *line, struct hw_sample *s, char *err, size_t err
 			if (w != 3 && w != 4 && w != 6) FAIL("a point has 3, 4 or 6 numbers");
 			if (width < 0) width = w;
 			if (w != width) FAIL("points of different lengths");
-			double c[6];
+			double c[6] = { 0 };
 			for (int j = 0; j < w; j++) if (num(json_object_array_get_idx(pt, (size_t)j), &c[j])) FAIL("bad number");
 			if (hw_ink_add_tilt(&s->strokes[i], c[0], c[1], c[2], w >= 4 ? c[3] : NAN, w == 6 ? c[4] : NAN,
 					    w == 6 ? c[5] : NAN))
@@ -270,6 +326,16 @@ bad:
 	if (o) json_object_put(o);
 	hw_sample_free(s);
 	return -1;
+}
+
+int hw_sample_parse(const char *line, struct hw_sample *s, char *err, size_t errlen)
+{
+	return parse(line, s, err, errlen, 1);
+}
+
+int hw_sample_parse_jsonc(const char *line, struct hw_sample *s, char *err, size_t errlen)
+{
+	return parse(line, s, err, errlen, 0);
 }
 
 /* a number as JSON: the shortest form that reads back as the same double, so points stay
