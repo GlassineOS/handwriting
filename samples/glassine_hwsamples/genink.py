@@ -218,18 +218,24 @@ class Ink:
             x += e + self.gap
         return n
 
-    def setup(self, w, h, ln, first, pad, xh_scale, left0=None, line0=0):
+    def setup(self, w, h, ln, first, pad, xh_scale, left0=None, line0=0, gap=None):
         """the layout for an area w x h with lines ln apart (the first baseline at `first`): the x-height of the writing
         (xh_scale lines, smaller when the text would not fit), the margins; events that waited are taken now.
         left0, line0: where the person's own writing began (its left edge, its first guide): the text starts there when
-        it fits below, else higher up, down to the first guide. -> False when the area is not the one the ink was begun in"""
+        it fits below, else higher up, down to the first guide, and at the margin when the indent, which every line has,
+        would cost a line. gap: the writer's space between words (the "ready" event), in x-heights. -> False when the
+        area is not the one the ink was begun in"""
         geom = (round(w), round(h), round(ln, 2), round(first, 2))
         if self.geom:
             return self.geom == geom
         self.left, self.right = pad, w - pad
-        if left0 is not None:
-            self.left = max(pad, min(left0, pad + 0.4 * (w - 2 * pad)))
+        if gap:
+            self.gap = gap
         xh = xh_scale * ln
+        if left0 is not None:
+            left = max(pad, min(left0, pad + 0.4 * (w - 2 * pad)))
+            if self.lines_for((self.right - left) / xh) <= self.lines_for((self.right - pad) / xh):
+                self.left = left
         while True:
             n = self.lines_for((self.right - self.left) / xh)
             if xh <= 0.15 * ln or first + (n - 1) * ln < h - 0.3 * ln:

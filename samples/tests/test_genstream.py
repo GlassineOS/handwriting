@@ -28,6 +28,7 @@ FAKE = textwrap.dedent('''\
     import json, sys, time
     def out(o):
         print(json.dumps(o), flush=True)
+    time.sleep(float(sys.argv[1]) if len(sys.argv) > 1 else 0)
     out({"t": "ready", "model": "0", "xh": 0.4, "gap": 0.9, "step_ms": 5, "chars": "abcdefghijklmnopqrstuvwxyz "})
     for line in sys.stdin:
         f = line.rstrip("\\n").split("\\t")
@@ -107,6 +108,25 @@ class Pace(unittest.TestCase):
         ink.feed({"t": "chunk", "chunk": 0, "ok": 1, "xmin": 0, "xmax": avail * 0.6})
         ink.feed(pts(1, 5))
         self.assertEqual([w.line for w in ink.words], [0, 1])
+
+    def lines(self, width, left0, gap=1.95, n=4):
+        """how many words each line gets, words and gaps as wide as measured for one writer on a tablet"""
+        real = [("the", 2.8, 3.0), ("quick", 5.9, 2.0), ("brown", 4.2, 2.0), ("fox", 3.7, 2.8)][:n]
+        ink = GI.Ink(" ".join(w for w, _, _ in real), clock=lambda: 0.0)
+        self.assertTrue(ink.setup(width, 600, 150.0, 93.0, 58, 0.3, left0, 0, gap))
+        for c, (w, wide, space) in enumerate(real):
+            ink.feed({"t": "pts", "chunk": c, "x": [0, wide], "y": [0, 1], "end": [0, 1], "ch": [0, 0]})
+            ink.feed({"t": "chunk", "chunk": c, "ok": 1, "xmin": 0, "xmax": wide, "gap": space})
+        return ink, [sum(w.line == k for w in ink.words) for k in range(ink.line + 1)]
+
+    def test_an_indented_start_does_not_put_every_word_on_a_line_of_its_own(self):
+        ink, per = self.lines(702, 350.0)
+        self.assertEqual(per, [2, 2])
+        self.assertEqual(ink.left, 58)                         # (the indent would cost lines: the margin instead)
+
+    def test_an_indented_start_is_kept_where_it_costs_no_line(self):
+        ink, per = self.lines(1404, 200.0)
+        self.assertEqual((per, ink.left), ([4], 200.0))
 
     def test_events_before_the_area_is_known_wait_for_it(self):
         ink = GI.Ink("one two", clock=lambda: 0.0)
@@ -365,6 +385,25 @@ class Page(unittest.TestCase):
         gaps = [b - a for a, b in zip(mirror, mirror[1:])]
         self.assertTrue(all(g > GI.TICK_MS / 1000 * 0.5 for g in gaps), min(gaps) if gaps else None)
         self.assertEqual(u.gen_ink.text, "meet at neon")
+
+    def test_a_generator_slow_to_start_still_shows_its_ink_as_it_comes_with_the_writers_word_gap(self):
+        u = self.make()
+        u.warm.write_gen, u.warm.write_redraw = True, False
+        u.gen_command = lambda: fake_generator() + ["0.5"]
+        import cairo
+        cr = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 702, 200))
+        shown = []
+
+        def paint():                                               # (painted when it is asked for, as the window does)
+            self.ui.mirror_paint(cr, u, 702, 200)
+            shown.append((sum(len(s) for s in u.gen_ink.shown()), u.gen_ink.complete, u.gen_ink.geom is not None))
+        u.redraw_mirror = paint
+        u.see_text = u.see_base = "one two three four five six"
+        u.gen_go()
+        self.assertFalse(shown[0][2])                              # (not laid out before the word gap is known)
+        self.wait(lambda: u.gen_ink.complete and not u.gen_ink.pending(), 15)
+        self.assertTrue(any(n and not done for n, done, _ in shown))
+        self.assertEqual(u.gen_ink.gap, u.gen_proc.info["gap"])
 
     def test_a_new_reading_stops_the_old_writing_and_leaves_none_of_its_ink(self):
         u = self.make()
