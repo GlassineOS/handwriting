@@ -61,10 +61,14 @@ int hw_ink_add(struct hw_ink *k, double x, double y, double t, double p);
 int hw_ink_add_tilt(struct hw_ink *k, double x, double y, double t, double p, double tx, double ty);
 void hw_sample_free(struct hw_sample *s);
 
+/* A copy with bare inf and nan replaced by null (sample.c); NULL when there is none. */
+char *hw_json_finite(const char *t);
+
 /* Parses one line; returns 0, or -1 with the reason in err (a version it doesn't know, a
  * missing field, ...). Fields it doesn't know are ignored. */
-char *hw_json_finite(const char *t);
 int hw_sample_parse(const char *line, struct hw_sample *s, char *err, size_t errlen);
+/* the same, all of the line through json-c: what hw_sample_parse must agree with (tests) */
+int hw_sample_parse_jsonc(const char *line, struct hw_sample *s, char *err, size_t errlen);
 
 /* The line (no newline), malloc'd. With `donation`, the licence is written; never a client
  * or time (they aren't part of a sample). */

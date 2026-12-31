@@ -839,6 +839,25 @@ class Samples(unittest.TestCase):
         self.assertIn("samples\t2\n", out)
         self.assertIn("client\torg.example.keyboard\t2\n", out)
 
+    def test_numbers_are_read_exactly(self):
+        """the points of an imported sample are the doubles their text means (correctly rounded, as float())"""
+        rnd = random.Random(31)
+        toks = ["0", "7", "-12", "1e3", "1.5E-3", "2.5e+2", "0.30000000000000004", "9007199254740993",
+                "9007199254740993.0", "4503599627370496.5", "123456789012345678901234567890.5",
+                "2.2250738585072011e-308", "4.9406564584124654e-324", "1e-41", "1e41", "3.14159265358979323846"]
+        toks += [repr(rnd.uniform(-5000, 5000)) for _ in range(600)]
+        toks += ["%.*g" % (rnd.randint(1, 19), rnd.random() * 10.0 ** rnd.randint(-30, 30)) for _ in range(600)]
+        toks += ["0"] * (-len(toks) % 3)
+        points = ",".join("[%s]" % ",".join(toks[i:i + 3]) for i in range(0, len(toks), 3))
+        line = ('{"version":1,"text":"a","lang":"en","source":"prompted","spans_source":"exact",'
+                '"units":{"xy":"em"},"strokes":[[%s]],"spans":[[0]]}' % points)
+        f = self.env.dir / "numbers.jsonl"
+        f.write_text('{"format":"glassine-handwriting-export","version":1}\n{"sample":%s}\n' % line)
+        self.assertEqual(self.env.run("samples", "import", str(f)).stdout, "1\n")
+        stored = json.loads((self.env.store / "samples.jsonl").read_text())
+        got = [float(v) for pt in stored["strokes"][0] for v in pt]
+        self.assertEqual(got, [float(t) for t in toks])
+
     def test_erase_export_import(self):
         c = self.env.start("-i", "0")
         c.ask("hello", "1", "org.example.keyboard")
