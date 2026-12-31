@@ -1379,8 +1379,9 @@ class UI:
             return False
         now = ink.clock()
         n = sum(1 for w in ink.words for p in w.pts if p[3] <= now)
-        if n != self.gen_shown or ink.complete or ink.error:
-            changed = n != self.gen_shown or not ink.settled
+        lay = ink.geom is None and self.gen_proc.info is not None      # (it is ready now: the next paint lays the text out)
+        if lay or n != self.gen_shown or ink.complete or ink.error:
+            changed = lay or n != self.gen_shown or not ink.settled
             self.gen_shown = n
             ink.settled = ink.complete or bool(ink.error)
             if changed:
@@ -4224,9 +4225,13 @@ def gen_paint(ui, cr, w, h, ln, first):
     ink = ui.gen_ink
     if ink is None:
         return
+    proc = ui.gen_proc
+    if proc is not None and proc.info is None and not proc.dead:
+        return                                                  # (still starting: the layout needs the writer's word gap)
     placed = ui.see_lines                                       # where the person's own writing stood: the text begins there
     left0, line0 = (placed[0][1], placed[0][0]) if placed else (None, 0)
-    if not ink.setup(w, h, ln, first, pages.PAD + 22, REDRAW_XH, left0, line0):
+    if not ink.setup(w, h, ln, first, pages.PAD + 22, REDRAW_XH, left0, line0,
+                     proc.info.get("gap") if proc is not None and proc.info else None):
         GLib.idle_add(lambda: (ui.gen_go(True), False)[1])      # the area is another size now: written again for it
         return
     ink.paint(cr, first, ln, h, PT.color(ui.theme.pen), pen=result_pen(ui))
