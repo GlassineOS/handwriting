@@ -101,6 +101,20 @@ class Pace(unittest.TestCase):
         ink.feed(pts(2, 5, x0=20.0))
         self.assertEqual((w0.line, w0.x0, w1.line, w1.x0), left_before)
 
+    def test_a_stroke_left_of_where_the_word_begins_is_painted_whole(self):
+        import cairo
+        ink = GI.Ink("t", clock=lambda: float("inf"))
+        ink.setup(400, 200, 40, 100, 30, 0.5)
+        # a stem first, then a bar that reaches 1.2 x-heights left of it: into the margin, past the text's left edge
+        ink.feed({"t": "pts", "chunk": 0, "x": [0.0, 0.0, -1.2, 0.5], "y": [1.5, 0.0, 1.0, 1.0], "end": [0, 1, 0, 1], "ch": [0] * 4})
+        ink.feed({"t": "chunk", "chunk": 0, "ok": 1, "xmin": -1.2, "xmax": 0.5})
+        sf = cairo.ImageSurface(cairo.FORMAT_A8, 400, 200)
+        ink.paint(cairo.Context(sf), 100, 40, 200, (0, 0, 0, 1), everything=True)
+        sf.flush()
+        data, st = sf.get_data(), sf.get_stride()
+        left = min(x for y in range(200) for x in range(400) if data[y * st + x] > 127)
+        self.assertLessEqual(left, ink.left - 1.2 * ink.xh_px + 1)
+
     def test_a_word_that_does_not_fit_starts_the_next_line(self):
         ink = self.clocked("aaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb")
         avail = (ink.right - ink.left) / ink.xh_px

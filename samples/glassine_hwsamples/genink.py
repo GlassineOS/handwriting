@@ -347,7 +347,9 @@ class Ink:
         painter of the person's pen choice, pixels per millimetre) draws it as the writing area draws the person's ink"""
         strokes, s = self.strokes_px(first, ln, h, now, everything)
         cr.save()
-        cr.rectangle(self.left - 8, 6, self.right - self.left + 16, h - 12)
+        # the area's whole width: a stroke may reach into the margin (the bar of a T left of where its word begins)
+        w = self.geom[0] if self.geom else self.right + self.left
+        cr.rectangle(0, 6, w, h - 12)
         cr.clip()
         done = bool(pen and strokes and pen[0].paint(cr, strokes, pen[1], color))
         if not done:
