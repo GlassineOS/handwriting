@@ -13,6 +13,7 @@
 #define MINREF 8
 #define TOPN 60                 /* states a new run is joined to */
 #define MAXCAND 250             /* new runs tried per letter */
+#define HW_GAPMIN 0.9f          /* between words at least, x-heights: less reads as one word */
 #define TOL 0.02f               /* a recorded point is left out only when the line stays this close to it (x-heights) */
 
 typedef float v4 __attribute__((vector_size(16)));
@@ -22,7 +23,10 @@ static int is_dotted(uint32_t c) { return c == 'i' || c == 'j' || c == 0xe4 || c
 /* letters that may reach over the next one: a bar or a second stroke of their own */
 static int is_multi(uint32_t c) { return in("tfkxTFEHKAXYIJijzqGBDPRMNWMy", c); }
 static int is_punct(uint32_t c) { return in(".,:;'\"!?-", c); }
-static int is_barred(uint32_t c) { return in("tfijTFHAE", c) || (is_dotted(c) && c != 'i' && c != 'j'); }
+/* letters with a bar across, often written on into the next letter */
+static int is_crossed(uint32_t c) { return in("tfTFHAE", c); }
+/* letters that aren't themselves without their bar or dot */
+static int is_marked(uint32_t c) { return is_crossed(c) || is_dotted(c); }
 
 /* ---------------------------------------------------------------- the spans */
 
@@ -220,6 +224,7 @@ struct letter {
 	float odd;                      /* < 0: not worked out */
 	int used;                       /* times the current text used it */
 	unsigned char has, tie, first, last;    /* has ink; written in one stroke with the one before */
+	unsigned char bar;              /* a crossed letter: it has its bar, in a stroke of its own or a neighbour's */
 };
 
 struct pair { uint64_t key; int a, b; };        /* a letter and the next; -1 for a space or an end */
@@ -294,6 +299,116 @@ static int add_pair(struct hw_ownink *b, uint32_t c0, uint32_t c1, int l0, int l
 	return 0;
 }
 
+/* ---- the bar of a crossed letter. The pen often goes from the bar of a t straight into the next letter, and the
+ * spans give that stroke to the next letter alone: the t looks like a bare stem, and the next letter carries a bar.
+ * Two such letters are one piece of writing. */
+
+/* the next stretch of the stroke at or after point *i that runs sideways, a quarter of an x-height long at least, in
+ * the height a bar has over the line (top: the letter's height); its last point, -1 none */
+static int sideways(const float *x, const float *y, int n, int *i, float top)
+{
+	float hi = fmaxf(1.9f, 0.85f * top);
+	for (; *i < n - 1; ++*i) {
+		int j = *i + 1;
+		while (j < n && fabsf(y[j] - y[*i]) <= 0.4f * fabsf(x[j] - x[*i]) + 0.03f && y[j] < -0.3f && y[j] > -hi) j++;
+		j--;
+		if (j > *i && y[*i] < -0.3f && y[*i] > -hi && fabsf(x[j] - x[*i]) >= 0.25f) return j;
+	}
+	return -1;
+}
+
+static float point_seg(float px, float py, float ax, float ay, float bx, float by)
+{
+	float dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+	float t = l > 0 ? fminf(1, fmaxf(0, ((px - ax) * dx + (py - ay) * dy) / l)) : 0;
+	return hypotf(px - ax - t * dx, py - ay - t * dy);
+}
+
+static float cross3(float ax, float ay, float bx, float by, float cx, float cy) { return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); }
+
+/* the two line pieces cross or come within a tenth of an x-height of each other */
+static int touch(float ax, float ay, float bx, float by, float px, float py, float qx, float qy)
+{
+	if (cross3(ax, ay, bx, by, px, py) * cross3(ax, ay, bx, by, qx, qy) < 0 &&
+	    cross3(px, py, qx, qy, ax, ay) * cross3(px, py, qx, qy, bx, by) < 0) return 1;
+	const float d = 0.12f;
+	return point_seg(ax, ay, px, py, qx, qy) < d || point_seg(bx, by, px, py, qx, qy) < d ||
+	       point_seg(px, py, ax, ay, bx, by) < d || point_seg(qx, qy, ax, ay, bx, by) < d;
+}
+
+static int own_bar(const struct hw_ownink *b, const struct stroke *st, const struct sp *L, float top)
+{
+	for (int i = 0; i < L->n; i++) {
+		const struct stroke *S = &st[L->v[i]];
+		int a = 0;
+		if (sideways(b->px + S->off, b->py + S->off, S->n, &a, top) >= 0) return 1;
+	}
+	return 0;
+}
+
+/* the stroke q runs sideways across or from a stroke of the letter */
+static int bars(const struct hw_ownink *b, const struct stroke *st, const struct sp *L, int q, float top)
+{
+	const float *x = b->px + st[q].off, *y = b->py + st[q].off;
+	for (int i = 0, e; (e = sideways(x, y, st[q].n, &i, top)) >= 0; i = e)
+		for (int k = 0; k < L->n; k++) {
+			const struct stroke *S = &st[L->v[k]];
+			const float *u = b->px + S->off, *v = b->py + S->off;
+			for (int a = i; a < e; a++)
+				for (int p = 0; p + 1 < S->n; p++)
+					if (touch(x[a], y[a], x[a + 1], y[a + 1], u[p], v[p], u[p + 1], v[p + 1])) return 1;
+		}
+	return 0;
+}
+
+static void sp_add(struct sp *a, int q)
+{
+	if (sp_has(a, q)) return;
+	int j = a->n++;
+	while (j && a->v[j - 1] > q) { a->v[j] = a->v[j - 1]; j--; }
+	a->v[j] = q;
+}
+
+/* the stroke is a bar and nothing more: wide and flat */
+static int only_bar(const struct hw_ownink *b, const struct stroke *S)
+{
+	struct box r = { INFINITY, -INFINITY, INFINITY, -INFINITY };
+	for (int p = 0; p < S->n; p++) grow_box(&r, b->px[S->off + (size_t)p], b->py[S->off + (size_t)p]);
+	return r.y1 - r.y0 < 0.45;
+}
+
+/* has[k]: the crossed letter k has its bar. One in a stroke that goes on into a neighbour is made its stroke too (and of
+ * the letter between them), which ties them; one that is a stroke of its own credited to a neighbour is given back, and
+ * a neighbour left with nothing is no letter to write with. st: the sample's strokes in b */
+static void find_bars(const struct hw_ownink *b, const struct stroke *st, const uint32_t *t, struct sp *sp, size_t nc, int *owners, unsigned char *has)
+{
+	static const int at[] = { 1, -1, 2 };
+	for (size_t k = 0; k < nc; k++) {
+		if (!is_crossed(t[k]) || !sp[k].n) continue;
+		float top = 0;
+		for (int i = 0; i < sp[k].n; i++)
+			for (int p = 0; p < st[sp[k].v[i]].n; p++) top = fmaxf(top, -b->py[st[sp[k].v[i]].off + (size_t)p]);
+		has[k] = (unsigned char)own_bar(b, st, &sp[k], top);
+		for (int d = 0; d < 3 && !has[k]; d++) {
+			long j = (long)k + at[d];
+			if (j < 0 || j >= (long)nc || t[j] == ' ' || (at[d] == 2 && t[k + 1] == ' ')) continue;
+			for (int i = 0; i < sp[j].n && !has[k]; i++) {
+				int q = sp[j].v[i];
+				if (sp_has(&sp[k], q) || !bars(b, st, &sp[k], q, top)) continue;
+				has[k] = 1;
+				sp_add(&sp[k], q);
+				if (only_bar(b, &st[q])) {
+					for (size_t c = 0; c < nc; c++) if (c != k) sp_del(&sp[c], q);
+					owners[q] = 1;
+					break;
+				}
+				owners[q]++;
+				if (at[d] == 2 && !sp_has(&sp[k + 1], q)) { sp_add(&sp[k + 1], q); owners[q]++; }
+			}
+		}
+	}
+}
+
 int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 {
 	size_t nc = strlen(s->text) + 1;
@@ -301,6 +416,7 @@ int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 	struct sp *sp = NULL;
 	int *owners = NULL, ret = -1;
 	double *fx = NULL, *fy = NULL, *tmp = NULL;
+	unsigned char *bar = NULL;
 	struct hw_sample c = *s;
 	if (!t) return -1;
 	nc = hw_utf8_decode(s->text, t, nc);
@@ -351,6 +467,9 @@ int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 			b->py[b->np] = (float)((k->y[p] - m - slope * k->x[p]) / xh);
 		}
 	}
+	bar = calloc(nc, 1);
+	if (!bar) goto out;
+	find_bars(b, b->st + st0, t, sp, nc, owners, bar);
 	size_t l0 = b->nlet;
 	if (more(&b->let, &b->clet, b->nlet + nc, sizeof *b->let)) goto out;
 	for (size_t k = 0; k < nc; k++) {
@@ -361,6 +480,7 @@ int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 		L->first = !k;
 		L->last = k + 1 == nc;
 		L->odd = -1;
+		L->bar = bar[k];
 		L->sp = (int)b->nsp;
 		if (more(&b->spans, &b->csp, b->nsp + (size_t)sp[k].n, sizeof *b->spans)) goto out;
 		for (int i = 0; i < sp[k].n; i++) {
@@ -398,7 +518,7 @@ int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 out:
 	spans_drop(sp, owners);
 	if (c.spans != s->spans) free(c.spans);
-	free(t); free(fx); free(fy); free(tmp);
+	free(t); free(fx); free(fy); free(tmp); free(bar);
 	return ret;
 }
 
@@ -550,7 +670,7 @@ int hw_ownink_finish(struct hw_ownink *b)
 		qsort(b->gaps, b->ngap, sizeof *b->gaps, cmpf);
 		size_t a = b->ngap / 4, z = 3 * b->ngap / 4;
 		if (z > a) { memmove(b->gaps, b->gaps + a, (z - a) * sizeof *b->gaps); b->ngap = z - a; }
-		b->space = fminf(fmaxf(b->gaps[b->ngap / 2], 0.7f), 2.2f);
+		b->space = fminf(fmaxf(b->gaps[b->ngap / 2], HW_GAPMIN), 2.2f);
 	} else b->space = 1.2f;
 	/* per character: the letters with ink, their medians and deviations */
 	b->bychar = malloc((b->nlet + 1) * sizeof *b->bychar);
@@ -613,7 +733,7 @@ void hw_ownink_start(struct hw_ownink *b, uint64_t seed)
 float hw_ownink_gap(struct hw_ownink *b)
 {
 	if (!b->ngap) return b->space;
-	return fminf(fmaxf(b->gaps[rnd(&b->rng) % b->ngap], 0.7f), 2.2f);
+	return fminf(fmaxf(b->gaps[rnd(&b->rng) % b->ngap], HW_GAPMIN), 2.2f);
 }
 
 void hw_ownink_use(struct hw_ownink *b, const struct hw_ownink_word *w)
@@ -640,9 +760,10 @@ static float odd(struct hw_ownink *b, int id)
 	float v[3] = { L->x1 - L->x0, L->y1 - L->y0, L->y1 }, o = 0;
 	for (int q = 0; q < 3; q++) o += fmaxf(0, fabsf(v[q] - C->med[q]) / C->dev[q] - 2.5f);
 	float r = 0.5f * o;
-	if (L->tie || tied_on(b, id)) r += 0.8f * (L->nsp < C->nst);
+	int miss = is_crossed(L->cp) ? !L->bar : L->nsp < C->nst;
+	if (L->tie || tied_on(b, id)) r += 0.8f * miss;
 	else {
-		r += (is_barred(L->cp) ? 2.5f : 0.8f) * (L->nsp < C->nst) + 0.8f * (L->nsp > C->nst + is_barred(L->cp));
+		r += (is_marked(L->cp) ? 2.5f : 0.8f) * miss + 0.8f * (L->nsp > C->nst + is_marked(L->cp));
 		r += unlike(b, id);
 	}
 	return L->odd = r;
@@ -930,6 +1051,7 @@ int hw_ownink_word(struct hw_ownink *b, const uint32_t *cp, size_t len, struct h
 		for (size_t i = 0; i < w->n; i++) lo = fminf(lo, w->x[i]);
 		for (size_t i = 0; i < w->n; i++) { w->x[i] -= lo; w->xmax = fmaxf(w->xmax, w->x[i]); }
 		for (int u = 0; u < w->nlet; u++) w->cx[u] -= lo;
+		w->left = -lo;                  /* (the first letter was put at 0) */
 		ret = 4 * (size_t)w->lone > len ? HW_OWNINK_LONE : HW_OWNINK_OK;
 	}
 out:

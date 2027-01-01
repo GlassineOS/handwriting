@@ -177,7 +177,7 @@ struct word {
 	size_t len, off;                /* off: its first code point's index in the text */
 	int by;
 	int also_own;                   /* BY_MODEL: put together too, for when there is no style */
-	float gap;                      /* the space to leave before it (box to box) */
+	float gap;                      /* the space to leave before its first letter */
 	struct hw_ownink_word ink;
 };
 
@@ -199,12 +199,12 @@ static void compose(struct own *w, struct word *d)
 	if (d->by == BY_OWN) hw_ownink_use(w->ink, &d->ink);
 }
 
-/* the space to print for the word before `next`: a consumer places a word by its first point, which need not be its
- * leftmost one; NAN when that isn't known yet */
+/* the space to print for the word before `next`: a consumer places a word by its first point, which need not be where
+ * its first letter begins; NAN when that isn't known yet */
 static float gap_to(const struct word *next)
 {
 	if (!next || next->by != BY_OWN || !next->ink.n) return NAN;
-	return next->gap + next->ink.x[0];
+	return next->gap + next->ink.x[0] - next->ink.left;
 }
 
 static void chunk_line(const char *id, size_t chunk, size_t n, int ok, float xmin, float xmax, float gap)

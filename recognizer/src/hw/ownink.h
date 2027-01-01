@@ -44,6 +44,7 @@ struct hw_ownink_word {
 	unsigned char *end;
 	int *ch;                        /* the character of the word each point belongs to */
 	float xmax;
+	float left;                     /* where its first letter begins: a tail may reach back further */
 	int runs, lone;                 /* runs it was put together from; letters set beside their neighbour */
 	int nlet;
 	int let[HW_OWNINK_WORD];        /* the book's letters used */

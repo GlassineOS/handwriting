@@ -92,7 +92,7 @@ class OwnInk(KitCase):
             xs, nxt = word(ev, i + 1)
             lead = xs[0] - nxt["xmin"]
             leads.append(lead)
-            self.assertTrue(0.7 - 1e-5 <= c["gap"] - lead <= 2.2 + 1e-5, (i, c["gap"], lead))
+            self.assertTrue(0.9 - 1e-5 <= c["gap"] - lead <= 2.2 + 1e-5, (i, c["gap"], lead))
         self.assertGreater(max(leads), 0.1)
         # a word twice is two drawings
         two = self.stream(text="lazy lazy")

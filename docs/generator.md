@@ -173,6 +173,11 @@ letter with strokes of its own, spans per character); with fewer the model write
 (`hw_gen_fixed_spans`; the model's style is read with the same repair). This is done on a copy in memory: a sample's ID
 is a hash of its stored line, and no sample is ever written back.
 
+**Bars.** The pen often goes from the bar of a t or f straight into the next letter, and the spans give that stroke to
+the next letter alone. A stroke that runs sideways across a crossed letter's stem is its bar: the two letters are then
+one piece of writing, never used apart. A bar that is a stroke of its own goes back to its letter. A crossed letter with
+no bar found costs extra, as an i without its dot does.
+
 **Book.** Made once per process. Per sample the line written on (a robust straight line through the feet of the small
 letters) and the x-height; per letter its box in x-heights and whether it is written in one stroke with the letter
 before; the pairs of neighbours; per character the usual size, baseline and stroke count; the middle half of the

@@ -185,9 +185,68 @@ static int same_ink(const struct hw_ownink_word *a, const struct hw_ownink_word 
 	return a->n == b->n && !memcmp(a->x, b->x, a->n * 4) && !memcmp(a->y, b->y, a->n * 4) && !memcmp(a->end, b->end, a->n);
 }
 
+/* ---- the bar of a t, written on into the next letter or credited to it */
+
+enum { BAR_ON, BAR_LENT };
+
+/* "te na": a stem, then (BAR_ON) the bar and the e in one stroke, or (BAR_LENT) the bar and the e, both the e's */
+static void bar_sample(int how, struct hw_sample *s)
+{
+	static struct ink k;
+	memset(&k, 0, sizeof k);
+	strcpy(k.text, "te na");
+	double x = 1 + uni(0, 0.2), w = uni(0.5, 0.8);
+	line2(&k, x, 8, x, 10);
+	credit(&k, 0, 0);
+	double p[6][2] = { { x - 0.3, 9 }, { x + 0.4, 9 }, { x + 0.5, 10 }, { x + 0.5 + w / 2, 9 }, { x + 0.5 + w, 10 } };
+	if (how == BAR_ON) stroke(&k, (const double (*)[2])p, 5);
+	else {
+		stroke(&k, (const double (*)[2])p, 2);
+		stroke(&k, (const double (*)[2])(p + 2), 3);
+		credit(&k, 1, 2);
+	}
+	credit(&k, 1, 1);
+	x += 2.5;
+	x += letter(&k, 3, x) + 0.2;
+	letter(&k, 4, x);
+	parse(&k, s);
+}
+
+static void test_bars(void)
+{
+	for (int how = BAR_ON; how <= BAR_LENT; how++) {
+		struct hw_ownink *b = hw_ownink_new();
+		for (int i = 0; i < 20; i++) {
+			struct hw_sample s;
+			bar_sample(how, &s);
+			CHECK(hw_ownink_add(b, &s) == 1, "a t's sample not taken");
+			hw_sample_free(&s);
+		}
+		CHECK(!hw_ownink_finish(b), "finish");
+		struct hw_ownink_word w = { 0 };
+		for (int seed = 0; seed < 8; seed++) {
+			hw_ownink_start(b, (uint64_t)seed);
+			int r = write_word(b, "te", &w);
+			CHECK(r == HW_OWNINK_OK, "te: %d", r);
+			if (r != HW_OWNINK_OK) continue;
+			/* level, as high as the bar: how wide, in points of the t */
+			float lo = INFINITY, hi = -INFINITY;
+			for (size_t p = 0; p < w.n; p++)
+				if (w.ch[p] == 0 && fabsf(w.y[p] - 1) < 1e-3f) { lo = fminf(lo, w.x[p]); hi = fmaxf(hi, w.x[p]); }
+			CHECK(hi - lo > 0.6f, "the t has no bar (%d, seed %d)", how, seed);
+			if (how == BAR_ON) CHECK(w.let[1] == w.let[0] + 1, "a t and the letter it is written on into came apart");
+		}
+		/* an e with a t's bar in it goes with nothing else */
+		if (how == BAR_ON) CHECK(write_word(b, "ena", &w) == HW_OWNINK_CANT, "a letter that carries a t's bar was used without the t");
+		hw_ownink_word_free(&w);
+		hw_ownink_free(b);
+	}
+}
+
 int main(void)
 {
 	test_fix();
+	test_bars();
 	for (size_t i = 0; i < NS - 1; i++) {
 		char text[64];
 		snprintf(text, sizeof text, "%s %s %s", VOCAB[i % NV], VOCAB[(i * 5 + 1) % NV], VOCAB[(i * 7 + 3) % NV]);
@@ -199,7 +258,7 @@ int main(void)
 	CHECK(hw_ownink_samples(b) == NS && NS >= HW_OWNINK_MIN, "%zu samples", hw_ownink_samples(b));
 	CHECK(fabs(hw_ownink_xh(b) - 1) < 1e-6, "x-height %g", hw_ownink_xh(b));
 	CHECK(hw_ownink_has(b, 'm') && hw_ownink_has(b, 'z') && !hw_ownink_has(b, 'q'), "characters");
-	CHECK(hw_ownink_space(b) >= 0.7f && hw_ownink_space(b) <= 2.2f, "space %g", hw_ownink_space(b));
+	CHECK(hw_ownink_space(b) >= 0.9f && hw_ownink_space(b) <= 2.2f, "space %g", hw_ownink_space(b));
 
 	struct hw_ownink_word w = { 0 }, w2 = { 0 };
 	static const char *const words[] = { "mama", "name", "roses", "ensnare", "a", "moon", "sooner" };
