@@ -25,6 +25,10 @@ struct hw_sample;
  * each with hw_sample_free, then the array), or 1 with the reason in why (few-samples, error). */
 int hw_kit_style_ink(const char *lang, struct hw_sample **ss, size_t *nss, char *why, size_t n);
 
+/* All the samples the person's own ink may be put together from for `lang` (ownink.h, spec 007 FR-039), one at a
+ * time: take(arg, sample), nonzero to stop. 0, or -1. */
+int hw_kit_own_ink(const char *lang, int (*take)(void *arg, const struct hw_sample *s), void *arg);
+
 /* ---- what the kit page shows */
 
 struct hw_kit_status {

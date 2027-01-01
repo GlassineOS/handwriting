@@ -122,7 +122,7 @@ repository or its tests.
 The Write page's Generator option shows ink while it is decoded (spec 011 FR-008b). It is the model's own draft, one
 draft with the recipe and nothing chosen or corrected afterwards, handed out in pieces instead of at the end:
 
-    glassine-handwriting generate [--model DIR|FILE] (--style REFS.jsonl | --own [--lang LANG])
+    glassine-handwriting generate [--model DIR|FILE] (--style REFS.jsonl | --own [--lang LANG] [--ink own|model])
         (--stream --text TEXT | --serve) [--group N] [--threads N] [--seed S] [--xh EM]
 
 `--stream` writes one text and exits; `--serve` keeps the process (model and style worked out once) and reads requests
@@ -130,7 +130,7 @@ on standard input, one per line, tab separated: `write ID TEXT` (TEXT with `\\`,
 `write` or a `cancel` stops the one running at once (the decoder checks after each point); an unfinished text is
 reported as `stopped` and nothing of it follows. `--own` takes the style from the person's own samples, chosen as the kit
 chooses them (`kit.c`, at least 20), and the generator from where the kit looks for it; nothing is written to the store
-or to a file. Both imply `--raw` (one draft); `--bench` and `--drafts` are refused (exit 2).
+or to a file. With enough of their samples `--own` writes mostly from their own ink (below). Both imply `--raw` (one draft); `--bench` and `--drafts` are refused (exit 2).
 
 Output is JSON lines on standard output, flushed per line:
 
@@ -149,7 +149,7 @@ draft places a word at `x - xmin + cursor` and moves the cursor by `xmax - xmin 
 out itself (the app, which wraps them into its lines) places each word by its first point as soon as it starts and
 never moves it. Chunks are always handed out in text order. A `pts` line of a chunk never comes before the `chunk` line of the one
 before. Errors: `the generator can't write U+XXXX` (the app leaves the character out and asks again), `few-samples`
-(`--own` with fewer than 20 usable samples), `style: …` (the reference ink gives no style; before `ready`, id `0`), a
+(`--own` with fewer than 20 usable samples, and no own ink), `style: …` (the reference ink gives no style; before `ready`, id `0`), a
 word that does not fit a chunk.
 
 `--group N` (default 8, at most 16) is how many consecutive words are decoded together. A batch decodes each word as it
@@ -158,6 +158,48 @@ all of them; the words of a group after the first are held back until their turn
 the slowest. `--threads N` spreads the matrix products of one step over N threads (the output does not depend on it).
 Test: `tests/test-gen.c` (the points of the stream are the draft's, bit for bit, for any threads and group; a stop stops
 at the batch it was asked in), `tests/test_generate.py` and `tests/test_kit.py` (the command line, `--serve`, `--own`).
+
+### Their own ink (`--own`, `--ink own`)
+
+Text in the person's hand is put together from runs of their own writing where that covers it (spec 007 FR-039;
+`ownink.c`). Neighbouring runs overlap by one letter, so every move from a letter to the next is one their hand made;
+the model writes only the words this can't. `--ink own` is the default; `--ink model` is the model alone, to compare.
+
+**Samples.** All the person's samples the style may use, not the kit's 40: prompted, spans exact, of the language, not
+held back, none left out with its variant, never generated ink (`hw_kit_own_ink`). From 100 usable ones (a small
+letter with strokes of its own, spans per character); with fewer the model writes everything, as above.
+
+**Spans.** A stroke credited to a neighbouring letter is given back and a dot goes to its i, j or umlaut
+(`hw_gen_fixed_spans`; the model's style is read with the same repair). This is done on a copy in memory: a sample's ID
+is a hash of its stored line, and no sample is ever written back.
+
+**Bars.** The pen often goes from the bar of a t or f straight into the next letter, and the spans give that stroke to
+the next letter alone. A stroke that runs sideways across a crossed letter's stem is its bar: the two letters are then
+one piece of writing, never used apart. A bar that is a stroke of its own goes back to its letter. A crossed letter with
+no bar found costs extra, as an i without its dot does.
+
+**Book.** Made once per process. Per sample the line written on (a robust straight line through the feet of the small
+letters) and the x-height; per letter its box in x-heights and whether it is written in one stroke with the letter
+before; the pairs of neighbours; per character the usual size, baseline and stroke count; the middle half of the
+person's word gaps. A letter that is unusual for them costs more: an odd size, a missing bar or dot, and a shape closer
+to another character's than to their other copies of it (worked out when first needed, then kept).
+
+**A word.** The cheapest chain of runs: a run goes on as the sample does; a new run is joined at a letter both have,
+judged by that letter's height, baseline and width, and placed so the two copies' middles meet. A pair they never wrote
+side by side is set from a single letter. A word with a character they never wrote, or with more than one such letter
+per four letters, is the model's (if the model can't write it either, the latter is still put together). A letter used
+once in a text costs 1.5 more, so a word that comes twice is two drawings. The same samples, text and seed give the
+same ink. Points are the recorded ones, no more of them than the shape needs and none farther apart than 0.2 x-heights.
+
+**Stream.** The same events, one chunk per word in text order; `cancel` is honoured between words. `ready` comes as
+soon as the book is made: `xh` and `gap` are the book's, `chars` are the model's and the person's together. The model's
+style is worked out meanwhile on a thread of its own, and a word of the model's waits for it; such words are decoded
+one at a time. Without a style, or when the model fails on a word, that chunk has `ok` 0 and the text goes on. An own-ink
+word starts at `x` 0 and its points come 8 to a line. A consumer places a word by its first point, which need not be its
+leftmost, so the `gap` before an own-ink word allows for that; before a model's word an own-ink word has no `gap`.
+
+The ink is display only, as above (spec 010 FR-010): never a sample, never adaptation material; the kit does not use
+this writer. Tests: `tests/test-ownink.c` and `tests/test_ownink.py`.
 
 ## Architecture 2: the line decoder with reference tokens and a letter plan (ghg version 2)
 

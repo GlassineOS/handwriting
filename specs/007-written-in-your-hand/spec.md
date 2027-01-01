@@ -426,6 +426,21 @@ reaches a contribution.
   steps in spec 010 (FR-004 to FR-007 there): several drafts and the most consistent kept, broken
   drafts rejected, i, j and umlaut marks in the person's own way, words spaced as the person spaces
   them, punctuation from real handwriting.
+- **FR-039**: **From their own ink.** Text in your hand is put together from the person's own writing where
+  that covers it: runs of letters taken from their samples, each overlapping the next by one letter, so that
+  every move from a letter to the next is one their hand made. The generator writes only the words this can't.
+  - Only the samples the style may use (FR-006, FR-006a) are read, all of them, and none is changed.
+  - It is used once the person has at least 100 usable samples; with fewer, the generator writes everything.
+  - A letter written with a bar or a dot has it, and never brings a neighbour's; a letter that doesn't look
+    like the person's other copies of it is used only when there is no better one.
+  - A pair of characters they never wrote side by side is set from single letters. A word that needs more than
+    one such letter for every four letters, or a character they never wrote, is the generator's.
+  - The same samples, text and seed give the same ink. Where there is a choice, a word that comes twice in a
+    text is two drawings.
+  - The ink is generated ink in every rule of this spec (FR-028 to FR-031, FR-036): the person did not write
+    this text. It never teaches the recognizer, the kit of spec 010 included: it holds nothing their samples
+    don't, and would only count them twice.
+  - For "Which one did you write?" (spec 009), the sample a pair is about is left out.
 - **FR-037**: Without the generator, with the style not ready, or for a character the generator can't
   write, Autograph is as spec 003 says, and one plain sentence on the font page says why (FR-005).
   Whether text in your hand is used by default once the style is ready is the person's setting on the

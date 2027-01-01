@@ -243,6 +243,12 @@ int hw_gen_encode(const struct hw_gen *g, const float *x, const int *cid, const 
 /* generate --stream / --serve (genstream.c): JSON lines as the ink is decoded. 0 done, 1 failed. */
 int hw_gen_stream_once(const struct hw_gen *g, const struct hw_gen_style *st, const char *text, const struct hw_gen_opts *o, double xh);
 int hw_gen_stream_serve(const struct hw_gen *g, const struct hw_gen_style *st, const struct hw_gen_opts *o, double xh);
+/* generate --own (ownink.h): the words of `text` (NULL: serve requests) from runs of the person's own ink where the
+ * book covers them, else from the model in the style of the samples ss (worked out on a thread while the first
+ * words are written; ns 0: there is none, and such a word is left out). xh: em, 0 the book's. */
+struct hw_ownink;
+int hw_gen_stream_own(const struct hw_gen *g, struct hw_ownink *ink, const struct hw_sample *ss, size_t ns, const char *text,
+		      const struct hw_gen_opts *o, double xh);
 
 /* glassine-handwriting generate ... (gencli.c): argv without the command; 0 done, 1 failed, 2 usage */
 int hw_gen_cli(int argc, char **argv);
