@@ -22,7 +22,12 @@ int rpush(struct rpts *r, double x, double y, int lab, int end);
 /* a sample line: its points with the character (index into the text's code points, -1 none) each
  * belongs to, the code points, and the preparation's own measures (xh, base) */
 struct sline { struct rpts r; unsigned *cps; size_t nc; int use; double xh, base; };
+/* (a sample's spans are repaired first, on a copy: hw_gen_fixed_spans) */
 int hw_gen_sample_points(const struct hw_sample *s, struct sline *L);
+/* ownink.c: a copy of the sample's spans with strokes credited to a neighbouring letter given back and dots given
+ * to their i, j or umlaut; nspans arrays, each ended with -1, in one block (free() it). NULL when there is nothing
+ * to work on or out of memory. The sample is not changed, and no sample is ever written back. */
+int **hw_gen_fixed_spans(const struct hw_sample *s);
 void hw_gen_sline_free(struct sline *L);
 int hw_gen_is_xlet(unsigned c);        /* the small letters acemnorsuvwxz */
 

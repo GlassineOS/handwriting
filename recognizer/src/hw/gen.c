@@ -885,7 +885,20 @@ static void bars_to_their_letters(const struct hw_sample *s, const struct sline 
  * the small letters, and the sample's x-height = the median height of the small letters whose strokes
  * are theirs alone (xh NAN if none). A stroke several characters share is cut into parts of
  * equal arc length in their order (the preparation's fallback when no aligner is at hand). */
+static int sample_points(const struct hw_sample *s, struct sline *L);
+
 int hw_gen_sample_points(const struct hw_sample *s, struct sline *L)
+{
+	int **fixed = hw_gen_fixed_spans(s);
+	if (!fixed) return sample_points(s, L);
+	struct hw_sample c = *s;
+	c.spans = fixed;
+	int r = sample_points(&c, L);
+	free(fixed);
+	return r;
+}
+
+static int sample_points(const struct hw_sample *s, struct sline *L)
 {
 	L->nc = strlen(s->text) + 1;
 	L->cps = malloc(L->nc * sizeof *L->cps);

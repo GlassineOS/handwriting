@@ -15,6 +15,7 @@
 #include "genread.h"
 #include "kit.h"
 #include "model.h"
+#include "ownink.h"
 #include "store.h"
 
 static double now_s(void)
@@ -31,7 +32,18 @@ static void usage(void)
 	      "           [--bias B] [--adv P] [--pen P] [--stats FILE]\n"
 	      "           [--align arc|local] [--recognizer FILE] [--reject-misread [CUT]] [--drop-rejected] [--score-cut X] [--steady PULL] [--raw] [--trace FILE] [--qtrace FILE] [--bench [--reps N]]\n"
 	      "           [--group N] [--samebias S] [--line-chars N]   (architecture 2: always raw; N -1: one word a line)\n"
-	      "       glassine-handwriting generate [--model DIR|FILE] --own [--lang LANG] (--stream --text TEXT | --serve) [--group N] [--threads N] [--seed S]\n", stderr);
+	      "       glassine-handwriting generate [--model DIR|FILE] --own [--lang LANG] (--stream --text TEXT | --serve) [--ink own|model] [--group N] [--threads N] [--seed S]\n", stderr);
+}
+
+static int own_add(void *arg, const struct hw_sample *s) { return hw_ownink_add(arg, s) < 0; }
+
+/* the person's own ink, NULL when there is too little of it (or it can't be read): the model writes everything */
+static struct hw_ownink *own_book(const char *lang)
+{
+	struct hw_ownink *b = hw_ownink_new();
+	if (b && !hw_kit_own_ink(lang, own_add, b) && hw_ownink_samples(b) >= HW_OWNINK_MIN && !hw_ownink_finish(b)) return b;
+	hw_ownink_free(b);
+	return NULL;
 }
 
 /* the draft as a sample line (docs/samples.md): em units, the model's unit the x-height xh em, the baseline `base` em down */
@@ -161,6 +173,7 @@ int hw_gen_cli(int argc, char **argv)
 	double xh = 0, base = 1.0;      /* xh 0: the writer's own, measured on the reference ink */
 	int bench = 0, reps = 3;
 	const char *recf = NULL;
+	const char *inkarg = NULL;      /* --own: whose ink, "own" (the default) or "model" */
 	int alm = -1;                   /* letter labels: -1 the default */
 	int misread = 0;
 	double rcut = 0, scut = -1, steady = -1;
@@ -178,6 +191,7 @@ int hw_gen_cli(int argc, char **argv)
 		else if (!strcmp(a, "--stream")) stream = 1;
 		else if (!strcmp(a, "--serve")) serve = 1;
 		else if (!strcmp(a, "--own")) own = 1;
+		else if (!strcmp(a, "--ink") && v) inkarg = argv[++i];
 		else if (!strcmp(a, "--group") && v) group = atoi(argv[++i]);
 		else if (!strcmp(a, "--samebias") && v) { o.samebias = (float)atof(argv[++i]); o.samebias_set = 1; }
 		else if (!strcmp(a, "--line-chars") && v) o.line_chars = atoi(argv[++i]);
@@ -209,7 +223,7 @@ int hw_gen_cli(int argc, char **argv)
 	if (own && !model) { hw_kit_generator_dir(gdir, sizeof gdir); model = gdir; }
 	if (!raw && !drafts_set) o.drafts = HW_GENQ_DRAFTS;
 	if (!model || (!refs && !own) || (refs && own) || (!text && !serve) || (stream && serve) || ((stream || serve) && (bench || o.drafts != 1)) ||
-	    (own && !(stream || serve)) || o.drafts < 1 || o.drafts > 4096 || o.first < 0 || xh < 0 || reps < 1 || strlen(lang) > 30) {
+	    (own && !(stream || serve)) || (inkarg && (!own || (strcmp(inkarg, "own") && strcmp(inkarg, "model")))) || o.drafts < 1 || o.drafts > 4096 || o.first < 0 || xh < 0 || reps < 1 || strlen(lang) > 30) {
 		usage();
 		return 2;
 	}
@@ -260,6 +274,19 @@ int hw_gen_cli(int argc, char **argv)
 	char *line = NULL;
 	size_t lcap = 0;
 	int rc = 1;
+	if (own && !(inkarg && !strcmp(inkarg, "model"))) {
+		/* their own writing put together, the model for the words it doesn't cover (FR-039); display only */
+		struct hw_ownink *book = own_book(lang);
+		if (book) {
+			char why[64];
+			if (hw_kit_style_ink(lang, &ss, &ns, why, sizeof why)) fprintf(stderr, "glassine-handwriting: the style: %s\n", why);
+			o.drafts = 1;
+			o.group = group;
+			rc = hw_gen_stream_own(g, book, ss, ns, serve ? NULL : text, &o, xh);
+			hw_ownink_free(book);
+			goto out;
+		}
+	}
 	if (own) {
 		/* the person's own samples, as the kit chooses them (the app's Generator option): never written anywhere */
 		char why[64];

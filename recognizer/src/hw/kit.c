@@ -1072,6 +1072,45 @@ int hw_kit_style_ink(const char *lang, struct hw_sample **ss, size_t *nss, char 
 	return 0;
 }
 
+/* All the samples the person's own ink may be put together from (ownink.c, spec 007 FR-039): the style's filters
+ * (plan_make), spans exact, none left out with its variant (FR-006a), never generated ink; all of them, one at a
+ * time, in the order stored. 0, or -1 when take said so or on an error. */
+int hw_kit_own_ink(const char *lang, int (*take)(void *arg, const struct hw_sample *s), void *arg)
+{
+	char base[36];
+	base_of(lang, base, sizeof base);
+	struct plan p;
+	if (plan_make(base, &p)) { plan_free(&p); return -1; }
+	/* the ids first: the index is borrowed until the next call into the store */
+	char (*ids)[17] = malloc((p.n + 1) * sizeof *ids);
+	size_t n = 0;
+	if (ids)
+		for (size_t i = 0; i < p.n; i++)
+			if (p.ref[i]) memcpy(ids[n++], p.ix[i].meta.id, 17);
+	plan_free(&p);
+	if (!ids) return -1;
+	struct hw_mark *marks = NULL;
+	size_t nmarks = 0;
+	int r = hw_marks(&marks, &nmarks) ? -1 : 0;
+	for (size_t i = 0; i < n && !r; i++) {
+		int out = 0, err = 0;
+		for (size_t k = 0; k < nmarks; k++) out |= marks[k].kind == HW_MARK_WAY_OUT && !strcmp(marks[k].id, ids[i]);
+		if (out) continue;
+		char *js = hw_samples_line(ids[i], NULL, &err);
+		if (!js) continue;
+		struct hw_sample s;
+		char e2[128];
+		if (!hw_json_generated(js) && !hw_sample_parse(js, &s, e2, sizeof e2)) {
+			if (!strcmp(s.source, "prompted") && !strcmp(s.spans_source, "exact") && s.nspans) r = take(arg, &s) ? -1 : 0;
+			hw_sample_free(&s);
+		}
+		free(js);
+	}
+	free(marks);
+	free(ids);
+	return r;
+}
+
 int hw_kit_run(const struct hw_kit_opts *o)
 {
 	char base[36], rel[200];
