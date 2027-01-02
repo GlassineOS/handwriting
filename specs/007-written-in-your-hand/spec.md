@@ -430,6 +430,10 @@ reaches a contribution.
   that covers it: runs of letters taken from their samples, each overlapping the next by one letter, so that
   every move from a letter to the next is one their hand made. The generator writes only the words this can't.
   - Only the samples the style may use (FR-006, FR-006a) are read, all of them, and none is changed.
+  - Samples in a language that had no recognizer when they were written are used too, in text of any language: the hand
+    is the same. Which strokes are which letter is worked out on the device from the text they were written to, kept
+    apart from the samples, and only good matches are used.
+  - An umlaut is never written without its marks.
   - It is used once the person has at least 100 usable samples; with fewer, the generator writes everything.
   - A letter written with a bar or a dot has it, and never brings a neighbour's; a letter that doesn't look
     like the person's other copies of it is used only when there is no better one.

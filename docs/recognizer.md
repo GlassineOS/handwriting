@@ -977,7 +977,7 @@ Nothing in it leaves the device except by export or a donation the person writes
 - `kit/LANG/meta`, `stats`, `lines/ID` and `kit.budget`, `kit.run`: the generated lines kept for the
   adaptation of the base model `LANG` (Generated lines, below). Never samples: not in `samples.jsonl`,
   the index, an export or a donation.
-- `letters/model`: the letter model (below); `letters/usable` (its usable samples, below); `letters/font` (`NAME VERSION PATH`, tab-separated:
+- `letters/model`: the letter model (below); `letters/usable` (its usable samples, below); `letters/matched` (the letters found in samples stored without, docs/generator.md, "Their own ink"); `letters/font` (`NAME VERSION PATH`, tab-separated:
   the installed font, PATH its Regular style's file; then `style STYLE PATH` for Calligraphy and Brush and `nib DEG`,
   the nib angle it was made with, and `random on` when made with random alternates; a font installed before the styles has the first line alone) and `letters/font-version` (the last version made, so a removed and
   remade font doesn't reuse one) and `letters/font-model` (a hash of the letters the installed
