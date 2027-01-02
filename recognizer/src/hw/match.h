@@ -14,7 +14,7 @@
 /* 1 when none of the sample's characters has a stroke */
 int hw_match_wanted(const struct hw_sample *s);
 /* Gives s its spans. *fit: how well the ink fits the text, 0..1. 0 done, 1 not to be matched (too short, a character
- * the model lacks), -1 out of memory. Safe from several threads once l is loaded. */
+ * the model lacks), -1 out of memory. Safe from several threads between hw_size_hold(l->lang) and hw_size_hold(NULL). */
 int hw_match_spans(struct hw_lang *l, struct hw_sample *s, double *fit);
 
 /* Matches what of the n samples (their ids) the store's file has no match for yet, over `threads` threads, and keeps

@@ -158,6 +158,8 @@ class OwnInk(KitCase):
         self.assertEqual(ev[-1]["t"], "done")
         after = self.store()
         new = after.pop("letters/matched").decode()
+        for d in (before, after):
+            d.pop("size", None)         # (the measured letters, derived: whoever runs the recognizer writes it)
         self.assertEqual(before, after)
         self.assertEqual(sorted(ln.split()[0] for ln in new.splitlines()[1:]), sorted(de))
         self.assertTrue(all(ln.split()[1:] == ["1.000", "0,1"] for ln in new.splitlines()[1:]), new)

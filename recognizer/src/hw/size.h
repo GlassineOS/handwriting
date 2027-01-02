@@ -50,6 +50,10 @@ void hw_size_ref_for(const char *lang, const struct hw_units *u, const struct hw
 void hw_size_ref_prior(const char *lang, const struct hw_units *u, const struct hw_area *a, double base, double prior,
 		       struct hw_size_ref *out);
 
+/* The person's letters for lang as they are now, kept as they are until hw_size_hold(NULL): between the two, runs
+ * of that language may be made from several threads (they read the store only here). */
+void hw_size_hold(const char *lang);
+
 /* The reference height a model that reads it (ghm version 2) scales the ink by: the
  * person's small letters, else HW_LINE_XH lines, or for a line of writing far smaller than
  * that twice its own small letters (docs/recognizer.md, Size); 0 without either. *base: the guide line

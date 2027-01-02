@@ -293,9 +293,11 @@ long hw_match_update(struct hw_lang *l, char (*ids)[17], size_t n, int threads, 
 	pthread_t th[16];
 	int nt = 0;
 	if (threads > 16) threads = 16;
+	if (j.n) hw_size_hold(l->lang);
 	for (; nt < threads - 1 && (size_t)nt + 1 < j.n; nt++) if (pthread_create(&th[nt], NULL, work, &j)) break;
 	work(&j);
 	for (int i = 0; i < nt; i++) pthread_join(th[i], NULL);
+	hw_size_hold(NULL);
 	if (j.bad) goto out;
 	did = (long)(now->n - kept);
 	if (now->n) qsort(now->r, now->n, sizeof *now->r, cmp_rec);
