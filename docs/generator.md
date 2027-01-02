@@ -165,12 +165,23 @@ Text in the person's hand is put together from runs of their own writing where t
 `ownink.c`). Neighbouring runs overlap by one letter, so every move from a letter to the next is one their hand made;
 the model writes only the words this can't. `--ink own` is the default; `--ink model` is the model alone, to compare.
 
-**Samples.** All the person's samples the style may use, not the kit's 40: prompted, spans exact, of the language, not
-held back, none left out with its variant, never generated ink (`hw_kit_own_ink`). From 100 usable ones (a small
+**Samples.** All the person's samples the style may use, not the kit's 40: prompted, spans exact, of the language (and
+those of the next paragraph), not held back, none left out with its variant, never generated ink (`hw_kit_own_ink`). From 100 usable ones (a small
 letter with strokes of its own, spans per character); with fewer the model writes everything, as above.
 
+**Samples of a language nothing reads** (German without a German model) are stored without letters: no strokes assigned to
+any character. The hand is the same, so they are used too, whatever language is asked for: the base model aligns each
+with its own text (`hw_match_spans`, `match.c`), late dots and bars go to their letter as when a sample is stored, and a
+sample counts from the fit a prompted sample needs (0.6). A text of one character is all that character. A character the
+model lacks is matched as the one drawn much like it (ä as a, “ as "). The result is kept in the store's `letters/matched`:
+per sample its id, fit and stroke numbers, nothing of the text or the ink; derived, tied to the model's hash, made once
+(several samples at a time, `--threads`), and without the samples that are gone from the next start on. Nobody checked
+these cuts, so they are held to more: an umlaut without marks above a body, a tall character that isn't tall and a sample
+whose x-height is far from the others' are not used. They don't change the size of the text or its word gaps while there
+are 100 samples with exact spans. `--lang` with a language nothing reads is the English model's.
+
 **Spans.** A stroke credited to a neighbouring letter is given back and a dot goes to its i, j or umlaut
-(`hw_gen_fixed_spans`; the model's style is read with the same repair). This is done on a copy in memory: a sample's ID
+(`hw_gen_fixed_spans`; the model's style is read with the same repair); an umlaut's marks may be one wide dash. This is done on a copy in memory: a sample's ID
 is a hash of its stored line, and no sample is ever written back.
 
 **Bars.** The pen often goes from the bar of a t or f straight into the next letter, and the spans give that stroke to

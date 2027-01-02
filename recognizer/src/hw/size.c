@@ -191,6 +191,17 @@ static void size_save(const struct meas *m, size_t n)
 	close(fd);
 }
 
+static int held;                /* changes only while one thread runs (hw_size_hold) */
+static void person(const char *lang);
+
+void hw_size_hold(const char *lang)
+{
+	held = 0;
+	if (!lang) return;
+	person(lang);
+	held = 1;
+}
+
 int hw_size_drop(const char *id)
 {
 	size_t n;
@@ -222,6 +233,7 @@ int hw_size_drop(const char *id)
  * once is not read again */
 static void person(const char *lang)
 {
+	if (held) return;
 	char p[4096];
 	struct stat st;
 	if (hw_store_path(p, sizeof p, "samples.jsonl") || stat(p, &st)) {

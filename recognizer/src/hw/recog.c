@@ -260,7 +260,8 @@ static int run_engine(struct hw_lang *l, const struct hw_stroke *s, size_t ns, d
 static int cache_on;
 static struct hw_cache_ent { uint64_t key; struct hw_run r; size_t dim; int have; unsigned long used; } *ents;
 static int cache_cap = RUN_CACHE_MIN;
-static unsigned long cache_tick, engine_runs;
+static unsigned long cache_tick;
+static _Atomic unsigned long engine_runs;     /* atomic: match.c runs the engine from several threads */
 
 static void cache_free(void)
 {

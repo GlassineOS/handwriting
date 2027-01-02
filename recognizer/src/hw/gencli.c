@@ -16,6 +16,7 @@
 #include "kit.h"
 #include "model.h"
 #include "ownink.h"
+#include "recog.h"
 #include "store.h"
 
 static double now_s(void)
@@ -38,10 +39,10 @@ static void usage(void)
 static int own_add(void *arg, const struct hw_sample *s) { return hw_ownink_add(arg, s) < 0; }
 
 /* the person's own ink, NULL when there is too little of it (or it can't be read): the model writes everything */
-static struct hw_ownink *own_book(const char *lang)
+static struct hw_ownink *own_book(const char *lang, int threads)
 {
 	struct hw_ownink *b = hw_ownink_new();
-	if (b && !hw_kit_own_ink(lang, own_add, b) && hw_ownink_samples(b) >= HW_OWNINK_MIN && !hw_ownink_finish(b)) return b;
+	if (b && !hw_kit_own_ink(lang, threads, own_add, b) && hw_ownink_samples(b) >= HW_OWNINK_MIN && !hw_ownink_finish(b)) return b;
 	hw_ownink_free(b);
 	return NULL;
 }
@@ -274,9 +275,12 @@ int hw_gen_cli(int argc, char **argv)
 	char *line = NULL;
 	size_t lcap = 0;
 	int rc = 1;
+	/* a language nothing here reads: the person's hand as the English model knows it (the app asks the same way) */
+	char readby[36];
+	if (own && hw_lang_base(lang, readby, sizeof readby) && hw_lang_get("en")) lang = "en";
 	if (own && !(inkarg && !strcmp(inkarg, "model"))) {
 		/* their own writing put together, the model for the words it doesn't cover (FR-039); display only */
-		struct hw_ownink *book = own_book(lang);
+		struct hw_ownink *book = own_book(lang, o.threads);
 		if (book) {
 			char why[64];
 			if (hw_kit_style_ink(lang, &ss, &ns, why, sizeof why)) fprintf(stderr, "glassine-handwriting: the style: %s\n", why);

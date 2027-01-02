@@ -243,6 +243,83 @@ static void test_bars(void)
 	}
 }
 
+/* ---- samples without exact spans: umlauts, a tall sign by itself, the size */
+
+/* "än na" (xh 1), not exact; mark: 0 none, 1 one dash wider than a dot credited to the n, 2 two dots, 3 dots and no a */
+static void umlaut_sample(int mark, struct hw_sample *s)
+{
+	static struct ink k;
+	memset(&k, 0, sizeof k);
+	strcpy(k.text, "an na");
+	double x = 1;
+	if (mark == 3) x += 0.7;
+	else x += letter(&k, 0, x);
+	x += 0.2;
+	x += letter(&k, 1, x) + 1.5;
+	if (mark == 1) { credit(&k, 1, k.nst); line2(&k, 0.9, 8.5, 1.7, 8.45); }
+	if (mark >= 2) for (int i = 0; i < 2; i++) { credit(&k, 0, k.nst); line2(&k, 1.1 + 0.3 * i, 8.5, 1.13 + 0.3 * i, 8.45); }
+	x += letter(&k, 3, x) + 0.2;
+	letter(&k, 4, x);
+	parse(&k, s);
+	free(s->text);
+	s->text = strdup("\xc3\xa4n na");
+	strcpy(s->spans_source, "inferred");
+}
+
+static void test_unchecked(void)
+{
+	static const uint32_t an[] = { 0xe4, 'n' }, euro[] = { 0x20ac };
+	struct hw_ownink_word w = { 0 };
+	for (int mark = 0; mark < 4; mark++) {
+		struct hw_ownink *b = hw_ownink_new();
+		for (int i = 0; i < 12; i++) {
+			struct hw_sample s;
+			umlaut_sample(mark, &s);
+			CHECK(hw_ownink_add(b, &s) == 1, "an umlaut's sample not taken");
+			hw_sample_free(&s);
+		}
+		CHECK(!hw_ownink_finish(b), "finish");
+		hw_ownink_start(b, 1);
+		int r = hw_ownink_word(b, an, 2, &w), good = mark == 1 || mark == 2;
+		CHECK((r == HW_OWNINK_OK) == good && hw_ownink_has(b, 0xe4) == good, "an umlaut with marks %d: %d", mark, r);
+		float top = 0;
+		for (size_t p = 0; good && p < w.n; p++) if (w.ch[p] == 0) top = fmaxf(top, w.y[p]);
+		CHECK(!good || top > 1.4f, "the umlaut lost its marks (%d): %g", mark, top);
+		hw_ownink_free(b);
+	}
+	/* a sign by itself, and smaller writing that must not change the size of the text */
+	struct hw_ownink *b = hw_ownink_new();
+	for (size_t i = 0; i < NS; i++) hw_ownink_add(b, &smp[i]);
+	for (int i = 0; i < 300; i++) {
+		struct hw_sample s;
+		if (i) umlaut_sample(2, &s);
+		else {
+			static struct ink k;
+			memset(&k, 0, sizeof k);
+			strcpy(k.text, "E");
+			line2(&k, 1, 8, 2, 10);
+			credit(&k, 0, 0);
+			parse(&k, &s);
+			free(s.text);
+			s.text = strdup("\xe2\x82\xac");
+			strcpy(s.spans_source, "inferred");
+		}
+		for (size_t q = 0; q < s.nstrokes; q++)
+			for (size_t p = 0; p < s.strokes[q].n; p++) { s.strokes[q].x[p] *= 0.7; s.strokes[q].y[p] *= 0.7; }
+		CHECK(hw_ownink_add(b, &s) == 1, "sample %d not taken", i);
+		hw_sample_free(&s);
+	}
+	CHECK(!hw_ownink_finish(b), "finish");
+	CHECK(fabs(hw_ownink_xh(b) - 1) < 1e-6, "other samples changed the size: %g", hw_ownink_xh(b));
+	hw_ownink_start(b, 1);
+	CHECK(hw_ownink_word(b, euro, 1, &w) != HW_OWNINK_CANT, "a sign written by itself");
+	float top = 0;
+	for (size_t p = 0; p < w.n; p++) top = fmaxf(top, w.y[p]);
+	CHECK(top > 1.8f && top < 2, "its height: %g", top);
+	hw_ownink_word_free(&w);
+	hw_ownink_free(b);
+}
+
 int main(void)
 {
 	test_fix();
@@ -283,6 +360,8 @@ int main(void)
 		hw_ownink_start(b2, 7);
 		CHECK(write_word(b2, words[i], &w2) == r && same_ink(&w, &w2), "%s: the same seed, other ink", words[i]);
 	}
+
+	test_unchecked();
 
 	/* a word twice */
 	hw_ownink_start(b, 3);

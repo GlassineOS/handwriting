@@ -14,12 +14,20 @@
 #define TOPN 60                 /* states a new run is joined to */
 #define MAXCAND 250             /* new runs tried per letter */
 #define HW_GAPMIN 0.9f          /* between words at least, x-heights: less reads as one word */
+#define TALL 1.9                /* a tall character's height, x-heights */
 #define TOL 0.02f               /* a recorded point is left out only when the line stays this close to it (x-heights) */
 
 typedef float v4 __attribute__((vector_size(16)));
 
 static int in(const char *set, uint32_t c) { return c && c < 128 && strchr(set, (int)c); }
 static int is_dotted(uint32_t c) { return c == 'i' || c == 'j' || c == 0xe4 || c == 0xf6 || c == 0xfc || c == 0xc4 || c == 0xd6 || c == 0xdc; }
+static int is_umlaut(uint32_t c) { return c == 0xe4 || c == 0xf6 || c == 0xfc || c == 0xc4 || c == 0xd6 || c == 0xdc; }
+/* capitals, digits, letters with an ascender, ß, € and signs as tall as they are */
+static int is_tall(uint32_t c)
+{
+	return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || in("bdfhkl&%()/?!", c) || c == 0xdf || c == 0x20ac ||
+	       c == 0xc4 || c == 0xd6 || c == 0xdc;
+}
 /* letters that may reach over the next one: a bar or a second stroke of their own */
 static int is_multi(uint32_t c) { return in("tfkxTFEHKAXYIJijzqGBDPRMNWMy", c); }
 static int is_punct(uint32_t c) { return in(".,:;'\"!?-", c); }
@@ -171,13 +179,15 @@ int **hw_gen_fixed_spans(const struct hw_sample *s)
 		for (int q = 0; q < (int)s->nstrokes; q++) {
 			struct box B;
 			if (!box_of(s, &q, 1, -1, &B)) continue;
-			if (B.x1 - B.x0 > 0.6 * xh || B.y1 - B.y0 > 0.5 * xh || B.y1 > bl - 0.95 * xh) continue;
+			/* an umlaut's two dots are often one dash, wider than a dot */
+			int wide = B.x1 - B.x0 > 0.6 * xh;
+			if (B.x1 - B.x0 > 1.5 * xh || B.y1 - B.y0 > 0.5 * xh || B.y1 > bl - 0.95 * xh) continue;
 			size_t best = nc;
 			double bd = INFINITY;
 			for (size_t i = 0; i < ni; i++) {
 				size_t k = I[i];
 				struct box o;
-				if (!is_dotted(t[k])) continue;
+				if (!(wide ? is_umlaut(t[k]) : is_dotted(t[k]))) continue;
 				double d = box_of(s, sp[k].v, sp[k].n, q, &o) ? fabs((B.x0 + B.x1) / 2 - (o.x0 + o.x1) / 2) : 1e9;
 				if (d < bd) { bd = d; best = k; }
 			}
@@ -224,7 +234,7 @@ struct letter {
 	float odd;                      /* < 0: not worked out */
 	int used;                       /* times the current text used it */
 	unsigned char has, tie, first, last;    /* has ink; written in one stroke with the one before */
-	unsigned char bar;              /* a crossed letter: it has its bar, in a stroke of its own or a neighbour's */
+	unsigned char bar;              /* a crossed letter: it has its bar, in a stroke of its own or a neighbour's; an umlaut: its marks */
 };
 
 struct pair { uint64_t key; int a, b; };        /* a letter and the next; -1 for a space or an end */
@@ -257,6 +267,7 @@ struct hw_ownink {
 	size_t ngap, cgap;
 	double *xhs;
 	size_t nsmp, cxh;
+	size_t nexact, gexact;          /* of these, from samples with exact spans (they are added first) */
 	double xh;
 	float space;
 	uint64_t rng;
@@ -377,6 +388,22 @@ static int only_bar(const struct hw_ownink *b, const struct stroke *S)
 	return r.y1 - r.y0 < 0.45;
 }
 
+/* the umlaut has its marks: a stroke of its own well above another one */
+static int has_marks(const struct hw_ownink *b, const struct stroke *st, const struct sp *L)
+{
+	float top = INFINITY, lo[2] = { INFINITY, -INFINITY };
+	for (int i = 0; i < L->n; i++) {
+		const struct stroke *S = &st[L->v[i]];
+		float a = INFINITY, z = -INFINITY;
+		for (int p = 0; p < S->n; p++) { a = fminf(a, b->py[S->off + (size_t)p]); z = fmaxf(z, b->py[S->off + (size_t)p]); }
+		if (!S->n) continue;
+		if (z < lo[0]) lo[0] = z;
+		if (z > lo[1]) { lo[1] = z; top = a; }
+	}
+	/* (the lowest stroke is the letter: it stands on the line, and the mark ends above its upper third) */
+	return lo[1] > -0.4f && lo[1] - top > 0.5f && lo[0] < lo[1] && lo[0] < top + 0.33f * (lo[1] - top) && lo[0] < -0.75f;
+}
+
 /* has[k]: the crossed letter k has its bar. One in a stroke that goes on into a neighbour is made its stroke too (and of
  * the letter between them), which ties them; one that is a stroke of its own credited to a neighbour is given back, and
  * a neighbour left with nothing is no letter to write with. st: the sample's strokes in b */
@@ -423,8 +450,8 @@ int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 	ret = 0;
 	if (!nc || s->nspans != nc || !s->nstrokes) goto out;
 	int **fixed = hw_gen_fixed_spans(s);
-	if (!fixed) goto out;
-	c.spans = fixed;
+	if (!fixed && nc > 1) goto out;
+	if (fixed) c.spans = fixed;
 	ret = -1;
 	if (spans_read(&c, t, nc, &sp, &owners)) goto out;
 	double xh = x_height(&c, t, sp, nc, owners);
@@ -442,8 +469,15 @@ int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 		if (alone) { fx[nf] = (bx.x0 + bx.x1) / 2; fy[nf] = bx.y1; nf++; }
 	}
 	ret = 0;
-	if (!(xh > 0) || !nf) goto out;
 	double slope = 0, m;
+	/* a tall character written by itself, in a sample nothing read: it stands on the line, and its height gives the
+	 * size. (Of a sign as rare as € there may be no other copy) */
+	struct box only;
+	if (nc == 1 && strcmp(s->spans_source, "exact") && is_tall(t[0]) && box_of(&c, sp[0].v, sp[0].n, -1, &only) && only.y1 > only.y0) {
+		xh = (only.y1 - only.y0) / TALL;
+		fx[0] = 0; fy[0] = only.y1; nf = 1;
+	}
+	if (!(xh > 0) || !nf) goto out;
 	if (nf >= 5) {
 		size_t nz = 0;
 		for (size_t i = 0; i < nf; i++)
@@ -470,7 +504,9 @@ int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 	bar = calloc(nc, 1);
 	if (!bar) goto out;
 	find_bars(b, b->st + st0, t, sp, nc, owners, bar);
+	for (size_t k = 0; k < nc; k++) if (is_umlaut(t[k])) bar[k] = (unsigned char)has_marks(b, b->st + st0, &sp[k]);
 	size_t l0 = b->nlet;
+	int checked = !strcmp(s->spans_source, "exact");
 	if (more(&b->let, &b->clet, b->nlet + nc, sizeof *b->let)) goto out;
 	for (size_t k = 0; k < nc; k++) {
 		struct letter *L = &b->let[b->nlet++];
@@ -497,6 +533,10 @@ int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 				const struct stroke *S = &b->st[st0 + (size_t)sp[k].v[i]];
 				for (int p = 0; p < S->n; p++) grow_box(&bx, b->px[S->off + (size_t)p], b->py[S->off + (size_t)p]);
 			}
+		/* an umlaut without its marks is another letter, one without a body none */
+		if (is_umlaut(t[k]) && !bar[k]) continue;
+		/* a cut nobody checked: a tall character that isn't tall is a piece of one */
+		if (!checked && is_tall(t[k]) && !(bx.y1 - bx.y0 >= 0.9 && bx.y1 > -0.5)) continue;
 		if (bx.x1 >= bx.x0) { L->has = 1; L->x0 = (float)bx.x0; L->x1 = (float)bx.x1; L->y0 = (float)bx.y0; L->y1 = (float)bx.y1; }
 	}
 	for (size_t k = 0; k <= nc; k++) {
@@ -514,6 +554,7 @@ int hw_ownink_add(struct hw_ownink *b, const struct hw_sample *s)
 	}
 	if (more(&b->xhs, &b->cxh, b->nsmp + 1, sizeof *b->xhs)) goto out;
 	b->xhs[b->nsmp++] = xh;
+	if (!strcmp(s->spans_source, "exact") && b->nexact + 1 == b->nsmp) { b->nexact = b->nsmp; b->gexact = b->ngap; }
 	ret = 1;
 out:
 	spans_drop(sp, owners);
@@ -658,11 +699,15 @@ static int cmp_char(const void *a, const void *c, void *arg)
 int hw_ownink_finish(struct hw_ownink *b)
 {
 	if (b->npair) qsort(b->pair, b->npair, sizeof *b->pair, cmp_pair);
+	/* the size and the spaces are those of the samples with exact spans, when there are enough: others may have been
+	 * written in another setting, and more of them must not change how large the text is */
+	if (b->nexact >= HW_OWNINK_MIN) b->ngap = b->gexact;
 	if (b->nsmp) {
-		double *v = malloc(b->nsmp * sizeof *v);
+		size_t n = b->nexact >= HW_OWNINK_MIN ? b->nexact : b->nsmp;
+		double *v = malloc(n * sizeof *v);
 		if (!v) return -1;
-		memcpy(v, b->xhs, b->nsmp * sizeof *v);
-		b->xh = hw_gen_median(v, b->nsmp);
+		memcpy(v, b->xhs, n * sizeof *v);
+		b->xh = hw_gen_median(v, n);
 		free(v);
 	}
 	/* the gaps: the middle half */
@@ -672,6 +717,19 @@ int hw_ownink_finish(struct hw_ownink *b)
 		if (z > a) { memmove(b->gaps, b->gaps + a, (z - a) * sizeof *b->gaps); b->ngap = z - a; }
 		b->space = fminf(fmaxf(b->gaps[b->ngap / 2], HW_GAPMIN), 2.2f);
 	} else b->space = 1.2f;
+	/* a sample without exact spans whose x-height is far from the others' had it measured on the wrong strokes */
+	if (b->nsmp > b->nexact) {
+		size_t n = b->nsmp - b->nexact;
+		double *v = malloc(n * sizeof *v);
+		if (!v) return -1;
+		memcpy(v, b->xhs + b->nexact, n * sizeof *v);
+		double m = hw_gen_median(v, n);
+		free(v);
+		for (size_t i = 0; i < b->nlet; i++) {
+			double h = b->xhs[b->let[i].smp];
+			if ((size_t)b->let[i].smp >= b->nexact && (h < 0.6 * m || h > 1.6 * m)) b->let[i].has = 0;
+		}
+	}
 	/* per character: the letters with ink, their medians and deviations */
 	b->bychar = malloc((b->nlet + 1) * sizeof *b->bychar);
 	b->chr = calloc(b->nlet + 1, sizeof *b->chr);
@@ -760,7 +818,7 @@ static float odd(struct hw_ownink *b, int id)
 	float v[3] = { L->x1 - L->x0, L->y1 - L->y0, L->y1 }, o = 0;
 	for (int q = 0; q < 3; q++) o += fmaxf(0, fabsf(v[q] - C->med[q]) / C->dev[q] - 2.5f);
 	float r = 0.5f * o;
-	int miss = is_crossed(L->cp) ? !L->bar : L->nsp < C->nst;
+	int miss = is_umlaut(L->cp) ? 0 : is_crossed(L->cp) ? !L->bar : L->nsp < C->nst;
 	if (L->tie || tied_on(b, id)) r += 0.8f * miss;
 	else {
 		r += (is_marked(L->cp) ? 2.5f : 0.8f) * miss + 0.8f * (L->nsp > C->nst + is_marked(L->cp));

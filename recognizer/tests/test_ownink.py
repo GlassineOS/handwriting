@@ -134,6 +134,51 @@ class OwnInk(KitCase):
             p.kill()
             p.stdout.close()
 
+    def test_language_nothing_reads(self):
+        """samples stored without letters (their language had no recognizer) give their ink too: what the recognizer finds
+        in them is kept beside the store's samples, by id, without text or ink, and goes with the sample"""
+        self.samples(200)
+        self.assertGreaterEqual(self.usable(), 100)
+        f = self.env.dir / "de.jsonl"
+        with open(f, "w") as o:
+            o.write('{"format":"glassine-handwriting-export","version":1}\n')
+            for i in range(12):
+                st = [[[1, 1 + i / 50, 0], [1.3, 1.5, 0.01], [1.5, 2, 0.02]], [[1, 1.5, 0.1], [1.4, 1.5, 0.11]]]
+                s = {"version": 1, "text": "\u20ac", "lang": "de", "source": "prompted", "spans_source": "inferred",
+                     "units": {"xy": "em"}, "strokes": st, "spans": [[]]}
+                o.write(json.dumps({"sample": s, "client": "t", "confirmed": 9000 + i, "source": "prompted"}) + "\n")
+        self.assertNotIn("\u20ac", self.stream()[0]["chars"])
+        self.env.run("samples", "import", str(f))
+        de = [r[0] for r in self.ids() if "de" in r and not held(r[0])]
+        self.assertGreater(len(de), 2)
+        self.env.run("samples", "list")
+        before = self.store()
+        ev = self.stream(text="the \u20ac")
+        self.assertIn("\u20ac", ev[0]["chars"])
+        self.assertEqual(ev[-1]["t"], "done")
+        after = self.store()
+        new = after.pop("letters/matched").decode()
+        for d in (before, after):
+            d.pop("size", None)         # (the measured letters, derived: whoever runs the recognizer writes it)
+        self.assertEqual(before, after)
+        self.assertEqual(sorted(ln.split()[0] for ln in new.splitlines()[1:]), sorted(de))
+        self.assertTrue(all(ln.split()[1:] == ["1.000", "0,1"] for ln in new.splitlines()[1:]), new)
+        # known now: the same ink, nothing written again; whatever the language asked for
+        at = (self.env.store / "letters" / "matched").stat().st_mtime_ns
+        self.assertEqual(ev[:-1], self.stream(text="the \u20ac")[:-1])
+        self.assertEqual(ev[:-1], self.stream("--lang", "de", text="the \u20ac")[:-1])
+        self.assertEqual(at, (self.env.store / "letters" / "matched").stat().st_mtime_ns)
+        # a file of another model, or a broken one, is made again
+        for bad in (new.replace(new.split()[2], "0" * 16, 1), new[:40], new.replace("0,1", "0,7")):
+            (self.env.store / "letters" / "matched").write_text(bad)
+            self.stream()
+        (self.env.store / "letters" / "matched").unlink()
+        self.assertEqual(ev[:-1], self.stream(text="the \u20ac")[:-1])
+        # a removed sample's line goes
+        self.env.run("samples", "delete", de[0])
+        self.stream()
+        self.assertNotIn(de[0], (self.env.store / "letters" / "matched").read_text())
+
 
 def load_tests(loader, tests, pattern):
     return loader.loadTestsFromTestCase(OwnInk)
